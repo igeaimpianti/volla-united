@@ -1,17 +1,16 @@
 const table = 'vu_training_sessions';
-const trainingCategories = [
-  'Tattica', 'Tecnica individuale', 'Possesso palla', 'Partite a tema', 'Situazionale',
-  'Riscaldamento', 'Coordinazione e agilità', 'Preparazione atletica', 'Rondos',
-  'Passaggio e ricezione', 'Conduzione e dribbling', 'Finalizzazione', 'Transizioni',
-  'Pressing e recupero palla', 'Costruzione dal basso', 'Fase offensiva',
-  'Fase difensiva', 'Palle inattive', 'Allenamento portieri', 'Partita libera'
-];
-const legacyCategory = 'da-riclassificare';
+const legacyCategory = '__legacy__';
 
 function trainingCategory(name) {
-  const key = name?.trim().toLocaleLowerCase('it');
-  return trainingCategories.find(category => category.toLocaleLowerCase('it') === key) ?? '';
+  const label = name?.trim().replace(/\s+/g,' ') ?? '';
+  return /^(?:20\d{2}\b.*|under\s*\d+.*|juniores.*)$/i.test(label) ? '' : label;
 }
+
+function categoryKey(name) {
+  const label = trainingCategory(name);
+  return label ? 'category:' + label.toLocaleLowerCase('it') : legacyCategory;
+}
+
 const equipment = {
   player: 'Giocatore', opponent: 'Avversario', ball: 'Pallone',
   disc: 'Cinesino', cone: 'Cono', hurdle: 'Ostacolo', ladder: 'Scaletta',
@@ -123,13 +122,21 @@ const styles = `
 .vut input[type=date] {min-inline-size:0;-webkit-appearance:none;appearance:none}
 .vut input[type=date]::-webkit-date-and-time-value {text-align:left;min-height:20px}
 .vut-grid {display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
-.vut-archive {display:grid;gap:10px;margin-top:16px}
-.vut-archive-categories {display:flex;flex-wrap:wrap;gap:6px}
-.vut-archive-categories button {min-height:36px;font-size:13px}
-.vut-archive-sessions {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:8px}
-.vut button.vut-session {display:grid;justify-items:start;gap:4px;min-width:0;padding:6px;text-align:left}
-.vut-session canvas {display:block;width:100%;aspect-ratio:3/2;border-radius:6px;pointer-events:none}
-.vut-session strong,.vut-session small {padding:0 3px;overflow-wrap:anywhere}
+.vut-archive {margin-top:12px;border:1px solid var(--line,#35353e);border-radius:12px;background:#15161b}
+.vut-archive summary {display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;cursor:pointer;list-style:none}
+.vut-archive summary::-webkit-details-marker {display:none}
+.vut-archive summary>span {flex:1;min-width:0}
+.vut-archive summary>small {white-space:nowrap}
+.vut-archive-chevron {width:8px;height:8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 4px 2px}
+.vut-archive[open] .vut-archive-chevron {transform:rotate(225deg);margin-bottom:-4px}
+.vut-archive-body {display:grid;gap:10px;padding:12px;border-top:1px solid var(--line,#35353e)}
+.vut-archive-toolbar {display:flex;align-items:end;gap:8px}
+.vut-archive-toolbar label {flex:1}
+.vut-archive-sessions {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,225px),1fr));gap:7px}
+.vut button.vut-session {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:9px;min-width:0;padding:5px 8px 5px 5px;text-align:left}
+.vut-session canvas {display:block;width:100%;aspect-ratio:3/2;border-radius:5px;pointer-events:none}
+.vut-session strong,.vut-session small {display:block;overflow-wrap:anywhere}
+.vut-session small {margin-top:3px;font-weight:500}
 .vut-archive-sessions>p {grid-column:1/-1;margin:0}
 .vut small,.vut-meta {color:var(--muted);font-size:12px;font-weight:600}
 .vut-exercises {display:flex;overflow:auto;gap:6px;margin-top:8px;padding:2px 2px 5px}
@@ -179,7 +186,7 @@ const styles = `
 
 function archiveSessions(sessions, category) {
   if (!category) return sessions;
-  return sessions.filter(row => (trainingCategory(row.category) || legacyCategory) === category);
+  return sessions.filter(row => categoryKey(row.category) === category);
 }
 
 function sessionPreview(exercises) {
@@ -202,18 +209,20 @@ export async function mountTraining(host, client, profile, onDirty) {
           </div></details>
         </div>
       </div>
-      <section class="vut-archive" aria-label="Archivio allenamenti">
-        <div class="vut-between">
-          <h2>Allenamenti salvati</h2>
-          <button data-action="new" type="button">${icon('new')} Nuovo allenamento</button>
+      <details class="vut-archive" data-archive>
+        <summary>${icon('archive')}<span>Allenamenti salvati</span><small data-archive-count></small><i class="vut-archive-chevron" aria-hidden="true"></i></summary>
+        <div class="vut-archive-body">
+          <div class="vut-archive-toolbar">
+            <label>Categoria<select data-archive-category></select></label>
+            ${iconButton('new','Nuovo allenamento','new')}
+          </div>
+          <div class="vut-archive-sessions" data-sessions></div>
         </div>
-        <div class="vut-archive-categories" role="group" aria-label="Categorie degli allenamenti" data-archive-categories></div>
-        <div class="vut-archive-sessions" data-sessions></div>
-      </section>
+      </details>
       <div class="vut-grid">
         <label>Nome allenamento<input name="title" maxlength="120" placeholder="Es. Coordinazione e conduzione"></label>
         <label>Data<input name="training_date" type="date"></label>
-        <label>Categoria allenamento<select name="category"><option value="">Scegli categoria</option>${trainingCategories.map(name => `<option>${escapeHtml(name)}</option>`).join('')}</select></label>
+        <label>Categoria allenamento<input name="category" list="vut-category-suggestions" maxlength="60" placeholder="Es. Tattica"><datalist id="vut-category-suggestions"></datalist></label>
       </div>
       <p class="vut-status" role="status" aria-live="polite"></p>
     </div>
@@ -314,7 +323,10 @@ export async function mountTraining(host, client, profile, onDirty) {
   const action = name => find(`[data-action="${name}"]`);
   const field = name => find(`[name="${name}"]`);
   const list = find('[data-sessions]');
-  const categoryButtons = find('[data-archive-categories]');
+  const archive = find('[data-archive]');
+  const archiveCategory = find('[data-archive-category]');
+  const categorySuggestions = find('#vut-category-suggestions');
+  const categories = new Map();
   const canvas = find('canvas[aria-label="Lavagna del campo"]');
   const thumbnailBoard = document.createElement('canvas');
   thumbnailBoard.width = canvas.width;
@@ -360,31 +372,32 @@ export async function mountTraining(host, client, profile, onDirty) {
   }
 
   function updateArchive(category = selectedCategory) {
-    const hasLegacy = sessions.some(row => !trainingCategory(row.category));
-    selectedCategory = category === legacyCategory && !hasLegacy ? '' : category;
-    const filters = [
-      ['', 'Tutti'],
-      ...trainingCategories.map(name => [name,name]),
-      ...(hasLegacy ? [[legacyCategory,'Da riclassificare']] : [])
-    ];
-    const focusedFilter = categoryButtons.contains(document.activeElement)
-      ? document.activeElement.dataset.archiveCategory : null;
-    categoryButtons.innerHTML = filters.map(([key,label]) =>
-      `<button type="button" data-archive-category="${escapeHtml(key)}" aria-pressed="${key === selectedCategory}" ${busy || loadingArchive ? 'disabled' : ''}>${escapeHtml(label)}</button>`
-    ).join('');
-    if (focusedFilter != null) {
-      [...categoryButtons.children].find(button => button.dataset.archiveCategory === focusedFilter)?.focus();
+    categories.clear();
+    for (const row of sessions) {
+      const key = categoryKey(row.category);
+      if (!categories.has(key)) categories.set(key,{label:trainingCategory(row.category) || 'Da riclassificare',count:0});
+      categories.get(key).count++;
     }
+    selectedCategory = categories.has(category) ? category : '';
+    const options = [...categories].sort(([a,x],[b,y]) =>
+      a === legacyCategory ? 1 : b === legacyCategory ? -1 : x.label.localeCompare(y.label,'it'));
+    archiveCategory.replaceChildren(new Option('Tutte le categorie',''),
+      ...options.map(([key,{label,count}]) => new Option(`${label} (${count})`,key)));
+    archiveCategory.value = selectedCategory;
+    archiveCategory.disabled = busy || loadingArchive;
+    categorySuggestions.replaceChildren(...options.filter(([key]) => key !== legacyCategory)
+      .map(([, {label}]) => new Option(label,label)));
+    find('[data-archive-count]').textContent = loadingArchive ? '' : String(sessions.length);
 
-    const rows = archiveSessions(sessions,selectedCategory);
+    const rows = archive.open ? archiveSessions(sessions,selectedCategory) : [];
     list.innerHTML = rows.length ? rows.map(row => {
       const label = trainingCategory(row.category) || 'Da riclassificare';
       const date = row.training_date.split('-').reverse().join('/');
       return `<button class="vut-session" type="button" data-session-id="${escapeHtml(row.id)}"
         aria-pressed="${row.id === session.id}" ${busy ? 'disabled' : ''}>
         <canvas width="360" height="240" aria-hidden="true"></canvas>
-        <strong>${escapeHtml(row.title)}</strong>
-        <small>${escapeHtml(label)} · ${escapeHtml(date)}</small>
+        <span><strong>${escapeHtml(row.title)}</strong>
+        <small>${escapeHtml(selectedCategory ? date : `${label} · ${date}`)}</small></span>
       </button>`;
     }).join('') : `<p class="vut-meta">${loadingArchive ? 'Caricamento allenamenti…' : 'Nessun allenamento in questa categoria.'}</p>`;
     list.querySelectorAll('canvas').forEach((thumbnail,index) => {
@@ -1340,12 +1353,20 @@ export async function mountTraining(host, client, profile, onDirty) {
     }
   }
 
+  archive.ontoggle = () => { if (archive.open) updateArchive(); };
+  archiveCategory.onchange = () => updateArchive(archiveCategory.value);
+
   function openSavedSession(id) {
-    if (id === session.id) return;
+    if (id === session.id) {
+      archive.open = false;
+      field('title').scrollIntoView({block:'nearest'});
+      return;
+    }
     if (dirty && !confirm('Abbandonare le modifiche non salvate?')) return;
     void perform('Apertura seduta…', async () => {
       const {data, error} = await client.from(table).select('id,title,training_date,category,exercises').eq('id',id).single();
       if (error) throw error;
+      archive.open = false;
       changeSession(data);
       status.textContent = 'Seduta aperta.';
       field('title').scrollIntoView({block:'nearest'});
@@ -1407,7 +1428,6 @@ export async function mountTraining(host, client, profile, onDirty) {
   host.onclick = event => {
     const button = event.target.closest('button');
     if (!button || busy) return;
-    if (button.dataset.archiveCategory != null) return updateArchive(button.dataset.archiveCategory);
     if (button.dataset.sessionId) return openSavedSession(button.dataset.sessionId);
     if (button.dataset.exercise != null) return openExercise(Number(button.dataset.exercise));
     if (button.dataset.tool) {
@@ -1474,8 +1494,10 @@ export async function mountTraining(host, client, profile, onDirty) {
       case 'new':
         if (!dirty || confirm('Abbandonare le modifiche non salvate?')) {
           const next = newSession();
-          next.category = trainingCategory(selectedCategory);
+          next.category = selectedCategory === legacyCategory ? '' : categories.get(selectedCategory)?.label ?? '';
+          archive.open = false;
           changeSession(next);
+          field('title').focus();
           status.textContent = '';
         }
         break;
@@ -1497,19 +1519,22 @@ export async function mountTraining(host, client, profile, onDirty) {
       case 'save':
         if (!validSession()) return;
         if (!trainingCategory(session.category)) {
-          status.textContent = 'Scegli la categoria della seduta.';
+          status.textContent = 'Inserisci una categoria di allenamento, per esempio Tattica.';
           field('category').focus();
           return;
         }
         void perform('Salvataggio…', async () => {
           const {id,title,training_date,category} = session;
-          const row = {id,title:title.trim(),training_date,category:category.trim()};
+          const key = categoryKey(category);
+          const row = {id,title:title.trim(),training_date,category:categories.get(key)?.label ?? trainingCategory(category)};
           const {error} = await client.from(table).upsert({...session,...row,updated_at:new Date().toISOString()}).select('id').single();
           if (error) throw error;
           markDirty(false);
           sessions = [{...row,preview:sessionPreview(structuredClone(session.exercises))}, ...sessions.filter(saved => saved.id !== id)]
             .sort((a,b) => b.training_date.localeCompare(a.training_date));
-          updateArchive(row.category);
+          session.category = row.category;
+          field('category').value = row.category;
+          updateArchive(categoryKey(row.category));
           status.textContent = 'Seduta salvata.';
         });
         break;
