@@ -440,8 +440,8 @@ export async function mountTraining(host, client, profile, onDirty) {
     selectedCategory = categories.has(category) ? category : '';
     const options = [...categories].sort(([a,x],[b,y]) =>
       a === legacyCategory ? 1 : b === legacyCategory ? -1 : x.label.localeCompare(y.label,'it'));
-    archiveCategory.replaceChildren(new Option('Tutte le categorie',''),
-      ...options.map(([key,{label,count}]) => new Option(`${label} (${count})`,key)));
+    archiveCategory.replaceChildren(new Option('TUTTE LE CATEGORIE',''),
+      ...options.map(([key,{label,count}]) => new Option(`${label.toLocaleUpperCase('it')} (${count})`,key)));
     archiveCategory.value = selectedCategory;
     archiveCategory.disabled = busy || loadingArchive;
     categorySuggestions.replaceChildren(...options.filter(([key]) => key !== legacyCategory)
