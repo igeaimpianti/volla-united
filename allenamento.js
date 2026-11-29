@@ -111,6 +111,7 @@ function lateralCircuit() {
 
 const icons = {
   field:'M3 4h18v16H3zM12 4v16M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  grid:'M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18',
   archive:'M3 5h18v4H3zM5 9v11h14V9m-9 4h4',
   new:'M12 5v14M5 12h14', save:'M4 3h13l3 3v15H4zM8 3v5h8V3M8 21v-8h8v8',
   pdf:'M13 3H5v18h14V9l-6-6zm0 0v6h6m-7 2v6m-3-3 3 3 3-3',
@@ -284,6 +285,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         <div class="vut-controls" aria-label="Vista del campo">
           <button data-action="2d" type="button" aria-pressed="true">${icon('field')} 2D</button>
           <button data-action="3d" type="button" aria-pressed="false">${icon('cube')} 3D</button>
+          <button data-action="grid" type="button" aria-pressed="true">${icon('grid')} Griglia</button>
           ${iconButton('rotate-left','Ruota campo a sinistra','left','hidden')}
           ${iconButton('rotate-right','Ruota campo a destra','right','hidden')}
         </div>
@@ -409,6 +411,7 @@ export async function mountTraining(host, client, profile, onDirty) {
   let routeStart = null;
   let drag = null;
   let view3d = false;
+  let showGrid = true;
   let angle = -.15;
   let undo = [];
   let viewport = {zoom:1,x:0,y:0};
@@ -542,7 +545,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       grip = rotationGrip(entry);
     }
     const boardObjects = playback?.plan.phases ? objects.filter(object => !object.end) : objects;
-    drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment);
+    drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid);
   }
 
   function queueBoard() {
@@ -1720,6 +1723,11 @@ export async function mountTraining(host, client, profile, onDirty) {
         markDirty();
         openExercise(Math.max(0,index-1));
         break;
+      case 'grid':
+        showGrid = !showGrid;
+        button.setAttribute('aria-pressed',String(showGrid));
+        queueBoard();
+        break;
       case '2d':
       case '3d':
         view3d = button.dataset.action === '3d';
@@ -2694,7 +2702,7 @@ function videoFrame(board,objects,plan,perspective,angle) {
   return {x,y,width:endX-x,height:endY-y,half};
 }
 
-function drawField(canvas, objects, perspective, angle, selected, routeStart, viewport = {zoom:1,x:0,y:0}, units = 1, grip = null, hiddenObjects, zoneCorners = [], showZones = true, alignment = null, exportFrame = null, projection = canvas) {
+function drawField(canvas, objects, perspective, angle, selected, routeStart, viewport = {zoom:1,x:0,y:0}, units = 1, grip = null, hiddenObjects, zoneCorners = [], showZones = true, alignment = null, exportFrame = null, projection = canvas, showGrid = false) {
   const ctx = canvas.getContext('2d');
   const {width:w,height:h} = projection;
   const cos = Math.cos(angle);
@@ -2750,6 +2758,12 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
   if (perspective) path(rect(-3,0,106,68),'#0a1411');
   path(rect(-2,-2,104,68),'#1c4933', '#39624e',2);
   for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#307951' : '#286d48');
+  if (showGrid) {
+    const gridColor = '#e6fff028';
+    const gridWeight = .8*units/viewport.zoom;
+    for (let x = 4; x < 100; x += 4) path([[x,0],[x,64]],null,gridColor,gridWeight);
+    for (let y = 4; y < 64; y += 4) path([[0,y],[100,y]],null,gridColor,gridWeight);
+  }
   const white = '#d6e7d8';
   path(rect(0,0,100,64),null,white);
   path([[50,0],[50,64]],null,white);
