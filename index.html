@@ -16,12 +16,100 @@
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css?v=20261120-responsive-header-v14">
+  <style>
+    .loginbox .vu-install { margin-top: 12px; text-align: left; }
+    .vu-install p { margin: 12px 0 0; line-height: 1.45; }
+  </style>
 </head>
 
 <body>
   <div id="app"><main style="padding:32px;text-align:center;color:white"><img src="logo.png" alt="Volla United" style="width:100px;max-width:50%"><p>Caricamento Volla United…</p></main></div>
   <div id="toast" role="status"></div>
 
+  <script>
+    (() => {
+      const installDisplayMode = matchMedia('(display-mode: standalone)');
+      const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isAndroid = /Android/.test(navigator.userAgent);
+      let installPrompt;
+      let installedFromPage = false;
+
+      function updateInstallButton() {
+        const loginForm = document.querySelector('#loginform');
+        const existing = document.querySelector('.vu-install');
+        if (!loginForm?.querySelector('#username') || installedFromPage ||
+            installDisplayMode.matches || navigator.standalone ||
+            (!isAppleMobile && !isAndroid && !installPrompt)) {
+          existing?.remove();
+          return;
+        }
+        if (existing) return;
+
+        const section = document.createElement('div');
+        section.className = 'vu-install';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn alt';
+        button.textContent = 'Installa l’app';
+        button.setAttribute('aria-controls', 'vu-install-guide');
+        button.setAttribute('aria-expanded', 'false');
+        const guide = document.createElement('p');
+        guide.id = 'vu-install-guide';
+        guide.setAttribute('role', 'status');
+        guide.hidden = true;
+
+        function showGuide() {
+          guide.textContent = isAppleMobile
+            ? 'Se hai aperto il link da WhatsApp, usa il menu per aprirlo in Safari. In Safari tocca Condividi → Aggiungi alla schermata Home, attiva Apri come app web e tocca Aggiungi.'
+            : 'Apri il link in Chrome. Tocca ⋮ → Aggiungi a schermata Home → Installa. Se compare direttamente Installa app, selezionalo.';
+          guide.hidden = false;
+          button.setAttribute('aria-expanded', 'true');
+        }
+
+        button.addEventListener('click', async () => {
+          if (!installPrompt) {
+            if (guide.hidden) showGuide();
+            else {
+              guide.hidden = true;
+              button.setAttribute('aria-expanded', 'false');
+            }
+            return;
+          }
+          const prompt = installPrompt;
+          installPrompt = undefined;
+          button.disabled = true;
+          try {
+            const choice = await prompt.prompt();
+            if (choice.outcome === 'accepted') {
+              installedFromPage = true;
+              updateInstallButton();
+            }
+          } catch {
+            showGuide();
+          } finally {
+            button.disabled = false;
+          }
+        });
+
+        section.append(button, guide);
+        loginForm.after(section);
+      }
+
+      window.addEventListener('beforeinstallprompt', event => {
+        event.preventDefault();
+        installPrompt = event;
+        updateInstallButton();
+      });
+      window.addEventListener('appinstalled', () => {
+        installedFromPage = true;
+        installPrompt = undefined;
+        updateInstallButton();
+      });
+      installDisplayMode.addEventListener('change', updateInstallButton);
+      new MutationObserver(updateInstallButton).observe(document.querySelector('#app'), { childList: true });
+    })();
+  </script>
   <script type="module" src="app.js?v=20261126-import-v1"></script>
 </body>
 </html>
