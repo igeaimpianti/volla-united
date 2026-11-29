@@ -12,7 +12,7 @@ function categoryKey(name) {
 }
 
 const equipment = {
-  player: 'Giocatore', opponent: 'Avversario', ball: 'Pallone',
+  player: 'Giocatore', coach: 'Mister', opponent: 'Avversario', ball: 'Pallone',
   disc: 'Cinesino', cone: 'Cono', hurdle: 'Ostacolo', ladder: 'Scaletta',
   goal: 'Porticina', pole: 'Paletto', run: 'Corsa', pass: 'Passaggio', dribble: 'Guida palla', shot: 'Tiro', zone: 'Area'
 };
@@ -36,8 +36,14 @@ const bibs = {
   green:['Verde','#83ed62'], orange:['Arancione','#ff9b48'], purple:['Viola','#c294ff'],
   white:['Bianca','#f8f8fb'], none:['Senza casacca',null]
 };
-const isPlayer = object => object?.type === 'player' || object?.type === 'opponent';
-const defaultBib = type => type === 'opponent' ? 'blue' : 'red';
+const isPlayer = object => ['player','coach','opponent'].includes(object?.type);
+const playerLabel = player => player?.type === 'coach' ? 'M' : player?.number;
+const movements = {
+  run:['Corsa',2,0], low:['Skip basso',3,3], medium:['Skip medio',2.7,6],
+  high:['Skip alto',2.4,10], jumps:['Salti a piedi pari',1.6,12],
+  hops:['Saltelli alternati',2.8,5]
+};
+const defaultBib = type => type === 'opponent' ? 'blue' : type === 'coach' ? 'yellow' : 'red';
 const playerBib = object => Object.hasOwn(bibs,object?.bib ?? '') ? object.bib : defaultBib(object?.type);
 const runSpeeds = new Map([[0.65,'Lenta'],[1,'Normale'],[1.5,'Veloce'],[2,'Scatto']]);
 const pressureSpeeds = new Map([[0.65,'Lenta'],[1,'Normale'],[1.5,'Veloce']]);
@@ -204,6 +210,7 @@ export async function mountTraining(host, client, profile, onDirty) {
           <button data-action="save" aria-label="Salva seduta" title="Salva seduta" type="button">${icon('save')}<span>Salva</span></button>
           <button data-action="pdf" aria-label="Scarica PDF" title="Scarica PDF" type="button">${icon('pdf')}<span>PDF</span></button>
           <details class="vut-menu"><summary class="vut-icon" aria-label="Azioni seduta" title="Azioni seduta">${icon('more')}</summary><div>
+            <button data-action="skip-example" type="button">${icon('new')} Esempio skip e passaggio</button>
             <button data-action="copy" type="button" disabled>${icon('copy')} Duplica seduta</button>
             <button data-action="delete" type="button" disabled>${icon('trash')} Elimina seduta</button>
           </div></details>
@@ -262,7 +269,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       </div>
       <div class="vut-palette" aria-label="Attrezzi e percorsi">
         <button data-tool="select" type="button" aria-pressed="true">${icon('select')} Seleziona</button>
-        ${Object.entries(equipment).map(([type,label]) => `<button type="button" data-tool="${type}" aria-pressed="false">${icon(type)} ${type === 'zone' ? 'Delimita area' : label}</button>`).join('')}
+        ${Object.entries(equipment).map(([type,label]) => `<button type="button" data-tool="${type}" aria-pressed="false">${icon(type === 'coach' ? 'player' : type)} ${type === 'zone' ? 'Delimita area' : label}</button>`).join('')}
         <button type="button" data-tool="pressing" aria-pressed="false">${icon('pressing')} Pressing</button>
       </div>
       <div class="vut-inspector">
@@ -278,7 +285,11 @@ export async function mountTraining(host, client, profile, onDirty) {
           ${Object.entries(bibs).map(([value,[name]]) => `<option value="${value}">${name}</option>`).join('')}
         </select></label>
         <label data-player-number hidden>Numero calciatore <input name="player-number" type="number" min="1" max="99" inputmode="numeric"></label>
-        <label data-actor hidden>Calciatore dell’azione <select name="actor"></select></label>
+        <label data-actor hidden><span data-actor-label>Atleta</span><select name="actor"></select></label>
+        <label data-receiver hidden>Riceve il passaggio <select name="receiver"></select></label>
+        <label data-movement hidden>Movimento atleta <select name="movement">
+          ${Object.entries(movements).map(([key,[label]]) => `<option value="${key}">${label}</option>`).join('')}
+        </select></label>
         <div class="vut-controls" data-sequence hidden>
           <button type="button" data-action="action-earlier">Sposta prima</button>
           <button type="button" data-action="action-later">Sposta dopo</button>
@@ -363,7 +374,7 @@ export async function mountTraining(host, client, profile, onDirty) {
   let exporting = false;
   let loadingArchive = true;
   let playback = null;
-  const bibPreferences = {player:'red',opponent:'blue'};
+  const bibPreferences = {player:'red',opponent:'blue',coach:'yellow'};
   const exercise = () => session.exercises[index];
 
   function markDirty(value = true) {
@@ -475,7 +486,7 @@ export async function mountTraining(host, client, profile, onDirty) {
   function selectionRotation(entry) {
     if (!entry) return null;
     if (entry.end) return (Math.round(Math.atan2(entry.end[1]-entry.y,entry.end[0]-entry.x)*180/Math.PI)+360)%360;
-    return ['hurdle','goal','ladder','player','opponent'].includes(entry.type) ? entry.rotation || 0 : null;
+    return (isPlayer(entry) || ['hurdle','goal','ladder'].includes(entry.type)) ? entry.rotation || 0 : null;
   }
 
   function drawBoard() {
@@ -561,7 +572,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         const rotation = (player.rotation || 0)*Math.PI/180;
         const [x,y] = at(player.x,player.y);
         const [tx,ty] = at(player.x+Math.cos(rotation),player.y+Math.sin(rotation));
-        drawFootballer(context,x,y,unit*1.25,view3d,Math.atan2(ty-y,tx-x),bib,0,player.number);
+        drawFootballer(context,x,y,unit*1.25,view3d,Math.atan2(ty-y,tx-x),bib,0,playerLabel(player));
         continue;
       }
       const {step,progress} = runnerPosition(steps,elapsed);
@@ -579,8 +590,16 @@ export async function mountTraining(host, client, profile, onDirty) {
       const [aheadX,aheadY] = at(...segment.b);
       const [backX,backY] = at(...segment.a);
       const direction = Math.atan2(aheadY-backY,aheadX-backX);
-      const stride = progress > 0 && progress < 1 ? Math.sin(distance*2) : 0;
-      drawFootballer(context,px,view3d ? py : py-rise*12*unit,unit*1.25,view3d,direction,bib,stride,player?.number);
+      const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
+      const movement = colorKey(movements,step.arrow?.movement,'run');
+      const [,cadence,lift] = movements[movement];
+      const fade = moving ? Math.min(1,progress*12,(1-progress)*12) : 0;
+      const phase = (elapsed-step.start)*cadence*2*Math.PI/1000;
+      const stride = Math.sin(phase)*fade;
+      const jump = (1-Math.cos(phase))*.5*fade;
+      const bounce = lift*(movement === 'jumps' ? jump : Math.abs(stride));
+      drawFootballer(context,px,(view3d ? py : py-rise*12*unit)-bounce*unit,
+        unit*1.25,view3d,direction,bib,stride,playerLabel(player),movement,jump);
     }
 
     if (plan.passes.length) {
@@ -714,7 +733,17 @@ export async function mountTraining(host, client, profile, onDirty) {
     action('action-earlier').disabled = busy || sequenceIndex <= 0;
     action('action-later').disabled = busy || sequenceIndex < 0 || sequenceIndex === actionIndexes.length-1;
     find('[data-actor]').hidden = !entry?.end;
-    if (entry?.end) showPlayerOptions('actor','Automatico',entry.actorId);
+    if (entry?.end) {
+      find('[data-actor-label]').textContent = entry.type === 'pass' ? 'Chi passa' : 'Chi esegue';
+      showPlayerOptions('actor','Automatico',entry.actorId);
+    }
+    find('[data-receiver]').hidden = !(isPass(entry) && entry.type === 'pass');
+    if (entry?.type === 'pass') {
+      showPlayerOptions('receiver','Destinazione della freccia',entry.receiverId,
+        objects.find(player => player.id && player.id === entry.actorId));
+    }
+    find('[data-movement]').hidden = !isRun(entry);
+    field('movement').value = colorKey(movements,entry?.movement,'run');
     find('[data-pressure-speed]').hidden = !isPlayer(entry);
     find('[data-pressure-target]').hidden = !isPressing(entry);
     action('test-pressing').hidden = !isPressing(entry);
@@ -1210,7 +1239,7 @@ export async function mountTraining(host, client, profile, onDirty) {
   function showPlayerOptions(name,empty,value,excluded) {
     const choices = exercise().objects.flatMap((player,index) => {
       if (!isPlayer(player) || player === excluded) return [];
-      const num = player.number ? `N. ${player.number}` : `Giocatore ${exercise().objects.slice(0,index+1).filter(isPlayer).length}`;
+      const num = player.type === 'coach' ? 'Mister' : player.number ? `N. ${player.number}` : `Giocatore ${exercise().objects.slice(0,index+1).filter(isPlayer).length}`;
       return [new Option(`${num} · ${bibs[playerBib(player)][0]}`,String(index))];
     });
     const input = field(name);
@@ -1232,7 +1261,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     paint();
   };
 
-  for (const [name,key] of [['actor','actorId'],['pressure-target','pressureTargetId']]) {
+  for (const [name,key] of [['actor','actorId'],['receiver','receiverId'],['pressure-target','pressureTargetId']]) {
     field(name).onchange = () => {
       const objects = exercise().objects;
       const entry = objects[selected];
@@ -1244,11 +1273,24 @@ export async function mountTraining(host, client, profile, onDirty) {
       else {
         const player = objects[Number(index)];
         entry[key] = player.id ??= crypto.randomUUID();
+        if (key === 'actorId' && entry.receiverId === entry.actorId) delete entry.receiverId;
       }
       markDirty();
       paint();
     };
   }
+
+  field('movement').onchange = () => {
+    const entry = exercise().objects[selected];
+    if (!isRun(entry)) return;
+    stopPreview();
+    snapshot();
+    entry.movement = field('movement').value;
+    if (exercise().progression?.active) exercise().progression.active = false;
+    clearVideo();
+    markDirty();
+    paint();
+  };
 
   field('run-start').onchange = () => {
     const entry = exercise().objects[selected];
@@ -1501,6 +1543,30 @@ export async function mountTraining(host, client, profile, onDirty) {
           status.textContent = '';
         }
         break;
+      case 'skip-example': {
+        if (dirty && !confirm('Abbandonare le modifiche non salvate?')) return;
+        const draft = newSession();
+        const [entry] = draft.exercises;
+        draft.title = 'Skip alto, ricezione e restituzione';
+        draft.category = 'Coordinazione e agilità';
+        entry.title = 'Skip alto con passaggio del mister';
+        entry.notes = 'L’atleta avanza in skip alto lungo il corridoio, riceve il passaggio all’uscita e restituisce palla al mister. Cambia il movimento selezionando la freccia di corsa.';
+        const athlete = {type:'player',id:crypto.randomUUID(),x:24,y:35,number:1};
+        const coach = {type:'coach',id:crypto.randomUUID(),x:52,y:23};
+        entry.objects = [
+          athlete,coach,{type:'ball',x:52,y:23},
+          ...[29,32,35,38].map(x => ({type:'disc',x,y:36,color:'orange'})),
+          {type:'run',x:24,y:35,end:[42,35],actorId:athlete.id,movement:'high'},
+          {type:'pass',x:52,y:23,end:[42,35],actorId:coach.id,receiverId:athlete.id},
+          {type:'pass',x:42,y:35,end:[52,23],actorId:athlete.id,receiverId:coach.id}
+        ];
+        archive.open = false;
+        button.closest('details').open = false;
+        changeSession(draft);
+        markDirty();
+        status.textContent = 'Esempio caricato. Puoi modificarlo e salvarlo.';
+        break;
+      }
       case 'copy': {
         const source = structuredClone(session);
         const draft = newSession();
@@ -2029,6 +2095,7 @@ function previewPlan(objects) {
   const equipment = objects.filter(isCircuitEquipment);
   const runs = objects.filter(isRun);
   const available = objects.filter(object => isPlayer(object) && (!isPressing(object) || pressingTrigger(object,objects)));
+  const automaticRunners = available.filter(player => player.type !== 'coach');
   const hiddenObjects = new Set();
   const runners = [];
   const passes = [];
@@ -2038,13 +2105,13 @@ function previewPlan(objects) {
 
   const passArrows = objects.filter(isPass);
   const actors = new Map(available.filter(player => player.id).map(player => [player.id,player]));
-  const assignments = assignRunPlayers(runs.filter(arrow => !actors.has(arrow.actorId)),available);
+  const assignments = assignRunPlayers(runs.filter(arrow => !actors.has(arrow.actorId)),automaticRunners);
 
   for (const arrow of runs.length || passArrows.some(arrow => arrow.type === "dribble") ? runs : [null]) {
     const route = previewRoute(equipment,arrow);
     if (!route) continue;
     const [x,y] = route.segments[0].a;
-    const player = arrow ? actors.get(arrow.actorId) ?? assignments.get(arrow) : available.reduce((nearest,candidate) => {
+    const player = arrow ? actors.get(arrow.actorId) ?? assignments.get(arrow) : automaticRunners.reduce((nearest,candidate) => {
       const distance = Math.hypot(candidate.x-x,candidate.y-y);
       return !nearest || distance < Math.hypot(nearest.x-x,nearest.y-y) ? candidate : nearest;
     },null);
@@ -2087,16 +2154,23 @@ function previewPlan(objects) {
 
   scheduleRuns();
   passArrows.forEach((arrow,index) => {
-    const points = routePoints(arrow);
     const previous = passes.at(-1);
     const actor = actors.get(arrow.actorId);
     const earlierRun = actor && runners.find(runner => runner.player === actor)?.steps.findLast(step =>
       step.afterPass <= index && objects.indexOf(step.arrow) < objects.indexOf(arrow));
     const start = Math.max(previous ? previous.end+220 : 0,earlierRun?.end ?? 0);
-    const match = runs.length && arrow.type === 'pass' ? findReceipt(runners,arrow.end,index+1) : null;
-    const snappedRoute = match && routeFromPoints([...points.slice(0,-1),match.point]);
-    const receipt = snappedRoute ? match : null;
-    const route = snappedRoute || routeFromPoints(points);
+    const receiver = arrow.type === 'pass' ? actors.get(arrow.receiverId) : null;
+    const receiverRunner = receiver && runners.find(runner => runner.player === receiver);
+    let receipt = arrow.type === 'pass' && (!receiver || receiverRunner)
+      ? findReceipt(receiverRunner ? [receiverRunner] : runners,arrow.end,index+1) : null;
+    if (!receipt && receiverRunner) {
+      const step = receiverRunner.steps.findLast(step => step.afterPass <= index);
+      if (step) receipt = {step,point:step.route.segments.at(-1).b,progress:1};
+    }
+    const origin = actor && arrow.type === 'pass'
+      ? (earlierRun?.route.segments.at(-1).b ?? [actor.x,actor.y]) : [arrow.x,arrow.y];
+    const end = receipt?.point ?? (receiver ? [receiver.x,receiver.y] : arrow.end);
+    const route = routeFromPoints(routePoints({...arrow,x:origin[0],y:origin[1],end}));
     if (!route) {
       arrivalTimes.push(previous?.end ?? 0);
       scheduleRuns();
@@ -2115,7 +2189,7 @@ function previewPlan(objects) {
       step.receipts.push({progress,time:passStart+duration});
     }
     addStep(passes,route,duration,passStart);
-    Object.assign(passes.at(-1),{arrow,actor,kind:arrow.type === 'dribble' ? 'conduzione' : arrow.type === 'shot' ? 'tiro' : 'passaggio'});
+    Object.assign(passes.at(-1),{arrow,actor,receiver,kind:arrow.type === 'dribble' ? 'conduzione' : arrow.type === 'shot' ? 'tiro' : 'passaggio'});
     arrivalTimes.push(passStart+duration);
     scheduleRuns();
   });
@@ -2343,7 +2417,7 @@ function drawBall(ctx,x,y,scale = 1) {
   ctx.fill();
 }
 
-function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,number) {
+function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,number,movement = 'run',effort = 0) {
   const [,color] = bibs[bib] || bibs.red;
   const kit = '#222937';
   const skin = '#d9a47d';
@@ -2384,15 +2458,17 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     ctx.stroke();
   }
 
+  const kneeLift = {low:3,medium:6,high:10,hops:4,jumps:5}[movement] ?? 0;
   if (perspective) {
     const turn = Math.cos(direction);
     const swing = stride*4;
     for (const side of [-1,1]) {
       const knee = side*5+side*swing;
       const foot = side*6+side*swing+turn*2;
-      limb([[side*4,-18],[knee,-9],[foot,-2]],skin,4.7);
-      limb([[knee,-8],[foot,-2]],'#f0f1f6',3.4);
-      limb([[foot-2,-1],[foot+turn*3+2,-1]],kit,4);
+      const lift = kneeLift*(movement === 'jumps' ? effort : Math.max(0,side*stride));
+      limb([[side*4,-18],[knee,-9-lift],[foot,-2-lift*.7]],skin,4.7);
+      limb([[knee,-8-lift],[foot,-2-lift*.7]],'#f0f1f6',3.4);
+      limb([[foot-2,-1-lift*.7],[foot+turn*3+2,-1-lift*.7]],kit,4);
       limb([[side*7,-34],[side*10,-26],[side*9-side*swing,-22]],skin,4);
     }
     shape([[-7,-23],[7,-23],[6,-15],[1,-15],[0,-19],[-1,-15],[-6,-15]],kit);
@@ -2402,7 +2478,10 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     limb([[turn*1.1-3.5,-45],[turn*1.1,-46.5],[turn*1.1+3.5,-45]],'#392d2a',2.3);
   } else {
     ctx.rotate(direction+Math.PI/2);
-    shape([[-4,5],[4,5],[5+stride*3,13],[1+stride*3,13],[0,9],[-1-stride*3,13],[-5-stride*3,13]],kit);
+    for (const side of [-1,1]) {
+      const lift = kneeLift*(movement === 'jumps' ? effort : Math.max(0,side*stride));
+      limb([[side*2,5],[side*4,10-lift*.6],[side*4,13-side*stride*3-lift]],kit,4);
+    }
     shape([[-10,-3],[-6,-8],[6,-8],[10,-3],[7,1],[5,-1],[5,7],[-5,7],[-5,-1],[-7,1]],kit);
     if (color) shape([[-4,-7],[-2,-8],[0,-5],[2,-8],[4,-7],[4,5],[-4,5]],color);
     head(0,-11,3.7,skin);
@@ -2687,7 +2766,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     } else if (isPlayer(entry)) {
       const [px,py] = project(x,y);
       const [tx,ty] = project(x+Math.cos(rotation),y+Math.sin(rotation));
-      drawFootballer(ctx,px,py,w/1500*1.25,perspective,Math.atan2(ty-py,tx-px),playerBib(entry),0,entry.number);
+      drawFootballer(ctx,px,py,w/1500*1.25,perspective,Math.atan2(ty-py,tx-px),playerBib(entry),0,playerLabel(entry));
     } else if (type === 'ball') {
       const [px,py] = project(x,y);
       drawBall(ctx,px,py);
