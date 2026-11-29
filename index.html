@@ -60,9 +60,33 @@
         guide.hidden = true;
 
         function showGuide() {
-          guide.textContent = isAppleMobile
-            ? 'Se hai aperto il link da WhatsApp, usa il menu per aprirlo in Safari. In Safari tocca Condividi → Aggiungi alla schermata Home, attiva Apri come app web e tocca Aggiungi.'
-            : 'Apri il link in Chrome. Tocca ⋮ → Aggiungi a schermata Home → Installa. Se compare direttamente Installa app, selezionalo.';
+          const ua = navigator.userAgent;
+          const device = isAppleMobile ? (/iPhone/.test(ua) ? 'iPhone' : 'iPad') : 'Android';
+          const browsers = [
+            [/GSA\/|GoogleApp/i, 'app Google'],
+            [/Instagram|FBAN|FBAV|WhatsApp|; wv\)/i, 'browser interno'],
+            [/EdgiOS|EdgA\//, 'Edge'],
+            [/FxiOS|Firefox\//, 'Firefox'],
+            [/SamsungBrowser/, 'Samsung Internet'],
+            [/OPiOS|OPR\//, 'Opera'],
+            [/CriOS|Chrome\//, 'Chrome'],
+            [/Version\/.*Safari\//, 'Safari']
+          ];
+          const browser = browsers.find(([pattern]) => pattern.test(ua))?.[1];
+          const embedded = !browser || ['app Google', 'browser interno'].includes(browser);
+          let steps;
+          if (embedded) {
+            steps = isAppleMobile
+              ? 'Tocca Condividi. Se trovi «Aggiungi alla schermata Home», selezionalo e conferma. Altrimenti apri il menu e scegli di aprire il link nel browser, oppure copia il link in Chrome o Safari. Poi tocca di nuovo «Installa l’app».'
+              : 'Apri il menu e scegli «Apri nel browser», oppure copia il link in Chrome. Poi tocca di nuovo «Installa l’app».';
+          } else if (isAppleMobile) {
+            steps = 'Tocca Condividi (il quadrato con la freccia verso l’alto). Se serve, cercalo nel menu del browser. Scorri le azioni, scegli «Aggiungi alla schermata Home» e conferma con «Aggiungi». Se compare «Apri come app web», attivalo. Se manca l’azione, prova dal menu Condividi di Safari.';
+          } else {
+            steps = browser === 'Samsung Internet'
+              ? 'Tocca ☰ → Aggiungi pagina a → Schermata Home e conferma.'
+              : 'Apri il menu del browser e scegli «Installa app» o «Aggiungi a schermata Home». Conferma per aggiungere l’icona.';
+          }
+          guide.textContent = [device, browser].filter(Boolean).join(' · ') + ' — ' + steps;
           guide.hidden = false;
           button.setAttribute('aria-expanded', 'true');
         }
