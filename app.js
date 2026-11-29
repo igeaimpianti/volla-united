@@ -2071,7 +2071,7 @@ async function vuBindAdminSearch(){
  const templates=new Map([...list.querySelectorAll('.vu-admin-parent')].map(el=>[el.dataset.parentId,el]));
  list.textContent='Caricamento associazioni…';
  try{
- const links=[];for(let offset=0;;offset+=500){const {data,error}=await sb.from('parent_players').select('parent_id,player_id').order('parent_id').order('player_id').range(offset,offset+499);if(error)throw error;links.push(...(data||[]));if(!data||data.length<500)break;}
+ const links=[];const accounts=users.filter(u=>u.role==='parent');for(let offset=0;offset<accounts.length;offset+=5){const batch=accounts.slice(offset,offset+5);const results=await Promise.all(batch.map(async u=>{const r=await adminCall({action:'get-children',user_id:u.id});if(!Array.isArray(r.player_ids))throw Error('Associazioni non verificabili per '+u.full_name);return r.player_ids.map(id=>({parent_id:u.id,player_id:id}));}));links.push(...results.flat());}
  if(!list.isConnected)return;
  const parents=users.filter(u=>u.role==='parent'),byPlayer=new Map(),linked=new Set();
  for(const link of links){const u=parents.find(x=>x.id===link.parent_id);if(!u)continue;const arr=byPlayer.get(link.player_id)||[];if(!arr.some(x=>x.id===u.id))arr.push(u);byPlayer.set(link.player_id,arr);if(players.some(p=>p.id===link.player_id))linked.add(u.id);}
