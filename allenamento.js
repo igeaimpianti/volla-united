@@ -2565,10 +2565,13 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
     const radius=16;
     ctx.fillStyle='#061d2470';ctx.beginPath();ctx.ellipse(2,4,17,17,0,0,Math.PI*2);ctx.fill();
+    const gloss=ctx.createRadialGradient(-5,-7,1,1,2,18);
+    gloss.addColorStop(0,bib==='red'?'#ff8b91':color||'#788894');
+    gloss.addColorStop(.48,bib==='red'?'#d82d43':color||'#465561');
+    gloss.addColorStop(1,bib==='red'?'#781126':'#18232b');
     ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);
-    ctx.fillStyle=color||'#293640';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2.2;ctx.stroke();
-    if(bib==='red'){ctx.save();ctx.clip();ctx.fillStyle='#20242c';ctx.fillRect(-6,-16,5,32);ctx.fillRect(4,-16,5,32);ctx.restore();}
-    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(10,0);ctx.moveTo(3,-6);ctx.lineTo(10,0);ctx.lineTo(3,6);ctx.strokeStyle='#10231e';ctx.lineWidth=5;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.stroke();ctx.restore();
+    ctx.fillStyle=gloss;ctx.fill();ctx.strokeStyle='#f9fff9';ctx.lineWidth=1.8;ctx.stroke();
+    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(1,-6);ctx.lineTo(4,0);ctx.lineTo(1,6);ctx.closePath();ctx.fillStyle='#ffffff';ctx.fill();ctx.restore();
     if(number){ctx.font='bold 17px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 11px system-ui,sans-serif';ctx.lineWidth=3;ctx.strokeStyle='#17222c';ctx.strokeText(String(number),0,23);ctx.fillStyle='#fff';ctx.fillText(String(number),0,23);}
     if(movement==='jumps'&&effort>0){ctx.beginPath();ctx.arc(0,0,radius+4+effort*4,0,Math.PI*2);ctx.strokeStyle='#ffffffaa';ctx.lineWidth=2;ctx.stroke();}
     ctx.restore();return;
@@ -2812,7 +2815,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
   }
   if (perspective) path(rect(-3,0,106,68),'#0a1411');
   path(rect(-2,-2,104,68),'#1c4933', '#39624e',2);
-  for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#328052' : '#286f45');
+  for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#24663d' : '#205a35');
   
   if (showGrid) {
     const gridColor = '#e6fff028';
@@ -2820,7 +2823,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     for (let x = 4; x < 100; x += 4) path([[x,0],[x,64]],null,gridColor,gridWeight);
     for (let y = 4; y < 64; y += 4) path([[0,y],[100,y]],null,gridColor,gridWeight);
   }
-  const white = '#e8f4e9';
+  const white = '#d9efdfb0';
   path(rect(0,0,100,64),null,white);
   path([[50,0],[50,64]],null,white);
   path(ring(50,32,8),null,white);
@@ -2896,7 +2899,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
 
     if (type === 'hurdle') {
       const z = (entry.height || 15)/10;
-      const yellow = '#ecff39';
+      const yellow = '#58c9f3';
       for (const side of [-2.1,2.1]) {
         prop([[side,-1.1,0],[side,1.1,0]],null,'#233222',12);
         prop([[side,-1.1,0],[side,1.1,0]],null,yellow,7);
@@ -2905,7 +2908,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
       const frame = [[-2.1,barY,0],[-2.1,barY,z],[2.1,barY,z],[2.1,barY,0]];
       prop(frame,null,'#293024',14);
       prop(frame,null,yellow,8);
-      prop([[-1.72,barY,z],[1.72,barY,z]],null,'#f7ff9a',3);
+      prop([[-1.72,barY,z],[1.72,barY,z]],null,'#b9edff',3);
       if (!perspective) {
         const [px,py] = project(x,y);
         ctx.font = 'bold 17px system-ui, sans-serif';
@@ -2918,7 +2921,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
       }
     } else if (type === 'ladder') {
       for(let rung=-4;rung<4;rung+=2) prop([[-1.2,rung,0],[1.2,rung,0],[1.2,rung+2,0],[-1.2,rung+2,0]],'#142a2338');
-      for (const side of [-1.2,1.2]) {prop([[side,-4,0],[side,4,0]],null,'#14251c',8);prop([[side,-4,0],[side,4,0]],null,'#f3bb35',4);}
+      for (const side of [-1.2,1.2]) {prop([[side,-4,0],[side,4,0]],null,'#101d18',7);}
       for (const rung of [-4,-2,0,2,4]) {prop([[-1.2,rung,0],[1.2,rung,0]],null,'#192a20',8);prop([[-1.2,rung,0],[1.2,rung,0]],null,'#ffe05c',5);}
     } else if (type === 'goal') {
       const z = perspective ? 3 : 0;
