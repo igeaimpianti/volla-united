@@ -745,6 +745,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         const [targetX,targetY] = at(...kick.route.segments[0].b);
         direction = Math.atan2(targetY-groundY,targetX-groundX);
       }
+      if(!view3d && moving && Math.hypot(aheadX-backX,aheadY-backY)>0.001) direction=Math.atan2(aheadY-backY,aheadX-backX);
       actor(context,px,(view3d ? py : py-rise*12*unit)-bounce*unit,
         unit*1.25,view3d,direction,bib,kick ? (kick.arrow.foot === 'right' ? 1 : -1) : stride,
         playerLabel(player),kick ? 'kick' : movement,jump);
