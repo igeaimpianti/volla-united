@@ -635,8 +635,11 @@ export async function mountTraining(host, client, profile, onDirty) {
       context.ellipse(groundX,groundY+2*unit,9*unit,3*unit,0,0,Math.PI*2);
       context.fillStyle = '#102218a0';
       context.fill();
-      const [aheadX,aheadY] = at(...segment.b);
-      const [backX,backY] = at(...segment.a);
+      const look = Math.min(.025,1.4/step.route.length);
+      const ahead = pointAlongRoute(step.route,Math.min(1,progress+look));
+      const back = pointAlongRoute(step.route,Math.max(0,progress-look));
+      const [aheadX,aheadY] = at(ahead.x,ahead.y);
+      const [backX,backY] = at(back.x,back.y);
       let direction = Math.atan2(aheadY-backY,aheadX-backX);
       const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
       const movement = colorKey(movements,step.arrow?.movement,'run');
@@ -647,7 +650,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       }
       const [,cadence,lift] = movements[movement];
       const fade = moving ? Math.min(1,progress*12,(1-progress)*12) : 0;
-      const phase = (elapsed-step.start)*cadence*2*Math.PI/1000;
+      const phase = distance*cadence*2*Math.PI/8;
       const stride = Math.sin(phase)*fade;
       const jump = (1-Math.cos(phase))*.5*fade;
       const bounce = lift*(movement === 'jumps' ? jump : Math.abs(stride));
@@ -736,10 +739,10 @@ export async function mountTraining(host, client, profile, onDirty) {
         renderPreview(context,plan,elapsed,camera,projection,showArrows);
       };
       draw(0);
-      stream = recording.captureStream(30);
+      stream = recording.captureStream(60);
       const mimeType = ['video/mp4','video/webm;codecs=vp8','video/webm']
         .find(type => MediaRecorder.isTypeSupported(type));
-      const recorder = new MediaRecorder(stream,mimeType ? {mimeType} : undefined);
+      const recorder = new MediaRecorder(stream,{...(mimeType ? {mimeType} : {}),videoBitsPerSecond:8000000});
       const duration = plan.duration + 450;
       const video = await recordTrainingVideo(recorder,duration,time => {
         if (!host.isConnected) return false;
@@ -1963,6 +1966,19 @@ function previewRoute(equipment,run) {
     points = [extend(points[0],points[1]),...points,extend(points.at(-1),points.at(-2))];
   }
 
+  // Round only intermediate corners of automatic equipment routes; preserve explicit paths.
+  if (!run && points.length > 2) {
+    const smooth = [points[0]];
+    for (let i=1;i<points.length-1;i++) {
+      const a=points[i-1], b=points[i], c=points[i+1];
+      const t=.22;
+      const p=[b[0]+(a[0]-b[0])*t,b[1]+(a[1]-b[1])*t];
+      const q=[b[0]+(c[0]-b[0])*t,b[1]+(c[1]-b[1])*t];
+      smooth.push(p);
+      for(let j=1;j<=8;j++){const u=j/8,v=1-u;smooth.push([v*v*p[0]+2*v*u*b[0]+u*u*q[0],v*v*p[1]+2*v*u*b[1]+u*u*q[1]]);}
+    }
+    smooth.push(points.at(-1)); points=smooth;
+  }
   return routeFromPoints(points,equipment);
 }
 
@@ -2477,7 +2493,8 @@ function findReceipt(runners,[x,y],passNumber) {
 function runnerPosition(steps,elapsed) {
   const {step,progress} = trackPosition(steps,elapsed);
   if (!step.receipts.length || elapsed < step.start || elapsed >= step.end) {
-    return {step,progress:elapsed >= step.end ? 1 : progress};
+    const eased = progress < .12 ? progress*progress/.12*(2-progress/.12) : progress > .88 ? 1-(1-progress)**2/.12*(2-(1-progress)/.12) : progress;
+    return {step,progress:elapsed >= step.end ? 1 : step.receipts.length ? progress : eased};
   }
   let before = {time:step.start,progress:0};
   for (const after of [...step.receipts,{time:step.end,progress:1}]) {
@@ -2757,14 +2774,16 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
   }
   if (perspective) path(rect(-3,0,106,68),'#0a1411');
   path(rect(-2,-2,104,68),'#1c4933', '#39624e',2);
-  for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#307951' : '#286d48');
+  for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#328052' : '#286f45');
+  for (let i=0;i<100;i+=.5) path([[i,0],[i,64]],null,'#ffffff08',.6);
+  for (let i=0;i<64;i+=2) path([[0,i],[100,i]],null,'#102b1710',.7);
   if (showGrid) {
     const gridColor = '#e6fff028';
     const gridWeight = .8*units/viewport.zoom;
     for (let x = 4; x < 100; x += 4) path([[x,0],[x,64]],null,gridColor,gridWeight);
     for (let y = 4; y < 64; y += 4) path([[0,y],[100,y]],null,gridColor,gridWeight);
   }
-  const white = '#d6e7d8';
+  const white = '#e8f4e9';
   path(rect(0,0,100,64),null,white);
   path([[50,0],[50,64]],null,white);
   path(ring(50,32,8),null,white);
