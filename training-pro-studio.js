@@ -244,7 +244,7 @@ function sessionPreview(exercises) {
 
 export async function mountTrainingPro(host, client, profile, onDirty) {
   if (!canUseTraining(profile)) return;
-  host.innerHTML = styles + `<style>.vut-pro{--panel:#141519;--line:#303039;--accent:#f04b61}.vut-pro .vut-card{border-radius:18px}.vut-pro .vut-stage{box-shadow:0 12px 35px #0005}.vut-pro .vut-palette{background:#17181e;gap:6px}.vut-pro .vut-palette button{background:#202127;border-color:#34343e;min-height:54px}.vut-pro .vut-palette button[aria-pressed=true]{background:#51212d;border-color:#f04b61}.vut-pro .vut-board{border-color:#405e48}.vut-pro .vut-stage-header{background:#17181e}.vut-pro .vut-brand>span{background:#a8223a;color:white}.vut-pro .vut-hint{padding-top:6px}.vut-pro .vut-inspector{background:#191a20}.vut-pro .vut-stage{margin-top:8px}.vut-pro .vut-palette [data-tool=pressing]{display:none}</style>` + `<style>.vut-board.vut-cinema{position:fixed!important;inset:0!important;z-index:2147483000;background:#10251c;display:flex;align-items:center;justify-content:center;border-radius:0!important}.vut-board.vut-cinema canvas{width:100%!important;height:100%!important;object-fit:contain}.vut-cinema-close{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;z-index:5;background:#15191e;color:white;border:1px solid #fff6;border-radius:10px;padding:12px}</style>
+  host.innerHTML = styles + `<style>.vut-pro{--panel:#141519;--line:#303039;--accent:#f04b61}.vut-pro .vut-card{border-radius:18px}.vut-pro .vut-stage{box-shadow:0 12px 35px #0005}.vut-pro .vut-palette{background:#17181e;gap:6px}.vut-pro .vut-palette button{background:#202127;border-color:#34343e;min-height:54px}.vut-pro .vut-palette button[aria-pressed=true]{background:#51212d;border-color:#f04b61}.vut-pro .vut-board{border-color:#405e48}.vut-pro .vut-stage-header{background:#17181e}.vut-pro .vut-brand>span{background:#a8223a;color:white}.vut-pro .vut-hint{padding-top:6px}.vut-pro .vut-inspector{background:#191a20}.vut-pro .vut-stage{margin-top:8px}.vut-pro-settings{margin-top:8px}.vut-pro-settings summary{width:100%;justify-content:flex-start}.vut-pro .vut-board{background:#193c29}.vut-pro .vut-palette{grid-template-columns:repeat(8,minmax(0,1fr))}.vut-pro .vut-palette button{min-height:44px;font-size:10px}.vut-pro .vut-palette svg{width:22px;height:22px}@media(max-width:600px){.vut-pro .vut-palette{display:flex;overflow-x:auto;scroll-snap-type:x proximity}.vut-pro .vut-palette button{flex:0 0 64px;scroll-snap-align:start}.vut-pro .vut-stage-header button{min-height:36px;font-size:11px}.vut-pro .vut-stage-header .vut-icon{width:34px}.vut-pro .vut-stage-header svg{width:16px;height:16px}}.vut-pro .vut-palette [data-tool=pressing]{display:none}</style>` + `<style>.vut-board.vut-cinema{position:fixed!important;inset:0!important;z-index:2147483000;background:#10251c;display:flex;align-items:center;justify-content:center;border-radius:0!important}.vut-board.vut-cinema canvas{width:100%!important;height:100%!important;object-fit:contain}.vut-cinema-close{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;z-index:5;background:#15191e;color:white;border:1px solid #fff6;border-radius:10px;padding:12px}</style>
   <section class="vut vut-pro" aria-label="Training Pro">
     <div class="vut-card">
       <div class="vut-head">
@@ -270,12 +270,12 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <div class="vut-archive-sessions" data-sessions></div>
         </div>
       </details>
-      <div class="vut-grid">
+      <details class="vut-pro-settings"><summary>Impostazioni seduta</summary><div class="vut-grid">
         <label>Nome allenamento<input name="title" maxlength="120" placeholder="Es. Coordinazione e conduzione"></label>
         <label>Data<input name="training_date" type="date"></label>
         <label>Categoria allenamento<input name="category" list="vut-category-suggestions" maxlength="60" placeholder="Es. Tattica"><datalist id="vut-category-suggestions"></datalist></label>
       </div>
-      <p class="vut-status" role="status" aria-live="polite"></p>
+      </details><p class="vut-status" role="status" aria-live="polite"></p>
     </div>
     <div class="vut-card">
       <div class="vut-between"><h2>Esercizi</h2><span class="vut-row vut-meta">${icon('clock')} <span data-total></span></span><div class="vut-controls" data-exercise-actions></div></div>
@@ -2929,7 +2929,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     ctx.clip();
   }
   if (perspective) path(rect(-3,0,106,68),'#0a1411');
-  path(rect(-2,-2,104,68),'#1c4933', '#39624e',2);
+  path(rect(-2,-2,104,68),'#245c38', '#43764d',2);
   for (let i=0;i<8;i++) path(rect(0,i*8,100,8),i%2 ? '#317849' : '#28683f');
   
   if (showGrid) {
@@ -2938,7 +2938,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     for (let x = 4; x < 100; x += 4) path([[x,0],[x,64]],null,gridColor,gridWeight);
     for (let y = 4; y < 64; y += 4) path([[0,y],[100,y]],null,gridColor,gridWeight);
   }
-  const white = '#d9efdfb0';
+  const white = '#e5f4e3b8';
   path(rect(0,0,100,64),null,white);
   path([[50,0],[50,64]],null,white);
   path(ring(50,32,8),null,white);
