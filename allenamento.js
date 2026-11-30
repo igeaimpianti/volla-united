@@ -2561,6 +2561,18 @@ function drawBall(ctx,x,y,scale = 1) {
 
 function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,number,movement = 'run',effort = 0) {
   const [,color] = bibs[bib] || bibs.red;
+  if (!perspective) {
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+    const radius=16;
+    ctx.fillStyle='#061d2470';ctx.beginPath();ctx.ellipse(2,4,17,17,0,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);
+    ctx.fillStyle=color||'#293640';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2.2;ctx.stroke();
+    if(bib==='red'){ctx.save();ctx.clip();ctx.fillStyle='#20242c';ctx.fillRect(-6,-16,5,32);ctx.fillRect(4,-16,5,32);ctx.restore();}
+    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(30,0);ctx.moveTo(24,-5);ctx.lineTo(30,0);ctx.lineTo(24,5);ctx.strokeStyle='#10231e';ctx.lineWidth=5;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.stroke();ctx.restore();
+    if(number){ctx.font='bold 17px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle='#17222c';ctx.strokeText(String(number),0,1);ctx.fillStyle='#fff';ctx.fillText(String(number),0,1);}
+    if(movement==='jumps'&&effort>0){ctx.beginPath();ctx.arc(0,0,radius+4+effort*4,0,Math.PI*2);ctx.strokeStyle='#ffffffaa';ctx.lineWidth=2;ctx.stroke();}
+    ctx.restore();return;
+  }
   const kit = '#222937';
   const skin = '#d9a47d';
   ctx.save();
