@@ -916,7 +916,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     }
     find('[data-pass-foot]').hidden = entry?.type !== 'pass';
     field('pass-foot').value = entry?.foot ?? '';
-    find('[data-movement]').hidden = !isRun(entry);
+    find('[data-movement]').hidden = !(isRun(entry)||entry?.type==='dribble');
     field('movement').value = colorKey(movements,entry?.movement,'run');
     find('[data-pressure-speed]').hidden = !isPlayer(entry);
     find('[data-pressure-target]').hidden = !isPressing(entry);
@@ -1477,7 +1477,7 @@ export async function mountTraining(host, client, profile, onDirty) {
 
   field('movement').onchange = () => {
     const entry = exercise().objects[selected];
-    if (!isRun(entry)) return;
+    if (!(isRun(entry)||entry?.type==='dribble')) return;
     stopPreview();
     snapshot();
     entry.movement = field('movement').value;
@@ -2424,7 +2424,7 @@ function previewPlan(objects) {
     const origin = actor && arrow.type === 'pass'
       ? (earlierRun?.route.segments.at(-1).b ?? [actor.x,actor.y]) : [arrow.x,arrow.y];
     const end = receipt?.point ?? (receiver ? [receiver.x,receiver.y] : arrow.end);
-    const route = routeFromPoints(routePoints({...arrow,x:origin[0],y:origin[1],end}));
+    const route = arrow.type==='dribble' && arrow.movement==='slalom' ? previewRoute(equipment,{...arrow,x:origin[0],y:origin[1],end}) : routeFromPoints(routePoints({...arrow,x:origin[0],y:origin[1],end}));
     if (!route) {
       arrivalTimes.push(previous?.end ?? 0);
       scheduleRuns();
