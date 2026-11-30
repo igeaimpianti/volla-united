@@ -790,11 +790,34 @@ export async function mountTraining(host, client, profile, onDirty) {
     recording.height = frame.height;
     const context = recording.getContext('2d');
     const title = exercise().title.trim() || session.title.trim() || 'Esercizio';
-    let stream;
+    let stream, exportGPU;
     try {
       const boardObjects = showArrows && !plan.phases ? objects : objects.filter(object => !object.end);
       drawField(board,boardObjects,view3d,angle,-1,null,camera,1,null,plan.hiddenObjects,[],true,null,frame,projection);
+      // Separate offscreen GPU compositor: no changes to the live editor.
+      if(!view3d){
+        try{
+          const P=await import('https://cdn.jsdelivr.net/npm/pixi.js@8.9.2/dist/pixi.min.mjs');
+          const app=new P.Application();
+          await app.init({width:frame.width,height:frame.height,backgroundAlpha:0,antialias:true,autoStart:false,preference:'webgl',preserveDrawingBuffer:true});
+          const base=P.Texture.from(board);
+          const overlay=document.createElement('canvas');overlay.width=frame.width;overlay.height=frame.height;
+          const overlayContext=overlay.getContext('2d');
+          const overlayTexture=P.Texture.from(overlay);
+          app.stage.addChild(new P.Sprite(base),new P.Sprite(overlayTexture));
+          exportGPU={app,overlayContext,overlayTexture,base};
+        }catch(error){console.warn('Video GPU fallback',error);}
+      }
       const draw = elapsed => {
+        if(exportGPU){
+          try{
+            const {app,overlayContext,overlayTexture}=exportGPU;
+            overlayContext.clearRect(0,0,frame.width,frame.height);
+            renderPreview(overlayContext,plan,elapsed,camera,projection,showArrows);
+            overlayTexture.source.update();app.render();
+            context.clearRect(0,0,frame.width,frame.height);context.drawImage(app.canvas,0,0);return;
+          }catch(error){console.warn('Video GPU frame fallback',error);exportGPU.app.destroy(true,{children:true});exportGPU=null;}
+        }
         context.drawImage(board,0,0);
         renderPreview(context,plan,elapsed,camera,projection,showArrows);
       };
@@ -820,6 +843,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       console.error(error);
       videoStatus.textContent = 'Esportazione video non riuscita. Riprova.';
     } finally {
+      if(exportGPU){exportGPU.app.destroy(true,{children:true});exportGPU.base.destroy(false);exportGPU.overlayTexture.destroy(false);}
       stream?.getTracks().forEach(track => track.stop());
       if (host.isConnected) setBusy(false);
     }
