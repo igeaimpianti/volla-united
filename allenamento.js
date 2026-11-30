@@ -411,7 +411,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         layer.setAttribute('aria-hidden','true');
         previewCanvas.after(layer);
         const textures=new Map(), pool=[];
-        let cursor=0;
+        let cursor=0, backgroundTexture=null, backgroundSprite=null, backgroundSource=null;
         const texture=(key,paint)=>{
           if(!textures.has(key)){const c=document.createElement('canvas');c.width=128;c.height=128;const ctx=c.getContext('2d');paint(ctx);textures.set(key,P.Texture.from(c));}
           return textures.get(key);
@@ -421,12 +421,12 @@ export async function mountTraining(host, client, profile, onDirty) {
           if(!item){item=new P.Sprite(tex);item.anchor.set(.5);pool.push(item);app.stage.addChild(item);}
           item.texture=tex;item.position.set(x,y);item.scale.set(scale);item.rotation=rotation;item.visible=true;
         };
-        gpu={layer,begin(){cursor=0;layer.style.display='block';},player(x,y,scale,direction,bib,number,movement,effort){
+        gpu={layer,background(source){if(!backgroundSprite){backgroundTexture=P.Texture.from(source);backgroundSource=source;backgroundSprite=new P.Sprite(backgroundTexture);app.stage.addChildAt(backgroundSprite,0);}else if(backgroundSource!==source){backgroundTexture.destroy(false);backgroundTexture=P.Texture.from(source);backgroundSource=source;backgroundSprite.texture=backgroundTexture;}else backgroundTexture.source.update();backgroundSprite.visible=true;},clearBackground(){if(backgroundSprite)backgroundSprite.visible=false;},begin(){cursor=0;layer.style.display='block';},player(x,y,scale,direction,bib,number,movement,effort){
           const body=texture('body:'+bib,ctx=>{ctx.scale(2,2);drawFootballer(ctx,32,32,1,false,0,bib,0,null,'run',0,true);});
           sprite(body,x,y,scale/2,direction);
           if(number){const label=texture('label:'+number,ctx=>{ctx.font='bold 24px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=5;ctx.strokeStyle='#17222c';ctx.strokeText(String(number),64,64);ctx.fillStyle='white';ctx.fillText(String(number),64,64);});sprite(label,x,y+23*scale,scale/2);}
           if(movement==='jumps'&&effort>0){const ring=texture('jump',ctx=>{ctx.beginPath();ctx.arc(64,64,44,0,Math.PI*2);ctx.strokeStyle='#ffffffaa';ctx.lineWidth=4;ctx.stroke();});sprite(ring,x,y,scale*(.45+.12*effort));}
-        },ball(x,y,scale){const tex=texture('ball',ctx=>{ctx.scale(2,2);drawBall(ctx,32,32,1);});sprite(tex,x,y,scale/2);},end(){for(let i=cursor;i<pool.length;i++)pool[i].visible=false;app.render();},hide(){layer.style.display='none';},destroy(){app.destroy(true,{children:true});for(const t of textures.values())t.destroy(true);}};
+        },ball(x,y,scale){const tex=texture('ball',ctx=>{ctx.scale(2,2);drawBall(ctx,32,32,1);});sprite(tex,x,y,scale/2);},end(){for(let i=cursor;i<pool.length;i++)pool[i].visible=false;app.render();},hide(){layer.style.display='none';},destroy(){backgroundTexture?.destroy(false);app.destroy(true,{children:true});for(const t of textures.values())t.destroy(true);}};
         const observer=new MutationObserver(()=>{if(!canvas.isConnected){observer.disconnect();gpu?.destroy();gpu=null;}});
         observer.observe(document.body,{childList:true,subtree:true});
         return gpu;
@@ -594,6 +594,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     }
     const boardObjects = playback?.plan.phases ? objects.filter(object => !object.end) : objects;
     drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback);
+    if(gpu&&!view3d&&!playback){try{gpu.begin();gpu.background(canvas);gpu.end();}catch(error){gpu.hide();}}else if(view3d)gpu?.hide();
   }
 
   function queueBoard() {
@@ -647,7 +648,8 @@ export async function mountTraining(host, client, profile, onDirty) {
     context.clearRect(0,0,previewCanvas.width,previewCanvas.height);
     previewCanvas.hidden = false;
     action('preview').innerHTML = icon('stop') + ' Ferma anteprima';
-    queueBoard();
+    drawBoard();
+    if(gpu&&!view3d)gpu.clearBackground();
 
     let start;
     function tick(time) {
@@ -657,7 +659,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       if (elapsed >= plan.duration+650) return stopPreview();
       context.clearRect(0,0,previewCanvas.width,previewCanvas.height);
       const engine=!view3d?gpu:null;
-      try{engine?.begin();renderPreview(context,plan,elapsed,viewport,context.canvas,true,engine);engine?.end();}catch(error){gpu?.hide();gpuFailed=true;gpu=null;context.clearRect(0,0,previewCanvas.width,previewCanvas.height);renderPreview(context,plan,elapsed,viewport);}
+      try{engine?.begin();engine?.clearBackground();renderPreview(context,plan,elapsed,viewport,context.canvas,true,engine);engine?.end();}catch(error){gpu?.destroy();gpuFailed=true;gpu=null;context.clearRect(0,0,previewCanvas.width,previewCanvas.height);renderPreview(context,plan,elapsed,viewport);}
       playback.frame = requestAnimationFrame(tick);
     }
     playback.frame = requestAnimationFrame(tick);
