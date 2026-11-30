@@ -642,7 +642,8 @@ export async function mountTraining(host, client, profile, onDirty) {
       const [backX,backY] = at(back.x,back.y);
       let direction = Math.atan2(aheadY-backY,aheadX-backX);
       const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
-      const movement = colorKey(movements,step.arrow?.movement,'run');
+      const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<4);
+      const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || step.arrow.movement==='run') ? 'high' : colorKey(movements,step.arrow?.movement,'run');
       if (movement === 'lateral' && player) {
         const facing = (player.rotation || 0)*Math.PI/180;
         const [faceX,faceY] = at(x+Math.cos(facing),y+Math.sin(facing));
@@ -650,9 +651,9 @@ export async function mountTraining(host, client, profile, onDirty) {
       }
       const [,cadence,lift] = movements[movement];
       const fade = moving ? Math.min(1,progress*12,(1-progress)*12) : 0;
-      const phase = distance*cadence*2*Math.PI/8;
+      const phase = ladder ? (distance-ladder.center+4)*Math.PI : distance*cadence*2*Math.PI/8;
       const stride = Math.sin(phase)*fade;
-      const jump = (1-Math.cos(phase))*.5*fade;
+      const jump = rise>.08 ? rise : (1-Math.cos(phase))*.5*fade;
       const bounce = lift*(movement === 'jumps' ? jump : Math.abs(stride));
       const kick = player && plan.passes.find(pass => pass.actor === player && pass.arrow?.foot &&
         elapsed >= pass.start-100 && elapsed <= pass.start+180);
@@ -1994,6 +1995,17 @@ function routeFromPoints(points,equipment = []) {
     length += distance;
   }
   if (!segments.length) return null;
+  const ladders = [];
+  for (const item of equipment.filter(o=>o.type==='ladder')) {
+    const angle=(item.rotation||0)*Math.PI/180;
+    for (const seg of segments) {
+      const dx=seg.b[0]-seg.a[0],dy=seg.b[1]-seg.a[1];
+      const t=clamp(((item.x-seg.a[0])*dx+(item.y-seg.a[1])*dy)/seg.length**2,0,1);
+      if(Math.hypot(item.x-seg.a[0]-dx*t,item.y-seg.a[1]-dy*t)<1.5 && Math.abs((dx*Math.sin(angle)-dy*Math.cos(angle))/seg.length)>.65) {
+        ladders.push({center:seg.start+t*seg.length}); break;
+      }
+    }
+  }
   const jumps = [];
   for (const {x,y} of equipment.filter(object => object.type === 'hurdle')) {
     let closest = 2.4;
@@ -2010,7 +2022,7 @@ function routeFromPoints(points,equipment = []) {
     }
     if (crossing !== null) jumps.push(crossing);
   }
-  return {segments,length,jumps};
+  return {segments,length,jumps,ladders};
 }
 
 function runStartPass(arrow,passCount) {
@@ -2599,13 +2611,17 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     limb([[turn*1.1-3.5,-45],[turn*1.1,-46.5],[turn*1.1+3.5,-45]],'#392d2a',2.3);
   } else {
     ctx.rotate(direction+Math.PI/2);
+    ctx.beginPath();ctx.ellipse(1,3,13,16,0,0,Math.PI*2);ctx.fillStyle='#071d2450';ctx.fill();
+    for(const side of [-1,1]) {const swing=side*stride*5;limb([[side*7,-3],[side*11,1+swing],[side*9,5+swing]],skin,3.8);}
     for (const side of [-1,1]) {
       const lift = kneeLift*(movement === 'jumps' ? effort : Math.max(0,side*stride));
       const spread = movement === 'lateral' ? Math.abs(stride)*4 : 0;
       limb([[side*2,5],[side*(4+spread),10-lift*.6],[side*(4+spread),13-side*stride*3-lift]],kit,4);
     }
     shape([[-10,-3],[-6,-8],[6,-8],[10,-3],[7,1],[5,-1],[5,7],[-5,7],[-5,-1],[-7,1]],kit);
-    if (color) shape([[-4,-7],[-2,-8],[0,-5],[2,-8],[4,-7],[4,5],[-4,5]],color);
+    if (color) shape([[-5,-7],[-2,-8],[0,-5],[2,-8],[5,-7],[5,5],[-5,5]],color);
+    if(bib==='red'){limb([[-2,-5],[-2,5]],'#23252e',2);limb([[2,-5],[2,5]],'#23252e',2);}
+    shape([[-3,-17],[0,-21],[3,-17]],'#ffffff');
     head(0,-11,3.7,skin);
   }
   ctx.restore();
@@ -2828,11 +2844,12 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     const points = routePoints(entry);
     const previous = points.at(-2);
     const heading = Math.atan2(end[1]-previous[1],end[0]-previous[0]);
-    const color = {run:'#ffdb6b',dribble:'#9ef287',shot:'#fff'}[type] ?? '#6be1ff';
+    const color = {run:'#80ddff',dribble:'#ffe36a',shot:'#ffad72'}[type] ?? '#ffffff';
     const size = Math.min(2.9,Math.hypot(end[0]-entry.x,end[1]-entry.y)*.65);
-    const dash = type === 'pass' ? [14,11] : [];
+    const dash = type === 'run' ? [13,9] : type === 'dribble' ? [5,7] : [];
     if (index === selected) path(points,null,'#10231b',11,dash);
-    path(points,null,color,6,dash);
+    path(points,null,'#102d2580',8,dash);
+    path(points,null,color,4,dash);
     path([end,[end[0]-size*Math.cos(heading-.46),end[1]-size*Math.sin(heading-.46)],
       [end[0]-size*Math.cos(heading+.46),end[1]-size*Math.sin(heading+.46)]],color);
     if (isPass(entry)) {
@@ -2879,8 +2896,9 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
         ctx.fillText(String(entry.height || 15),px,py-13);
       }
     } else if (type === 'ladder') {
-      for (const side of [-1.2,1.2]) prop([[side,-4,0],[side,4,0]],null,'#ffbc45',5);
-      for (const rung of [-4,-2,0,2,4]) prop([[-1.2,rung,0],[1.2,rung,0]],null,'#ffdc80',5);
+      for(let rung=-4;rung<4;rung+=2) prop([[-1.2,rung,0],[1.2,rung,0],[1.2,rung+2,0],[-1.2,rung+2,0]],'#142a2338');
+      for (const side of [-1.2,1.2]) {prop([[side,-4,0],[side,4,0]],null,'#14251c',8);prop([[side,-4,0],[side,4,0]],null,'#f3bb35',4);}
+      for (const rung of [-4,-2,0,2,4]) {prop([[-1.2,rung,0],[1.2,rung,0]],null,'#192a20',8);prop([[-1.2,rung,0],[1.2,rung,0]],null,'#ffe05c',5);}
     } else if (type === 'goal') {
       const z = perspective ? 3 : 0;
       prop([[-2.5,1.3,0],[-2.5,-1.3,z],[2.5,-1.3,z],[2.5,1.3,0]],'#c1d8d765','#a4bbbb',4);
