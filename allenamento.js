@@ -421,7 +421,29 @@ export async function mountTraining(host, client, profile, onDirty) {
           if(!item){item=new P.Sprite(tex);item.anchor.set(.5);pool.push(item);app.stage.addChild(item);}
           item.texture=tex;item.position.set(x,y);item.scale.set(scale);item.rotation=rotation;item.visible=true;
         };
-        gpu={layer,background(source){if(!backgroundSprite){backgroundTexture=P.Texture.from(source);backgroundSource=source;backgroundSprite=new P.Sprite(backgroundTexture);app.stage.addChildAt(backgroundSprite,0);}else if(backgroundSource!==source){backgroundTexture.destroy(false);backgroundTexture=P.Texture.from(source);backgroundSource=source;backgroundSprite.texture=backgroundTexture;}else backgroundTexture.source.update();backgroundSprite.visible=true;},clearBackground(){if(backgroundSprite)backgroundSprite.visible=false;},begin(){cursor=0;layer.style.display='block';},player(x,y,scale,direction,bib,number,movement,effort){
+        const fieldGraphics=new P.Graphics();app.stage.addChild(fieldGraphics);
+        gpu={layer,nativeField(objects,viewport,projection){
+          fieldGraphics.clear();fieldGraphics.visible=true;
+          const pt=(x,y)=>{const p=projectPoint(projection,false,0,x,y);return [p[0]*viewport.zoom+viewport.x,p[1]*viewport.zoom+viewport.y];};
+          const line=(points,color,width=2)=>{points.forEach((p,i)=>{const q=pt(...p);if(i)fieldGraphics.lineTo(...q);else fieldGraphics.moveTo(...q);});fieldGraphics.stroke({color,width});};
+          const poly=(points,color)=>fieldGraphics.poly(points.flatMap(p=>pt(...p))).fill(color);
+          fieldGraphics.rect(0,0,projection.width,projection.height).fill(0x101c18);
+          for(let i=0;i<10;i++)poly([[i*10,0],[i*10+10,0],[i*10+10,64],[i*10,64]],i%2?0x24663d:0x205a35);
+          line([[0,0],[100,0],[100,64],[0,64],[0,0]],0xd9efdf);line([[50,0],[50,64]],0xd9efdf);
+          const center=pt(50,32),edge=pt(58,32);fieldGraphics.circle(...center,Math.abs(edge[0]-center[0])).stroke({color:0xd9efdf,width:2});
+          for(const [x,w] of [[0,16],[84,16]])line([[x,13],[x+w,13],[x+w,51],[x,51],[x,13]],0xd9efdf);
+          for(const o of objects){if(o.end||isPlayer(o)||o.type==='ball'||isZone(o))continue;
+            const [x,y]=pt(o.x,o.y),z=viewport.zoom,angle=(o.rotation||0)*Math.PI/180;
+            const local=(a,b)=>pt(o.x+a*Math.cos(angle)-b*Math.sin(angle),o.y+a*Math.sin(angle)+b*Math.cos(angle));
+            const bar=(a,b,color,width)=>fieldGraphics.moveTo(...local(...a)).lineTo(...local(...b)).stroke({color,width:width*z});
+            if(o.type==='ladder'){for(const side of [-1.2,1.2])bar([side,-4],[side,4],0x141d18,7);for(const rung of [-4,-2,0,2,4])bar([-1.2,rung],[1.2,rung],0xffdc55,5);}
+            else if(o.type==='hurdle'){for(const side of [-2.1,2.1])bar([side,-1.1],[side,1.1],0x172b25,8);bar([-2.1,0],[2.1,0],0x58c9f3,8);}
+            else if(o.type==='goal'){bar([-2.5,1.3],[-2.5,-1.3],0xffffff,5);bar([-2.5,-1.3],[2.5,-1.3],0xffffff,5);bar([2.5,-1.3],[2.5,1.3],0xffffff,5);}
+            else if(o.type==='cone'){fieldGraphics.ellipse(x+3*z,y+4*z,14*z,8*z).fill({color:0x10251b,alpha:.5});fieldGraphics.poly([x-11*z,y+8*z,x,y-15*z,x+11*z,y+8*z]).fill(0xff8a30);fieldGraphics.moveTo(x-6*z,y).lineTo(x+6*z,y).stroke({color:0xffffff,width:4*z});}
+            else if(o.type==='pole'){fieldGraphics.circle(x,y,7*z).fill(0x18251e);fieldGraphics.circle(x,y,4*z).fill(0xf34c49);}
+            else if(o.type==='disc'){fieldGraphics.circle(x,y,9*z).fill(discColors[colorKey(discColors,o.color,'pink')][1]);fieldGraphics.circle(x,y,3*z).fill(0x214f35);}
+          }
+        },hideNative(){fieldGraphics.visible=false;},background(source){if(!backgroundSprite){backgroundTexture=P.Texture.from(source);backgroundSource=source;backgroundSprite=new P.Sprite(backgroundTexture);app.stage.addChildAt(backgroundSprite,0);}else if(backgroundSource!==source){backgroundTexture.destroy(false);backgroundTexture=P.Texture.from(source);backgroundSource=source;backgroundSprite.texture=backgroundTexture;}else backgroundTexture.source.update();backgroundSprite.visible=true;},clearBackground(){if(backgroundSprite)backgroundSprite.visible=false;},begin(){cursor=0;layer.style.display='block';},player(x,y,scale,direction,bib,number,movement,effort){
           const body=texture('body:'+bib,ctx=>{ctx.scale(2,2);drawFootballer(ctx,32,32,1,false,0,bib,0,null,'run',0,true);});
           sprite(body,x,y,scale/2,direction);
           if(number){const label=texture('label:'+number,ctx=>{ctx.font='bold 24px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=5;ctx.strokeStyle='#17222c';ctx.strokeText(String(number),64,64);ctx.fillStyle='white';ctx.fillText(String(number),64,64);});sprite(label,x,y+23*scale,scale/2);}
@@ -594,7 +616,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     }
     const boardObjects = playback?.plan.phases ? objects.filter(object => !object.end) : objects;
     drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback);
-    if(gpu&&!view3d&&!playback){try{gpu.begin();gpu.background(canvas);gpu.end();}catch(error){gpu.hide();}}else if(view3d)gpu?.hide();
+    if(gpu&&!view3d&&!playback){try{gpu.hideNative();gpu.begin();gpu.background(canvas);gpu.end();}catch(error){gpu.hide();}}else if(view3d)gpu?.hide();
   }
 
   function queueBoard() {
@@ -659,7 +681,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       if (elapsed >= plan.duration+650) return stopPreview();
       context.clearRect(0,0,previewCanvas.width,previewCanvas.height);
       const engine=!view3d?gpu:null;
-      try{engine?.begin();engine?.clearBackground();renderPreview(context,plan,elapsed,viewport,context.canvas,true,engine);engine?.end();}catch(error){gpu?.destroy();gpuFailed=true;gpu=null;context.clearRect(0,0,previewCanvas.width,previewCanvas.height);renderPreview(context,plan,elapsed,viewport);}
+      try{engine?.begin();engine?.clearBackground();if(engine && !exercise().objects.some(o=>o.end||isZone(o))){engine.nativeField(exercise().objects,viewport,canvas);}else engine?.hideNative();renderPreview(context,plan,elapsed,viewport,context.canvas,true,engine);engine?.end();}catch(error){gpu?.destroy();gpuFailed=true;gpu=null;context.clearRect(0,0,previewCanvas.width,previewCanvas.height);renderPreview(context,plan,elapsed,viewport);}
       playback.frame = requestAnimationFrame(tick);
     }
     playback.frame = requestAnimationFrame(tick);
