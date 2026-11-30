@@ -243,7 +243,7 @@ function sessionPreview(exercises) {
 
 export async function mountTraining(host, client, profile, onDirty) {
   if (!canUseTraining(profile)) return;
-  host.innerHTML = styles + `
+  host.innerHTML = styles + `<style>.vut-board.vut-cinema{position:fixed!important;inset:0!important;z-index:2147483000;background:#10251c;display:flex;align-items:center;justify-content:center;border-radius:0!important}.vut-board.vut-cinema canvas{width:100%!important;height:100%!important;object-fit:contain}.vut-cinema-close{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;z-index:5;background:#15191e;color:white;border:1px solid #fff6;border-radius:10px;padding:12px}</style>
   <section class="vut" aria-label="Modulo Allenamento">
     <div class="vut-card">
       <div class="vut-head">
@@ -285,7 +285,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         <div class="vut-controls" aria-label="Vista del campo">
           <button data-action="2d" type="button" aria-pressed="true">${icon('field')} 2D</button>
           <button data-action="3d" type="button" aria-pressed="false">${icon('cube')} 3D</button>
-          <button data-action="grid" type="button" aria-pressed="true">${icon('grid')} Griglia</button>
+          <button data-action="grid" type="button" aria-pressed="false">${icon('grid')} Griglia</button>
           ${iconButton('rotate-left','Ruota campo a sinistra','left','hidden')}
           ${iconButton('rotate-right','Ruota campo a destra','right','hidden')}
         </div>
@@ -303,6 +303,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       </div>
       <div class="vut-inspector" data-preview-controls hidden>
         <button type="button" data-action="preview">${icon('play')} Anteprima esercizio</button>
+        <button type="button" data-cinema>Schermo intero</button>
         <div class="vut-controls" role="group" aria-label="Esporta animazione">
           <button type="button" data-action="video-arrows">${icon('video')} Esporta con frecce</button>
           <button type="button" data-action="video-clean">${icon('video')} Esporta senza frecce</button>
@@ -392,6 +393,9 @@ export async function mountTraining(host, client, profile, onDirty) {
   let selectedCategory = '';
   const status = find('[role=status]');
   const previewCanvas = find('[data-preview]');
+  const cinemaButton=find('[data-cinema]');
+  const cinemaBoard=canvas.parentElement;
+  cinemaButton.onclick=()=>{const active=cinemaBoard.classList.toggle('vut-cinema');cinemaButton.textContent=active?'Esci da schermo intero':'Schermo intero';if(active){const close=document.createElement('button');close.type='button';close.className='vut-cinema-close';close.textContent='✕ Chiudi';close.onclick=()=>{cinemaBoard.classList.remove('vut-cinema');close.remove();cinemaButton.textContent='Schermo intero';};cinemaBoard.append(close);}else cinemaBoard.querySelector('.vut-cinema-close')?.remove();};
   const videoStatus = find('[data-video-status]');
   const videoDownload = find('[data-video-download]');
   let session = newSession();
@@ -411,7 +415,8 @@ export async function mountTraining(host, client, profile, onDirty) {
   let routeStart = null;
   let drag = null;
   let view3d = false;
-  let showGrid = true;
+  let showGrid = false;
+  let previewPreviousViewport = null;
   let angle = -.15;
   let undo = [];
   let viewport = {zoom:1,x:0,y:0};
@@ -545,7 +550,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       grip = rotationGrip(entry);
     }
     const boardObjects = playback?.plan.phases ? objects.filter(object => !object.end) : objects;
-    drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid);
+    drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback);
   }
 
   function queueBoard() {
@@ -581,6 +586,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     if (!playback) return;
     cancelAnimationFrame(playback.frame);
     playback = null;
+    if(previewPreviousViewport){viewport=previewPreviousViewport;previewPreviousViewport=null;}
     previewCanvas.hidden = true;
     action('preview').innerHTML = icon('play') + ' Anteprima esercizio';
     queueBoard();
@@ -589,6 +595,10 @@ export async function mountTraining(host, client, profile, onDirty) {
   function startPreview(plan = exercisePlan()) {
     if (!plan.duration) return;
     const context = previewCanvas.getContext('2d');
+    previewPreviousViewport = {...viewport};
+    const pts=exercise().objects.flatMap(o=>o.end?routePoints(o):Number.isFinite(o.x)&&Number.isFinite(o.y)?[[o.x,o.y]]:[]);
+    for(const step of [...plan.passes,...plan.runners.flatMap(r=>r.steps)]) for(const seg of step.route.segments) pts.push(seg.a,seg.b);
+    if(pts.length){const p=pts.map(([x,y])=>projectPoint(canvas,view3d,angle,x,y));const xs=p.map(v=>v[0]),ys=p.map(v=>v[1]);const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);const zoom=clamp(Math.min(canvas.width/(r-l+220),canvas.height/(b-t+220)),1,4);viewport={zoom,x:canvas.width/2-(l+r)*zoom/2,y:canvas.height/2-(t+b)*zoom/2};}
     playback = {frame:null,hiddenObjects:plan.hiddenObjects,plan};
     context.clearRect(0,0,previewCanvas.width,previewCanvas.height);
     previewCanvas.hidden = false;
@@ -2555,7 +2565,7 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
   const skin = '#d9a47d';
   ctx.save();
   ctx.translate(x,y);
-  ctx.scale(scale,scale);
+  ctx.scale(scale*(perspective?1:1.55),scale*(perspective?1:1.55));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -2632,7 +2642,7 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     ctx.lineWidth = 4*scale;
     ctx.strokeStyle = '#102218';
     ctx.fillStyle = '#fff';
-    const labelY = y-(perspective ? 53 : 22)*scale;
+    const labelY = y-(perspective ? 53 : 35)*scale;
     ctx.strokeText(number,x,labelY);
     ctx.fillText(number,x,labelY);
     ctx.restore();
@@ -2791,8 +2801,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
   if (perspective) path(rect(-3,0,106,68),'#0a1411');
   path(rect(-2,-2,104,68),'#1c4933', '#39624e',2);
   for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#328052' : '#286f45');
-  for (let i=0;i<100;i+=.5) path([[i,0],[i,64]],null,'#ffffff08',.6);
-  for (let i=0;i<64;i+=2) path([[0,i],[100,i]],null,'#102b1710',.7);
+  
   if (showGrid) {
     const gridColor = '#e6fff028';
     const gridWeight = .8*units/viewport.zoom;
@@ -2920,7 +2929,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
       drawBall(ctx,px,py);
     }
   }
-  const badgeUnit = Math.max(units,2.6)/viewport.zoom;
+  const badgeUnit = Math.max(units,1.4)/viewport.zoom;
   const badgeCenters = [];
   const labelFrame = exportFrame ?? {x:0,y:0,width:w,height:h};
   passLabels.forEach(({center:[x,y],direction},index) => {
