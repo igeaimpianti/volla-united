@@ -411,7 +411,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         layer.setAttribute('aria-hidden','true');
         previewCanvas.after(layer);
         const textures=new Map(), pool=[];
-        let cursor=0, backgroundTexture=null, backgroundSprite=null, backgroundSource=null;
+        let cursor=0, backgroundTexture=null, backgroundSprite=null, backgroundSource=null, fieldKey='';
         const texture=(key,paint)=>{
           if(!textures.has(key)){const c=document.createElement('canvas');c.width=128;c.height=128;const ctx=c.getContext('2d');paint(ctx);textures.set(key,P.Texture.from(c));}
           return textures.get(key);
@@ -423,7 +423,9 @@ export async function mountTraining(host, client, profile, onDirty) {
         };
         const fieldGraphics=new P.Graphics();app.stage.addChild(fieldGraphics);
         gpu={layer,nativeField(objects,viewport,projection){
-          fieldGraphics.clear();fieldGraphics.visible=true;
+          fieldGraphics.visible=true;
+          const key=JSON.stringify([objects,viewport,projection.width,projection.height]);
+          if(key===fieldKey)return;fieldKey=key;fieldGraphics.clear();
           const pt=(x,y)=>{const p=projectPoint(projection,false,0,x,y);return [p[0]*viewport.zoom+viewport.x,p[1]*viewport.zoom+viewport.y];};
           const line=(points,color,width=2)=>{points.forEach((p,i)=>{const q=pt(...p);if(i)fieldGraphics.lineTo(...q);else fieldGraphics.moveTo(...q);});fieldGraphics.stroke({color,width});};
           const poly=(points,color)=>fieldGraphics.poly(points.flatMap(p=>pt(...p))).fill(color);
@@ -666,7 +668,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     const pts=exercise().objects.flatMap(o=>o.end?routePoints(o):Number.isFinite(o.x)&&Number.isFinite(o.y)?[[o.x,o.y]]:[]);
     for(const step of [...plan.passes,...plan.runners.flatMap(r=>r.steps)]) for(const seg of step.route.segments) pts.push(seg.a,seg.b);
     if(pts.length){const p=pts.map(([x,y])=>projectPoint(canvas,view3d,angle,x,y));const xs=p.map(v=>v[0]),ys=p.map(v=>v[1]);const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),b=Math.max(...ys);const zoom=clamp(Math.min(canvas.width/(r-l+220),canvas.height/(b-t+220)),1,4);viewport={zoom,x:canvas.width/2-(l+r)*zoom/2,y:canvas.height/2-(t+b)*zoom/2};}
-    playback = {frame:null,hiddenObjects:plan.hiddenObjects,plan};
+    playback = {frame:null,hiddenObjects:plan.hiddenObjects,plan,headings:new Map()};
     context.clearRect(0,0,previewCanvas.width,previewCanvas.height);
     previewCanvas.hidden = false;
     action('preview').innerHTML = icon('stop') + ' Ferma anteprima';
@@ -722,6 +724,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       const [aheadX,aheadY] = at(ahead.x,ahead.y);
       const [backX,backY] = at(back.x,back.y);
       let direction = Math.atan2(aheadY-backY,aheadX-backX);
+      if(playback?.plan===plan){const key=player||steps;const old=playback.headings.get(key);if(old&&elapsed>=old.time){const delta=Math.atan2(Math.sin(direction-old.angle),Math.cos(direction-old.angle));direction=old.angle+delta*(1-Math.exp(-(elapsed-old.time)/65));}playback.headings.set(key,{angle:direction,time:elapsed});}
       const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
       const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<4);
       const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || step.arrow.movement==='run') ? 'high' : colorKey(movements,step.arrow?.movement,'run');
@@ -2610,7 +2613,7 @@ function findReceipt(runners,[x,y],passNumber) {
 function runnerPosition(steps,elapsed) {
   const {step,progress} = trackPosition(steps,elapsed);
   if (!step.receipts.length || elapsed < step.start || elapsed >= step.end) {
-    const eased = progress < .12 ? progress*progress/.12*(2-progress/.12) : progress > .88 ? 1-(1-progress)**2/.12*(2-(1-progress)/.12) : progress;
+    const edge=.12;const ease=t=>t*t*(2-t);const eased=progress<edge?edge*ease(progress/edge):progress>1-edge?1-edge*ease((1-progress)/edge):progress;
     return {step,progress:elapsed >= step.end ? 1 : step.receipts.length ? progress : eased};
   }
   let before = {time:step.start,progress:0};
@@ -2634,7 +2637,7 @@ function trackPosition(steps,elapsed) {
 function pointAlongRoute(route,progress) {
   const distance = route.length*progress;
   const segment = route.segments.find(part => distance <= part.start+part.length) || route.segments.at(-1);
-  const fraction = clamp((distance-segment.start)/segment.length,0,1);
+  const fraction = segment.length>0?clamp((distance-segment.start)/segment.length,0,1):0;
   const {a,b} = segment;
   return {
     x:a[0]+(b[0]-a[0])*fraction,
@@ -2659,14 +2662,14 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
   if (!perspective) {
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
     const radius=16;
-    ctx.fillStyle='#061d2470';ctx.beginPath();ctx.ellipse(2,4,17,17,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#061d2455';ctx.beginPath();ctx.ellipse(1.5,3,17,17,0,0,Math.PI*2);ctx.fill();
     const gloss=ctx.createRadialGradient(-5,-7,1,1,2,18);
     gloss.addColorStop(0,bib==='red'?'#ff8b91':color||'#788894');
     gloss.addColorStop(.48,bib==='red'?'#d82d43':color||'#465561');
     gloss.addColorStop(1,bib==='red'?'#781126':'#18232b');
     ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);
-    ctx.fillStyle=gloss;ctx.fill();ctx.strokeStyle='#f9fff9';ctx.lineWidth=1.8;ctx.stroke();
-    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(1,-6);ctx.lineTo(4,0);ctx.lineTo(1,6);ctx.closePath();ctx.fillStyle='#ffffff';ctx.fill();ctx.restore();
+    ctx.fillStyle=gloss;ctx.fill();ctx.strokeStyle='#f9fff9';ctx.lineWidth=1.25;ctx.stroke();ctx.beginPath();ctx.arc(0,0,13.4,0,Math.PI*2);ctx.strokeStyle='#ffffff38';ctx.lineWidth=.8;ctx.stroke();
+    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(11,0);ctx.lineTo(-3,-6);ctx.lineTo(0,0);ctx.lineTo(-3,6);ctx.closePath();ctx.fillStyle='#ffffff';ctx.fill();ctx.restore();
     if(number){ctx.font='bold 17px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 11px system-ui,sans-serif';ctx.lineWidth=3;ctx.strokeStyle='#17222c';ctx.strokeText(String(number),0,23);ctx.fillStyle='#fff';ctx.fillText(String(number),0,23);}
     if(movement==='jumps'&&effort>0){ctx.beginPath();ctx.arc(0,0,radius+4+effort*4,0,Math.PI*2);ctx.strokeStyle='#ffffffaa';ctx.lineWidth=2;ctx.stroke();}
     ctx.restore();return;
