@@ -39,6 +39,7 @@ const bibs = {
 const isPlayer = object => ['player','coach','opponent'].includes(object?.type);
 const playerLabel = player => player?.type === 'coach' ? 'M' : player?.number;
 const movements = {
+  auto:['Automatico · riconosci attrezzi',2,0],
   run:['Corsa',2,0], low:['Skip basso',3,3], medium:['Skip medio',2.7,6],
   high:['Skip alto',2.4,10], jumps:['Salti a piedi pari',1.6,12],
   hops:['Saltelli alternati',2.8,5], lateral:['Skip laterale',2.8,6], slalom:['Slalom automatico',2.5,2], lateralHurdles:['Skip laterale sulle aste',3,8]
@@ -618,7 +619,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     }
     const boardObjects = playback?.plan.phases ? objects.filter(object => !object.end) : objects;
     drawField(canvas,boardObjects,view3d,angle,selected,routeStart,viewport,screenUnits(1),grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback);
-    if(gpu&&!view3d&&!playback){try{gpu.hideNative();gpu.begin();gpu.background(canvas);gpu.end();}catch(error){gpu.hide();}}else if(view3d)gpu?.hide();
+    if(!playback)gpu?.hide();else if(view3d)gpu?.hide();
   }
 
   function queueBoard() {
@@ -646,7 +647,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     find('[data-preview-mode]').textContent = [
       hasPass && 'Azioni con palla in ordine numerico',
       hasPressing && 'Pressing',
-      hasRun ? 'Corse lungo le frecce' : hasCircuit && 'Percorso tra gli attrezzi'
+      hasRun ? 'Percorsi dinamici · anteprima traiettorie' : hasCircuit && 'Percorso tra gli attrezzi'
     ].filter(Boolean).join(' · ');
   }
 
@@ -727,7 +728,7 @@ export async function mountTraining(host, client, profile, onDirty) {
       if(playback?.plan===plan){const key=player||steps;const old=playback.headings.get(key);if(old&&elapsed>=old.time){const delta=Math.atan2(Math.sin(direction-old.angle),Math.cos(direction-old.angle));direction=old.angle+delta*(1-Math.exp(-(elapsed-old.time)/65));}playback.headings.set(key,{angle:direction,time:elapsed});}
       const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
       const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<4);
-      const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || step.arrow.movement==='run') ? 'high' : colorKey(movements,step.arrow?.movement,'run');
+      const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || ['run','auto'].includes(step.arrow.movement)) ? 'high' : colorKey(movements,step.arrow?.movement,'run');
       if ((movement === 'lateral' || movement === 'lateralHurdles' || step.arrow?.movement==='lateralHurdles') && player) {
         const facing = step.arrow?.movement==='lateralHurdles' ? Math.atan2(ahead.y-back.y,ahead.x-back.x)+Math.PI/2 : (player.rotation || 0)*Math.PI/180;
         const [faceX,faceY] = at(x+Math.cos(facing),y+Math.sin(facing));
@@ -759,7 +760,7 @@ export async function mountTraining(host, client, profile, onDirty) {
         const [ax,ay] = at(...segment.a);
         const [bx,by] = at(...segment.b);
         const length = Math.hypot(bx-ax,by-ay) || 1;
-        const lead = Math.min(1,progress*9,(1-progress)*9)*12*unit;
+        const lead = Math.min(1,progress*9,(1-progress)*9)*18*unit;
         ball(context,px+(bx-ax)/length*lead,py+(by-ay)/length*lead,unit);
       } else ball(context,px,py,unit);
     }
@@ -918,7 +919,7 @@ export async function mountTraining(host, client, profile, onDirty) {
     find('[data-pass-foot]').hidden = entry?.type !== 'pass';
     field('pass-foot').value = entry?.foot ?? '';
     find('[data-movement]').hidden = !(isRun(entry)||entry?.type==='dribble');
-    field('movement').value = colorKey(movements,entry?.movement,'run');
+    field('movement').value = colorKey(movements,entry?.movement,'auto');
     find('[data-pressure-speed]').hidden = !isPlayer(entry);
     find('[data-pressure-target]').hidden = !isPressing(entry);
     action('test-pressing').hidden = !isPressing(entry);
@@ -2053,12 +2054,12 @@ function previewRoute(equipment,run) {
   let points;
   if (run) {
     points = routePoints(run);
-    if(run.movement==='slalom' && !run.control){
+    if((run.movement==='slalom'||!run.movement||run.movement==='auto') && !run.control){
       const dx=run.end[0]-run.x,dy=run.end[1]-run.y,L=Math.hypot(dx,dy);
       if(L>0.1){
         const ux=dx/L,uy=dy/L;
         const poles=equipment.filter(o=>['pole','cone','disc'].includes(o.type)).map(o=>({t:(o.x-run.x)*ux+(o.y-run.y)*uy,n:-(o.x-run.x)*uy+(o.y-run.y)*ux})).filter(o=>o.t>0&&o.t<L&&Math.abs(o.n)<2.8).sort((a,b)=>a.t-b.t);
-        if(poles.length){
+        if(poles.length && (run.movement==='slalom'||poles.length>=2)){
           const knots=[{t:0,n:0},...poles.map((o,i)=>({t:o.t,n:o.n+(i%2?1:-1)*2.1})),{t:L,n:0}];
           points=[[run.x,run.y]];
           for(let i=1;i<knots.length;i++){
@@ -2425,7 +2426,7 @@ function previewPlan(objects) {
     const origin = actor && arrow.type === 'pass'
       ? (earlierRun?.route.segments.at(-1).b ?? [actor.x,actor.y]) : [arrow.x,arrow.y];
     const end = receipt?.point ?? (receiver ? [receiver.x,receiver.y] : arrow.end);
-    const route = arrow.type==='dribble' && arrow.movement==='slalom' ? previewRoute(equipment,{...arrow,x:origin[0],y:origin[1],end}) : routeFromPoints(routePoints({...arrow,x:origin[0],y:origin[1],end}));
+    const route = arrow.type==='dribble' ? previewRoute(equipment,{...arrow,x:origin[0],y:origin[1],end}) : routeFromPoints(routePoints({...arrow,x:origin[0],y:origin[1],end}));
     if (!route) {
       arrivalTimes.push(previous?.end ?? 0);
       scheduleRuns();
@@ -2979,7 +2980,8 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
   objects.forEach((entry,index) => {
     const {type,end} = entry;
     if (!end) return;
-    const points = routePoints(entry);
+    const planned = ['run','dribble'].includes(type)?previewRoute(objects.filter(isCircuitEquipment),entry):null;
+    const points = planned?[planned.segments[0].a,...planned.segments.map(s=>s.b)]:routePoints(entry);
     const previous = points.at(-2);
     const heading = Math.atan2(end[1]-previous[1],end[0]-previous[0]);
     const color = {run:'#80ddff',dribble:'#ffe36a',shot:'#ffad72'}[type] ?? '#ffffff';
@@ -2994,7 +2996,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
       const middle = Math.floor((points.length-1)/2);
       const a = project(...points[middle]);
       const b = project(...points[middle+1]);
-      const center = project(...routeHandles(entry).bend);
+      const center = project(...points[middle]);
       const direction = Math.atan2(b[1]-a[1],b[0]-a[0]);
       passLabels.push({center,direction});
     }
