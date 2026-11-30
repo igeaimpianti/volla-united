@@ -47,3 +47,22 @@ export function createClock(render){
   const tick=now=>{if(!running)return;origin??=now;render(offset+(now-origin)/1000);if(running)frame=requestAnimationFrame(tick);};
   return {play(from=0){this.pause();offset=from;origin=null;running=true;frame=requestAnimationFrame(tick);},pause(){running=false;cancelAnimationFrame(frame);},seek(t){this.pause();offset=t;render(t);}};
 }
+
+ // Deterministic pursuit: fixed simulation step, bounded acceleration, braking and separation.
+export function compilePressing({start,target,duration=8,speed=5,acceleration=6,stopDistance=1.2}){
+ const dt=1/60,frames=[{...start,heading:0}];let x=start.x,y=start.y,vx=0,vy=0,heading=0;
+ for(let i=1;i<=Math.ceil(duration/dt);i++){
+  const p=target(i*dt),dx=p.x-x,dy=p.y-y,d=Math.hypot(dx,dy);
+  const desired=Math.min(speed,Math.sqrt(2*acceleration*Math.max(0,d-stopDistance)));
+  const tx=d>1e-6?dx/d*desired:0,ty=d>1e-6?dy/d*desired:0;
+  const ax=tx-vx,ay=ty-vy,n=Math.hypot(ax,ay),f=n?Math.min(1,acceleration*dt/n):0;
+  vx+=ax*f;vy+=ay*f;x=clamp(x+vx*dt,0,100);y=clamp(y+vy*dt,0,64);
+  if(Math.hypot(vx,vy)>.05)heading=Math.atan2(vy,vx);
+  frames.push({x,y,heading});
+ }
+ return {frames,dt,duration};
+}
+export function samplePressing(track,t){
+ const f=clamp(t/track.dt,0,track.frames.length-1),i=Math.floor(f),a=track.frames[i],b=track.frames[Math.min(i+1,track.frames.length-1)],u=f-i;
+ return {x:mix(a.x,b.x,u),y:mix(a.y,b.y,u),heading:a.heading+Math.atan2(Math.sin(b.heading-a.heading),Math.cos(b.heading-a.heading))*u,lift:0};
+}
