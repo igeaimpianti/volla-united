@@ -41,7 +41,7 @@ const playerLabel = player => player?.type === 'coach' ? 'M' : player?.number;
 const movements = {
   run:['Corsa',2,0], low:['Skip basso',3,3], medium:['Skip medio',2.7,6],
   high:['Skip alto',2.4,10], jumps:['Salti a piedi pari',1.6,12],
-  hops:['Saltelli alternati',2.8,5], lateral:['Skip laterale',2.8,6]
+  hops:['Saltelli alternati',2.8,5], lateral:['Skip laterale',2.8,6], slalom:['Slalom automatico',2.5,2], lateralHurdles:['Skip laterale sulle aste',3,8]
 };
 const defaultBib = type => type === 'opponent' ? 'blue' : type === 'coach' ? 'yellow' : 'red';
 const playerBib = object => Object.hasOwn(bibs,object?.bib ?? '') ? object.bib : defaultBib(object?.type);
@@ -728,8 +728,8 @@ export async function mountTraining(host, client, profile, onDirty) {
       const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
       const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<4);
       const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || step.arrow.movement==='run') ? 'high' : colorKey(movements,step.arrow?.movement,'run');
-      if (movement === 'lateral' && player) {
-        const facing = (player.rotation || 0)*Math.PI/180;
+      if ((movement === 'lateral' || movement === 'lateralHurdles' || step.arrow?.movement==='lateralHurdles') && player) {
+        const facing = step.arrow?.movement==='lateralHurdles' ? Math.atan2(ahead.y-back.y,ahead.x-back.x)+Math.PI/2 : (player.rotation || 0)*Math.PI/180;
         const [faceX,faceY] = at(x+Math.cos(facing),y+Math.sin(facing));
         direction = Math.atan2(faceY-groundY,faceX-groundX);
       }
@@ -2052,6 +2052,21 @@ function previewRoute(equipment,run) {
   let points;
   if (run) {
     points = routePoints(run);
+    if(run.movement==='slalom' && !run.control){
+      const dx=run.end[0]-run.x,dy=run.end[1]-run.y,L=Math.hypot(dx,dy);
+      if(L>0.1){
+        const ux=dx/L,uy=dy/L;
+        const poles=equipment.filter(o=>['pole','cone','disc'].includes(o.type)).map(o=>({t:(o.x-run.x)*ux+(o.y-run.y)*uy,n:-(o.x-run.x)*uy+(o.y-run.y)*ux})).filter(o=>o.t>0&&o.t<L&&Math.abs(o.n)<2.8).sort((a,b)=>a.t-b.t);
+        if(poles.length){
+          const knots=[{t:0,n:0},...poles.map((o,i)=>({t:o.t,n:o.n+(i%2?1:-1)*2.1})),{t:L,n:0}];
+          points=[[run.x,run.y]];
+          for(let i=1;i<knots.length;i++){
+            const a=knots[i-1],b=knots[i];
+            for(let j=1;j<=16;j++){const f=j/16,t=a.t+(b.t-a.t)*f,n=a.n+(b.n-a.n)*(.5-.5*Math.cos(Math.PI*f));points.push(limitPoint([run.x+ux*t-uy*n,run.y+uy*t+ux*n]));}
+          }
+        }
+      }
+    }
   } else {
     if (equipment.length < 2) return null;
     const stations = equipment.map(({x,y}) => [x,y]);
