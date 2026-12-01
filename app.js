@@ -1795,7 +1795,7 @@ function vuPhotoParticles(filter){
   const x=(i*47+13)%96,y=8+(i*29)%78,sz=12+(i*7)%15,dur=filter==='newyear'?2.3+(i%6)*.4:filter==='summer'?3+(i%7)*.6:4+(i%8)*.7,delay=-(i*.83)%9,drift=(i%2?1:-1)*(15+(i*13)%80);
   return `<span class="vu-photo-particle" style="--x:${x}%;--y:${y}%;--sz:${sz}px;--dur:${dur}s;--delay:${delay}s;--drift:${drift}px">${symbols[i%symbols.length]}</span>`;
  }).join('');
- return `<div class="vu-photo-overlay" data-filter="${filter}" aria-hidden="true">${filter==='newyear'?'<canvas class="vu-fireworks-canvas" aria-hidden="true"></canvas>':''}${particles}</div><div class="vu-photo-greeting" aria-label="${esc(vuFilterMessages[filter])}"><span>${esc(vuFilterMessages[filter])}</span></div>`;
+ return `<div class="vu-photo-overlay" data-filter="${filter}" aria-hidden="true">${filter==='newyear'?'<canvas class="vu-fireworks-canvas" aria-hidden="true"></canvas>':''}${particles}</div>${filter!=='christmas'||new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit'}).format(new Date())==='25/12'?`<div class="vu-photo-greeting" aria-label="${esc(vuFilterMessages[filter])}"><span>${esc(vuFilterMessages[filter])}</span></div>`:''}`;
 }
 // Fuochi d'artificio Canvas: razzi, scie, esplosioni e gravita, confinati al profilo.
 const vuFireworksRunning=new WeakMap();
