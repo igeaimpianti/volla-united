@@ -1,5 +1,7 @@
 import {compilePressing, samplePressing} from './training-pro-engine.js?v=20261201-pursuit-v2';
 
+import {pitchGridStep,projectPoint,unproject,canAlign,snapFieldPoint,receiveProgress,sampleRoute as pointAlongRoute} from './training-pro-field.js?v=20261201-field-v1';
+
 const table = 'vu_training_pro_sessions';
 const trainingTypes = ['ATTIVAZIONE','COORDINAZIONE E AGILITÀ','TECNICA INDIVIDUALE','POSSESSO PALLA','TATTICA','SITUAZIONALE','FINALIZZAZIONE','PARTITE A TEMA','PREPARAZIONE ATLETICA','PORTIERI'];
 const legacyCategory = '__legacy__';
@@ -64,7 +66,7 @@ export function canUseTraining(profile) {
 }
 
 function newExercise() {
-  return {title: '', minutes: 10, notes: '', objects: [], pitchLines:'training'};
+  return {title: '', minutes: 10, notes: '', objects: [], pitchLines:'match'};
 }
 
 function newSession() {
@@ -260,14 +262,20 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-pro .vut-hint{min-height:26px;padding-top:5px}
 .vut-pro .vut-pro-settings{margin-top:8px}
 .vut-pro .vut-pro-settings summary{width:100%;justify-content:flex-start}
-.vut-pro .vut-board{background:#10241c}
+.vut-pro .vut-board{background:#102b1c;min-width:0}
+.vut-pro .vut-board canvas{max-width:100%}
+.vut-pro .vut-board[data-orientation=portrait]:not(.vut-cinema){width:min(100%,520px);justify-self:center}
+.vut-pro .vut-stage-header{row-gap:7px}
+.vut-pro .vut-stage-header button{min-height:36px}
+.vut-pro .vut-coordinates{display:flex;align-items:end;gap:6px}
+.vut-pro .vut-coordinates input{width:72px}
 .vut-pro .vut-video-options{max-width:100%}
 .vut-pro .vut-video-options[open]{flex-basis:100%}
 .vut-pro .vut-video-options .vut-controls{padding-top:8px}
 .vut-pro .vut-stage{display:grid;grid-template-columns:154px minmax(0,1fr);background:#13151a}
 .vut-pro .vut-stage-header,.vut-pro .vut-hint,.vut-pro .vut-inspector{grid-column:1/-1}
-.vut-pro .vut-board{grid-column:2;grid-row:3;align-self:start;border:0}
-.vut-pro .vut-palette{grid-column:1;grid-row:3;display:grid;grid-template-columns:1fr;align-content:start;max-height:clamp(300px,52vw,620px);overflow:auto;padding:7px;gap:4px}
+.vut-pro .vut-board{grid-column:2;grid-row:4;align-self:start;border:0}
+.vut-pro .vut-palette{grid-column:1;grid-row:4;display:grid;grid-template-columns:1fr;align-content:start;max-height:clamp(300px,52vw,620px);overflow:auto;padding:7px;gap:4px}
 .vut-pro .vut-palette button{display:flex;justify-content:flex-start;padding:4px 8px;min-height:34px;font-size:12px}
 .vut-pro .vut-palette svg{width:18px;height:18px}
 .vut-pro .vut-tools-title{color:#b4b6c2;font-size:11px;padding:5px 8px}
@@ -328,7 +336,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <label class="vut-pitch-mode">Linee <select name="pitch-lines">
             <option value="training">Area esercizi</option><option value="match">Regolamentare</option>
           </select></label>
-          <button data-action="grid" type="button" aria-pressed="false">${icon('grid')} Griglia</button>
+          <button data-action="orientation" type="button" aria-pressed="false" title="Ruota la vista dall’alto">Verticale</button>
           ${iconButton('rotate-left','Ruota campo a sinistra','left','hidden')}
           ${iconButton('rotate-right','Ruota campo a destra','right','hidden')}
         </div>
@@ -337,6 +345,13 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           ${iconButton('zoom-in','Aumenta zoom','new')}
           ${iconButton('fit','Inquadra tutto il campo','fit')}
           <button class="vut-icon" type="button" data-tool="pan" aria-label="Sposta la visuale" title="Sposta la visuale" aria-pressed="false">${icon('pan')}</button>
+        </div>
+      </div>
+      <div class="vut-stage-header" role="group" aria-label="Allineamento attrezzi">
+        <div class="vut-controls">
+          <button data-action="grid" type="button" aria-pressed="true">${icon('grid')} Griglia</button>
+          <button data-action="align" type="button" aria-pressed="true" title="Allinea gli elementi su righe e colonne">Guide</button>
+          <button data-action="snap-grid" type="button" aria-pressed="false" title="Aggancia ai punti della griglia">Aggancia</button>
         </div>
       </div>
       <p class="vut-hint" data-hint aria-live="polite"></p>
@@ -361,7 +376,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         <details class="vut-video-options"><summary>${icon('video')} Esporta video</summary>
         <div class="vut-controls" role="group" aria-label="Esporta animazione">
           <label>Inquadratura <select data-video-framing>
-            <option value="auto">Automatica</option><option value="full">Campo intero</option>
+            <option value="full">Campo intero</option><option value="auto">Automatica</option>
             <option value="left">Metà sinistra</option><option value="right">Metà destra</option>
           </select></label>
           <button type="button" data-action="video-arrows">${icon('video')} Esporta con frecce</button>
@@ -375,7 +390,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       <div class="vut-inspector">
         <strong data-selection>Attrezzo</strong>
         <label data-show-zones hidden><input type="checkbox" name="show-zones" checked> Mostra aree</label>
-        <label data-align-discs hidden><input type="checkbox" name="align-discs" checked> Allinea cinesini</label>
+        <div class="vut-coordinates" data-coordinates hidden>
+          <label>Posizione X<input name="pitch-x" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+          <label>Posizione Y<input name="pitch-y" type="number" min="0" max="64" step="any" inputmode="decimal"></label>
+        </div>
         <label data-disc-color hidden>Colore cinesino <select name="disc-color">${colorOptions(discColors)}</select></label>
         <label data-zone-shape hidden>Forma area <select name="zone-shape">
           ${Object.entries(zoneShapes).map(([value,label]) => `<option value="${value}">${label}</option>`).join('')}
@@ -495,7 +513,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           item.visible = true;
         }
         gpu = {
-          begin() { cursor = 0; layer.style.display = 'block'; },
+          begin() {
+            if (layer.width !== canvas.width || layer.height !== canvas.height) app.renderer.resize(canvas.width,canvas.height);
+            cursor = 0;
+            layer.style.display = 'block';
+          },
           player(x,y,scale,direction,bib,number,movement,effort) {
             const body = texture('body:'+bib,ctx => drawFootballer(ctx,0,0,1,false,0,bib,0,null,'run',0));
             sprite(body,x,y,scale,direction);
@@ -546,12 +568,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   const zoneCorners = [];
   let alignment = null;
   const showZones = field('show-zones');
-  const alignDiscs = field('align-discs');
+  let alignObjects = true;
+  let snapToGrid = false;
   let routeStart = null;
   let routeActor = null;
   let drag = null;
   let view3d = false;
-  let showGrid = false;
+  let showGrid = true;
+  let portrait = matchMedia('(max-width: 680px) and (orientation: portrait)').matches;
   let angle = -.15;
   let undo = [];
   let viewport = {zoom:1,x:0,y:0};
@@ -681,7 +705,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   function selectionRotation(entry) {
     if (!entry) return null;
     if (entry.end) return (Math.round(Math.atan2(entry.end[1]-entry.y,entry.end[0]-entry.x)*180/Math.PI)+360)%360;
-    return (isPlayer(entry) || ['hurdle','goal','ladder'].includes(entry.type)) ? entry.rotation || 0 : null;
+    return (isPlayer(entry) || ['hurdle','goal','ladder','cone'].includes(entry.type)) ? entry.rotation || 0 : null;
   }
 
   function drawBoard() {
@@ -691,10 +715,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     if (tool === 'select' && entry && !entry.end && selectionRotation(entry) !== null) {
       grip = rotationGrip(entry);
     }
-    const boardObjects = playback?.plan.phases ? objects.filter(object => !object.end) : objects;
+    const boardObjects = playback ? objects.filter(object => !object.end) : objects;
     drawField(canvas,boardObjects,view3d,angle,playback ? -1 : selected,routeStart,viewport,screenUnits(1),playback ? null : grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback,exercise().pitchLines ?? 'match');
     if (!playback || view3d) gpu?.hide();
-    if (playback && !playback.running) drawPreviewFrame(playback.elapsed);
+    if (playback && !playback.running) drawPreviewFrame(playback.elapsed,true);
   }
 
   function queueBoard() {
@@ -770,7 +794,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     return true;
   }
 
-  function drawPreviewFrame(elapsed) {
+  function drawPreviewFrame(elapsed,force = false) {
     if (!playback) return;
     const context = previewCanvas.getContext('2d');
     const engine = view3d ? null : gpu;
@@ -788,8 +812,12 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       context.clearRect(0,0,previewCanvas.width,previewCanvas.height);
       renderPreview(context,plan,playback.elapsed,viewport);
     }
-    timeline.value = playback.elapsed;
-    timeLabel.value = `${(playback.elapsed/1000).toFixed(1)} / ${(plan.duration/1000).toFixed(1)} s`;
+    if (force || playback.lastUiUpdate === undefined ||
+        Math.abs(playback.elapsed-playback.lastUiUpdate) >= 100 || playback.elapsed === plan.duration) {
+      playback.lastUiUpdate = playback.elapsed;
+      timeline.value = playback.elapsed;
+      timeLabel.value = `${(playback.elapsed/1000).toFixed(1)} / ${(plan.duration/1000).toFixed(1)} s`;
+    }
   }
 
   function startPreview(plan = playback?.plan ?? exercisePlan()) {
@@ -812,18 +840,22 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     const elapsed = Number(timeline.value);
     if (!playback && !initializePreview(exercisePlan())) return;
     pausePreview();
-    drawPreviewFrame(elapsed);
+    drawPreviewFrame(elapsed,true);
   };
 
   function renderPreview(context,plan,elapsed,{zoom,x:offsetX,y:offsetY},projection = context.canvas,showArrows = true,engine = null) {
     const actor=(ctx,x,y,scale,perspective,direction,bib,stride,number,movement,effort)=>engine?engine.player(x,y,scale,direction,bib,number,movement,effort):drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride,number,movement,effort);
     const ball=(ctx,x,y,scale)=>engine?engine.ball(x,y,scale):drawBall(ctx,x,y,scale);
-    const unit = projection.width/1500*zoom;
+    const unit = actorUnit(projection)*zoom;
     const at = (x,y,z) => {
       const [px,py] = projectPoint(projection,view3d,angle,x,y,z);
       return [px*zoom+offsetX,py*zoom+offsetY];
     };
-    if (plan.phases && showArrows) drawProgressionArrows(context,plan,elapsed,at,unit);
+    if (showArrows) {
+      if (plan.phases) drawProgressionArrows(context,plan,elapsed,at,unit);
+      else if (projection === previewCanvas) drawLiveRoutes(context,plan,elapsed,at,unit);
+    }
+    let dribblePosition;
     for (const {player,bib,steps} of plan.runners) {
       if (player && (!steps.length || elapsed < steps[0].start)) {
         const rotation = (player.rotation || 0)*Math.PI/180;
@@ -837,6 +869,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       const routePosition = pointAlongRoute(step.route,progress);
       const {x,y} = pursuit || routePosition;
       const {distance} = routePosition;
+      if (step.kind === 'conduzione' && elapsed >= step.start && elapsed <= step.end) {
+        dribblePosition = {x,y,progress,segment:routePosition.segment};
+      }
       const rise = step.route.jumps.reduce((jump,d) => {
         const phase = Math.abs(d-distance)/2.8;
         return Math.max(jump,phase < 1 ? Math.cos(phase*Math.PI/2) : 0);
@@ -847,7 +882,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       context.ellipse(groundX,groundY+2*unit,9*unit,3*unit,0,0,Math.PI*2);
       context.fillStyle = '#102218a0';
       context.fill();
-      const look = Math.min(.025,1.4/step.route.length);
+      const look = Math.min(.16,1.25/step.route.length);
       const ahead = pointAlongRoute(step.route,Math.min(1,progress+look));
       const back = pointAlongRoute(step.route,Math.max(0,progress-look));
       const [aheadX,aheadY] = at(ahead.x,ahead.y);
@@ -875,7 +910,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         elapsed >= pass.start-100 && elapsed <= pass.start+180);
       if (kick) {
         const [targetX,targetY] = at(...kick.route.segments[0].b);
-        direction = Math.atan2(targetY-groundY,targetX-groundX);
+        const target = Math.atan2(targetY-groundY,targetX-groundX);
+        const turn = Math.atan2(Math.sin(target-direction),Math.cos(target-direction));
+        const weight = clamp(Math.min((elapsed-kick.start+100)/100,(kick.start+180-elapsed)/120),0,1);
+        direction += turn*weight*weight*(3-2*weight);
       }
       actor(context,px,(view3d ? py : py-rise*12*unit)-bounce*unit,
         unit*(view3d ? 1.25 : 1.55),view3d,direction,bib,kick ? (kick.arrow.foot === 'right' ? 1 : -1) : stride,
@@ -883,8 +921,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
 
     if (plan.passes.length) {
-      const {step,progress} = trackPosition(plan.passes,elapsed);
-      const {x,y,segment} = pointAlongRoute(step.route,progress);
+      const {step,progress:ballProgress} = trackPosition(plan.passes,elapsed);
+      const {x,y,segment,progress = ballProgress} = step.kind === 'conduzione' && dribblePosition
+        ? dribblePosition : pointAlongRoute(step.route,ballProgress);
       const [px,py] = at(x,y);
       if (step.kind === 'conduzione') {
         const [ax,ay] = at(...segment.a);
@@ -895,7 +934,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       } else ball(context,px,py,unit);
     }
     if (plan.phases) {
-      const phase = plan.phases.findLast(phase => elapsed >= phase.start);
+      const phase = plan.phases.findLast(phase => elapsed >= phase.start) ?? plan.phases[0];
       const size = Math.round(Math.min(context.canvas.width,context.canvas.height)*.045);
       context.font = `bold ${size}px system-ui, sans-serif`;
       context.textAlign = 'center';
@@ -936,9 +975,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
     setBusy(true);
     videoStatus.textContent = 'Preparazione video…';
+    const framing = find('[data-video-framing]').value;
     const projection = {width:1200,height:800};
+    if (portrait && !view3d && framing === 'full') Object.assign(projection,{width:800,height:1250});
     const framingObjects = plan.phases ? objects.filter(object => !object.end) : objects;
-    const frame = videoFrame(projection,framingObjects,plan,view3d,angle,find('[data-video-framing]').value);
+    const frame = videoFrame(projection,framingObjects,plan,view3d,angle,framing);
     board.width = frame.width;
     board.height = frame.height;
     const camera = {zoom:1,x:-frame.x,y:-frame.y};
@@ -995,7 +1036,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     action('zoom-in').disabled = busy || viewport.zoom >= 4;
     action('zoom-out').disabled = busy || viewport.zoom <= 1;
     find('[data-show-zones]').hidden = !objects.some(isZone);
-    find('[data-align-discs]').hidden = !isDisc(entry) && tool !== 'disc';
+    find('[data-coordinates]').hidden = !canAlign(entry);
+    if (canAlign(entry)) {
+      field('pitch-x').value = Number(entry.x.toFixed(2));
+      field('pitch-y').value = Number(entry.y.toFixed(2));
+    }
     find('[data-disc-color]').hidden = !isDisc(entry) && tool !== 'disc';
     field('disc-color').value = isDisc(entry) ? colorKey(discColors,entry.color,'pink') : discColor;
     find('[data-zone-shape]').hidden = tool !== 'zone';
@@ -1087,7 +1132,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       : tool === 'zone' ? (zoneShape.value === 'free'
         ? `Tocca quattro cinesini sul campo. ${zoneCorners.length}/4 selezionati.`
         : `Tocca due cinesini allineati in orizzontale o in verticale. ${zoneCorners.length}/2 selezionati.`)
-      : tool === 'disc' && alignDiscs.checked ? 'Tocca per posizionare o trascina prima di rilasciare per vedere le guide.'
+      : isPlaceableTool(tool) && (alignObjects || snapToGrid) ? 'Tocca per posizionare o trascina seguendo le guide.'
       : isZone(entry) ? 'Per modificare il perimetro, sposta i cinesini ai vertici.'
       : routeStart ? 'Tocca la destinazione della freccia.'
       : tool === 'select' && entry?.end ? 'Trascina i cerchi alle estremità per cambiare la lunghezza o il rombo centrale per curvare la freccia.'
@@ -1121,20 +1166,41 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     paint();
   }
 
-  function screenPoint(event) {
+  function boardRect() {
     const rect = canvas.getBoundingClientRect();
-    return [(event.clientX-rect.left)*canvas.width/rect.width, (event.clientY-rect.top)*canvas.height/rect.height];
+    const scale = Math.min(rect.width/canvas.width,rect.height/canvas.height);
+    return {x:rect.left+(rect.width-canvas.width*scale)/2,y:rect.top+(rect.height-canvas.height*scale)/2,scale};
+  }
+
+  function screenPoint(event) {
+    const {x,y,scale} = boardRect();
+    return [(event.clientX-x)/scale,(event.clientY-y)/scale];
   }
 
   function pitchPoint(point) {
     return unproject(canvas,view3d,angle,viewPoint(point,viewport));
   }
 
+  function setBoardOrientation() {
+    const vertical = portrait && !view3d;
+    const width = vertical ? 960 : 1500;
+    const height = vertical ? 1500 : 1000;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = previewCanvas.width = width;
+      canvas.height = previewCanvas.height = height;
+    }
+    cinemaBoard.dataset.orientation = vertical ? 'portrait' : 'landscape';
+    action('orientation').hidden = view3d;
+    action('orientation').setAttribute('aria-pressed',String(vertical));
+    action('orientation').textContent = vertical ? 'Orizzontale' : 'Verticale';
+    fit();
+  }
+
   function fit() {
     viewport = {zoom:1,x:0,y:0};
   }
 
-  const screenUnits = pixels => pixels*canvas.width/(canvas.getBoundingClientRect().width || canvas.width);
+  const screenUnits = pixels => pixels/(boardRect().scale || 1);
   const at = (x,y,z) => {
     const [px,py] = projectPoint(canvas,view3d,angle,x,y,z);
     return [px*viewport.zoom+viewport.x,py*viewport.zoom+viewport.y];
@@ -1282,10 +1348,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
     if (tool === 'zone') return placeZone(point);
     const entry = {type:tool,x,y};
-    if (isDisc(entry)) {
-      [entry.x,entry.y] = alignDisc([x,y]).point;
-      entry.color = discColor;
-    }
+    if (isPlaceableTool(tool)) [entry.x,entry.y] = alignPoint([x,y]).point;
+    if (isDisc(entry)) entry.color = discColor;
     if (tool === 'run' || isBallAction({type:tool})) {
       if (!routeStart) {
         startRoute(point);
@@ -1318,15 +1382,33 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     paint();
   }
 
-  function alignDisc(point, omitted = -1) {
-    return snapDisc(point,exercise().objects,omitted,at,alignDiscs.checked ? screenUnits(8) : 0);
+  function alignPoint(point, omitted = -1) {
+    const objects = alignObjects ? exercise().objects : [];
+    return snapFieldPoint(point,objects,omitted,at,screenUnits(9),snapToGrid);
   }
 
-  function previewDisc(point) {
+  function previewPlacement(point) {
     const [x,y] = pitchPoint(point);
+    const color = tool === 'disc' ? discColors[discColor][1] : '#ffe59b';
     alignment = x >= 0 && x <= 100 && y >= 0 && y <= 64
-      ? {...alignDisc([x,y]),color:discColors[discColor][1]} : null;
+      ? {...alignPoint([x,y]),color} : null;
     queueBoard();
+  }
+
+  for (const [name,axis,max] of [['pitch-x','x',100],['pitch-y','y',64]]) {
+    field(name).onchange = () => {
+      const entry = exercise().objects[selected];
+      const value = field(name).valueAsNumber;
+      if (!canAlign(entry) || !Number.isFinite(value)) return paint();
+      const position = clamp(value,0,max);
+      if (entry[axis] !== position) {
+        stopPreview();
+        snapshot();
+        entry[axis] = position;
+        markDirty();
+      }
+      paint();
+    };
   }
 
   function clearAlignment() {
@@ -1346,11 +1428,6 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   showZones.onchange = () => {
     if (!showZones.checked && isZone(exercise().objects[selected])) selected = -1;
     clearVideo();
-    paint();
-  };
-
-  alignDiscs.onchange = () => {
-    clearAlignment();
     paint();
   };
 
@@ -1417,7 +1494,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       id:event.pointerId, point, x, y, moved:false, viewport, handle,
       original:tool === 'select' && selected >= 0 && !isZone(exercise().objects[selected]) ? structuredClone(exercise().objects[selected]) : null
     };
-    if (tool === 'disc' && alignDiscs.checked) previewDisc(point);
+    if (isPlaceableTool(tool) && (alignObjects || snapToGrid)) previewPlacement(point);
     paint();
   };
 
@@ -1425,7 +1502,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     if (busy) return;
     const point = screenPoint(event);
     if (!pointers.has(event.pointerId)) {
-      if (!pointers.size && !playback && event.pointerType === 'mouse' && tool === 'disc' && alignDiscs.checked) previewDisc(point);
+      if (!pointers.size && !playback && event.pointerType === 'mouse' && isPlaceableTool(tool) && (alignObjects || snapToGrid)) previewPlacement(point);
       return;
     }
     pointers.set(event.pointerId,point);
@@ -1437,10 +1514,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
     if (drag?.id !== event.pointerId) return;
     const [startX,startY] = drag.point;
-    const threshold = 3*canvas.width/canvas.getBoundingClientRect().width;
+    const threshold = screenUnits(3);
     if (!drag.moved && Math.hypot(point[0]-startX,point[1]-startY) < threshold) return;
-    if (tool === 'disc' && alignDiscs.checked) {
-      previewDisc(point);
+    if (isPlaceableTool(tool) && (alignObjects || snapToGrid)) {
+      previewPlacement(point);
     } else if (tool === 'pan') {
       viewport = cameraFor(drag.viewport.zoom,point,viewPoint(drag.point,drag.viewport));
     } else if (drag.original) {
@@ -1454,9 +1531,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         exercise().objects[selected] = drag.handle
           ? editRoute(original,drag.handle,x-drag.x,y-drag.y)
           : moveObject(original,x-drag.x,y-drag.y);
-        if (isDisc(original) && alignDiscs.checked) {
+        if (canAlign(original) && (alignObjects || snapToGrid)) {
           const entry = exercise().objects[selected];
-          alignment = alignDisc([entry.x,entry.y],selected);
+          alignment = alignPoint([entry.x,entry.y],selected);
           [entry.x,entry.y] = alignment.point;
         }
       }
@@ -1477,7 +1554,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         (tool === 'run' || isBallAction({type:tool}))) {
       if (!routeStart && active.x >= 0 && active.x <= 100 && active.y >= 0 && active.y <= 64) startRoute(active.point);
       if (routeStart) place(screenPoint(event));
-    } else if (complete && !busy && active?.id === event.pointerId && (!active.moved || (tool === 'disc' && alignDiscs.checked)) && tool !== 'select' && tool !== 'pan') {
+    } else if (complete && !busy && active?.id === event.pointerId && (!active.moved || (isPlaceableTool(tool) && (alignObjects || snapToGrid))) && tool !== 'select' && tool !== 'pan') {
       place(screenPoint(event));
     } else if (!pointers.size) paint();
   }
@@ -1980,6 +2057,25 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         markDirty();
         openExercise(Math.max(0,index-1));
         break;
+      case 'align':
+      case 'snap-grid':
+        if (button.dataset.action === 'align') {
+          alignObjects = !alignObjects;
+          button.setAttribute('aria-pressed',String(alignObjects));
+        } else {
+          snapToGrid = !snapToGrid;
+          button.setAttribute('aria-pressed',String(snapToGrid));
+          if (snapToGrid && !showGrid) action('grid').click();
+        }
+        clearAlignment();
+        paint();
+        break;
+      case 'orientation':
+        stopPreview();
+        portrait = !portrait;
+        setBoardOrientation();
+        paint();
+        break;
       case 'grid':
         showGrid = !showGrid;
         button.setAttribute('aria-pressed',String(showGrid));
@@ -1991,7 +2087,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         action('2d').setAttribute('aria-pressed', String(!view3d));
         action('3d').setAttribute('aria-pressed', String(view3d));
         action('rotate-left').hidden = action('rotate-right').hidden = !view3d;
-        fit();
+        setBoardOrientation();
         routeStart = null;
         paint();
         break;
@@ -2040,6 +2136,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
   };
 
+  setBoardOrientation();
   changeSession(session);
   try {
     await readSessions();
@@ -2055,27 +2152,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const viewPoint = ([x,y], {zoom,x:left,y:top}) => [(x-left)/zoom,(y-top)/zoom];
 
-function projectPoint({width:w,height:h}, perspective, angle, x, y, z = 0) {
-  if (!perspective) return [w*(.06 + .88*x/100),h*(.09 + .82*y/64)];
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const dx = x-50;
-  const dy = y-32;
-  const right = dx*cos-dy*sin;
-  const depth = dx*sin+dy*cos;
-  const scale = 1 / (1 - depth*.004);
-  return [w/2+right*10*scale, h*.53+(depth*7-z*11)*scale];
-}
-
-function unproject({width:w,height:h}, perspective, angle, [x,y]) {
-  if (!perspective) return [(x/w-.06)/.88*100,(y/h-.09)/.82*64];
-  const vertical = y-h*.53;
-  const depth = vertical/(7+.004*vertical);
-  const right = (x-w/2)*(1-depth*.004)/10;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  return [50+right*cos+depth*sin,32-right*sin+depth*cos];
-}
+const actorUnit = ({width,height}) => Math.max(width,height)/1500;
+const isPlaceableTool = tool => Object.hasOwn(equipment,tool) &&
+  !['zone','run','pass','dribble','shot'].includes(tool);
 
 function segmentDistance([x,y],[ax,ay],[bx,by]) {
   const dx = bx-ax;
@@ -2779,15 +2858,7 @@ function runnerPosition(steps,elapsed) {
     const edge=.12;const ease=t=>t*t*(2-t);const eased=progress<edge?edge*ease(progress/edge):progress>1-edge?1-edge*ease((1-progress)/edge):progress;
     return {step,progress:elapsed >= step.end ? 1 : step.receipts.length ? progress : eased};
   }
-  let before = {time:step.start,progress:0};
-  for (const after of [...step.receipts,{time:step.end,progress:1}]) {
-    if (elapsed <= after.time) {
-      const fraction = after.time === before.time ? 1 : (elapsed-before.time)/(after.time-before.time);
-      return {step,progress:before.progress+(after.progress-before.progress)*fraction};
-    }
-    before = after;
-  }
-  return {step,progress};
+  return {step,progress:receiveProgress(step.start,step.end,step.receipts,elapsed)};
 }
 
 function trackPosition(steps,elapsed) {
@@ -2797,27 +2868,77 @@ function trackPosition(steps,elapsed) {
   return {step,progress:step.end === step.start ? Number(elapsed >= step.end) : clamp((elapsed-step.start)/(step.end-step.start),0,1)};
 }
 
-function pointAlongRoute(route,progress) {
-  const distance = route.length*progress;
-  const segment = route.segments.find(part => distance <= part.start+part.length) || route.segments.at(-1);
-  const fraction = segment.length>0?clamp((distance-segment.start)/segment.length,0,1):0;
-  const {a,b} = segment;
-  return {
-    x:a[0]+(b[0]-a[0])*fraction,
-    y:a[1]+(b[1]-a[1])*fraction,
-    distance,segment
-  };
+function drawLiveRoutes(context,plan,time,project,unit) {
+  const visible = new Set();
+  function draw(step,progress) {
+    if (step.pressureTrack || visible.has(step.route) || time < step.start || time >= step.end) return;
+    visible.add(step.route);
+    const length = Math.min(.25,5/step.route.length);
+    const end = Math.min(1,progress+length);
+    const points = Array.from({length:6},(_,index) => {
+      const {x,y} = pointAlongRoute(step.route,progress+(end-progress)*index/5);
+      return project(x,y);
+    });
+    const [x,y] = points.at(-1);
+    const [prevX,prevY] = points.at(-2);
+    const angle = Math.atan2(y-prevY,x-prevX);
+    if (Math.hypot(x-points[0][0],y-points[0][1]) < 8*unit) return;
+
+    context.save();
+    context.strokeStyle = step.kind === 'conduzione' ? '#ffe575' : step.kind ? '#f4fff0' : '#89e2fc';
+    context.lineWidth = 2.8*unit;
+    context.lineCap = 'round';
+    if (!step.kind) context.setLineDash([6*unit,5*unit]);
+    context.beginPath();
+    context.moveTo(...points[0]);
+    for (const point of points.slice(1)) context.lineTo(...point);
+    context.stroke();
+    context.setLineDash([]);
+    context.beginPath();
+    context.moveTo(x-8*unit*Math.cos(angle-.5),y-8*unit*Math.sin(angle-.5));
+    context.lineTo(x,y);
+    context.lineTo(x-8*unit*Math.cos(angle+.5),y-8*unit*Math.sin(angle+.5));
+    context.stroke();
+    context.restore();
+  }
+
+  for (const {steps} of plan.runners) {
+    const {step,progress} = runnerPosition(steps,time);
+    draw(step,progress);
+  }
+  if (plan.passes.length) {
+    const {step,progress} = trackPosition(plan.passes,time);
+    draw(step,progress);
+  }
 }
 
 function drawBall(ctx,x,y,scale = 1) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(scale,scale);
   ctx.beginPath();
-  ctx.arc(x,y,11*scale,0,2*Math.PI);
-  ctx.fillStyle = '#fafafa';
+  ctx.arc(1.7,2.1,10,0,2*Math.PI);
+  ctx.fillStyle = '#071e15a0';
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(x,y,4*scale,0,2*Math.PI);
-  ctx.fillStyle = '#252932';
+  ctx.arc(0,0,9.3,0,2*Math.PI);
+  ctx.fillStyle = '#fbfff8';
   ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#22382e';
+  ctx.stroke();
+  ctx.beginPath();
+  for (let index=0;index<5;index++) {
+    const angle = -Math.PI/2+index*2*Math.PI/5;
+    const px = Math.cos(angle)*3.2;
+    const py = Math.sin(angle)*3.2;
+    if (index) ctx.lineTo(px,py);
+    else ctx.moveTo(px,py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#172d26';
+  ctx.fill();
+  ctx.restore();
 }
 
 function playerNumber(ctx,number) {
@@ -2942,26 +3063,6 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     ctx.fillText(number,x,labelY);
     ctx.restore();
   }
-}
-
-function snapDisc([x,y],objects,omitted,project,tolerance) {
-  const origin = project(x,y);
-  const matches = [null,null];
-  const distances = [tolerance,tolerance];
-  objects.forEach((entry,index) => {
-    if (!isDisc(entry) || index === omitted) return;
-    const candidates = [project(entry.x,y),project(x,entry.y)];
-    candidates.forEach(([px,py],axis) => {
-      const distance = Math.hypot(px-origin[0],py-origin[1]);
-      if (distance < distances[axis]) {
-        distances[axis] = distance;
-        matches[axis] = entry;
-      }
-    });
-  });
-  const point = [matches[0]?.x ?? x,matches[1]?.y ?? y];
-  const lines = matches.filter(Boolean).map(({x,y}) => [[x,y],point]);
-  return {point,lines};
 }
 
 function sortZonePoints(points) {
@@ -3093,37 +3194,62 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     path(rect(left,-4,right-left,74));
     ctx.clip();
   }
-  if (perspective) path(rect(-3,0,106,68),'#0a1411');
-  path(rect(-2,-2,104,68),'#174433', '#39745b',2);
-  for (let i=0;i<10;i++) path(rect(i*10,0,10,64),i%2 ? '#28754e' : '#246c48');
-  
-  if (showGrid) {
-    const gridColor = '#e6fff028';
-    const gridWeight = .8*units/viewport.zoom;
-    for (let x = 4; x < 100; x += 4) path([[x,0],[x,64]],null,gridColor,gridWeight);
-    for (let y = 4; y < 64; y += 4) path([[0,y],[100,y]],null,gridColor,gridWeight);
+  path(rect(-3.3,-3.3,106.6,70.6),'#0a281a','#2e6241',2);
+  path(rect(-2.2,-2.2,104.4,68.4),'#1c5230');
+  for (let stripe=0;stripe<10;stripe++) {
+    path(rect(stripe*10,0,10,64),stripe%2 ? '#327a40' : '#2c703b');
   }
-  const white = '#e5f4e3b8';
-  path(rect(0,0,100,64),null,white);
-  if (pitchLines === 'match') {
-    path([[50,0],[50,64]],null,white);
-    path(ring(50,32,8),null,white);
-    path(ring(50,32,.45),white);
-    for (const [x,smallX] of [[0,0],[84,94]]) {
-      path(rect(x,13,16,38),null,white);
-      path(rect(smallX,23,6,18),null,white);
-      const left = x === 0;
-      const spot = left ? 11 : 89;
-      path(ring(spot,32,.35),white);
-      const arc = Array.from({length:17},(_,i) => {
-        const theta = -.87+i*1.74/16;
-        return [spot+(left ? 1 : -1)*8*Math.cos(theta),32+8*Math.sin(theta)];
-      });
-      path(arc,null,white);
-      const goalX = left ? 0 : 100;
-      path([[goalX,28.4],[goalX+(left ? -2 : 2),28.4],[goalX+(left ? -2 : 2),35.6],[goalX,35.6]],'#d6e7d842',white,2);
-    }
+  if (!perspective) {
+    const [left,top] = project(0,0);
+    const [right,bottom] = project(100,64);
+    const x = Math.min(left,right), y = Math.min(top,bottom);
+    const width = Math.abs(right-left), height = Math.abs(bottom-top);
+    const shade = ctx.createLinearGradient(x,y,x+width,y+height);
+    shade.addColorStop(0,'#b8ed9223');
+    shade.addColorStop(.46,'#b8ed9207');
+    shade.addColorStop(1,'#0c321f42');
+    ctx.fillStyle = shade;
+    ctx.fillRect(x,y,width,height);
+  }
 
+  if (showGrid) {
+    const gridWeight = .85*units/viewport.zoom;
+    for (let x=pitchGridStep;x<100;x+=pitchGridStep) {
+      path([[x,0],[x,64]],null,x%16 ? '#efffd032' : '#efffd04d',gridWeight);
+    }
+    for (let y=pitchGridStep;y<64;y+=pitchGridStep) {
+      path([[0,y],[100,y]],null,y%16 ? '#efffd032' : '#efffd04d',gridWeight);
+    }
+  }
+  const white = '#edffe8d9';
+  const markingWidth = Math.max(2.6,.88*units/viewport.zoom);
+  path(rect(0,0,100,64),null,white,markingWidth);
+  if (pitchLines === 'match') {
+    path([[50,0],[50,64]],null,white,markingWidth);
+    path(ring(50,32,8.7),null,white,markingWidth);
+    path(ring(50,32,.39),white);
+    for (const [x,smallX,goalX,outside] of [[0,0,0,-1],[84,94,100,1]]) {
+      path(rect(x,12.5,16,39),null,white,markingWidth);
+      path(rect(smallX,23.2,6,17.6),null,white,markingWidth);
+      const spot = outside < 0 ? 10.5 : 89.5;
+      path(ring(spot,32,.34),white);
+      const arc = Array.from({length:25},(_,index) => {
+        const theta = -.89+index*1.78/24;
+        return [spot-outside*8.7*Math.cos(theta),32+8.7*Math.sin(theta)];
+      });
+      path(arc,null,white,markingWidth);
+      const back = goalX+outside*2.35;
+      path([[goalX,28.35],[back,28.35],[back,35.65],[goalX,35.65]],'#c5e1c43b',white,markingWidth);
+      for (let y=29.2;y<35.6;y+=.9) path([[goalX,y],[back,y]],null,'#ecffe575',1.3);
+      path([[goalX+outside*1.15,28.35],[goalX+outside*1.15,35.65]],null,'#ecffe575',1.3);
+    }
+    for (const [x,y,dx,dy] of [[0,0,1,1],[0,64,1,-1],[100,0,-1,1],[100,64,-1,-1]]) {
+      const arc = Array.from({length:10},(_,index) => {
+        const theta = index*Math.PI/18;
+        return [x+dx*Math.cos(theta),y+dy*Math.sin(theta)];
+      });
+      path(arc,null,white,markingWidth);
+    }
   }
   ctx.restore();
 
@@ -3140,7 +3266,8 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
       path(line,null,'#152a31',6/viewport.zoom,[10,7]);
       path(line,null,'#d8f8ff',3/viewport.zoom,[10,7]);
     }
-    if (alignment.color) path(ring(...alignment.point,1.5),alignment.color+'aa','#fff',2/viewport.zoom);
+    path(ring(...alignment.point,1.15),alignment.color ? alignment.color+'a8' : null,
+      '#f5ffff',2.4/viewport.zoom);
   }
 
   const passLabels = [];
@@ -3175,32 +3302,33 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
   for (const {entry,index} of props) {
     const {type,x,y} = entry;
     const rotation = (entry.rotation || 0)*Math.PI/180;
-    const local = ([a,b,z]) => [x+a*Math.cos(rotation)-b*Math.sin(rotation),y+a*Math.sin(rotation)+b*Math.cos(rotation),z];
+    const cosRotation = Math.cos(rotation), sinRotation = Math.sin(rotation);
+    const local = ([a,b,z]) => [x+a*cosRotation-b*sinRotation,y+a*sinRotation+b*cosRotation,z];
     const prop = (points,fill,stroke,weight) => path(points.map(local),fill,stroke,weight);
     if (index === selected || zoneCorners.includes(index)) path(ring(x,y,3.1),null,'#fff',4,[9,6]);
-    if (perspective) path(ring(x+.4,y+.6,1.6),'#132e2390');
+    if (!isPlayer(entry) && type !== 'ball') path(ring(x+.25,y+.45,1.45),'#0f2c1e55');
 
     if (type === 'hurdle') {
       const z = (entry.height || 15)/10;
-      const yellow = '#58c9f3';
+      const blue = '#55c9f4';
       for (const side of [-2.1,2.1]) {
         prop([[side,-1.1,0],[side,1.1,0]],null,'#233222',12);
-        prop([[side,-1.1,0],[side,1.1,0]],null,yellow,7);
+        prop([[side,-1.1,0],[side,1.1,0]],null,blue,7);
       }
       const barY = perspective ? 0 : -.6;
       const frame = [[-2.1,barY,0],[-2.1,barY,z],[2.1,barY,z],[2.1,barY,0]];
       prop(frame,null,'#293024',14);
-      prop(frame,null,yellow,8);
+      prop(frame,null,blue,8);
       prop([[-1.72,barY,z],[1.72,barY,z]],null,'#b9edff',3);
-      if (!perspective) {
+      if (!perspective && index === selected) {
         const [px,py] = project(x,y);
-        ctx.font = 'bold 17px system-ui, sans-serif';
+        ctx.font = 'bold 22px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.lineWidth = 4;
         ctx.strokeStyle = '#14271c';
-        ctx.strokeText(String(entry.height || 15),px,py-13);
+        ctx.strokeText(String(entry.height || 15)+' cm',px,py-20);
         ctx.fillStyle = '#f7ff9a';
-        ctx.fillText(String(entry.height || 15),px,py-13);
+        ctx.fillText(String(entry.height || 15)+' cm',px,py-20);
       }
     } else if (type === 'ladder') {
       for(let rung=-4;rung<4;rung+=2) prop([[-1.2,rung,0],[1.2,rung,0],[1.2,rung+2,0],[-1.2,rung+2,0]],'#142a2338');
@@ -3228,7 +3356,7 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     } else if (isPlayer(entry)) {
       const [px,py] = project(x,y);
       const [tx,ty] = project(x+Math.cos(rotation),y+Math.sin(rotation));
-      drawFootballer(ctx,px,py,w/1500*(perspective ? 1.25 : 1.55),perspective,Math.atan2(ty-py,tx-px),playerBib(entry),0,playerLabel(entry));
+      drawFootballer(ctx,px,py,actorUnit(projection)*(perspective ? 1.25 : 1.55),perspective,Math.atan2(ty-py,tx-px),playerBib(entry),0,playerLabel(entry));
     } else if (type === 'ball') {
       const [px,py] = project(x,y);
       drawBall(ctx,px,py);
