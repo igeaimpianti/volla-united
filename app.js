@@ -1731,31 +1731,40 @@ async function loadParentMatchDetails(){
 }
 
 let vuRosterApprovals=new Set(),vuRosterApprovalsReady=false,vuRosterDetectorPromise;
-const vuRosterVisionRoot='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
+
+const vuRosterCpuScript='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
+const vuRosterCpuWeights='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
 async function vuGetRosterDetector(){
  if(!vuRosterDetectorPromise)vuRosterDetectorPromise=(async()=>{
-   const {FaceDetector,FilesetResolver}=await import(vuRosterVisionRoot+'/vision_bundle.mjs');
-   const files=await FilesetResolver.forVisionTasks(vuRosterVisionRoot+'/wasm');
-   return FaceDetector.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:'CPU'},runningMode:'IMAGE',minDetectionConfidence:0.62});
+   if(!window.faceapi)await new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src=vuRosterCpuScript;script.crossOrigin='anonymous';
+    script.integrity='sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('Rilevatore foto non disponibile'));};document.head.append(script);
+   });
+   const api=window.faceapi;await api.tf.setBackend('cpu');
+   await Promise.all([api.nets.tinyFaceDetector.loadFromUri(vuRosterCpuWeights),api.nets.faceLandmark68TinyNet.loadFromUri(vuRosterCpuWeights)]);
+   return api;
  })().catch(error=>{vuRosterDetectorPromise=null;throw error;});
  return vuRosterDetectorPromise;
 }
 async function vuCreateRosterPreview(file){
  const url=URL.createObjectURL(file);
  try{
-   const [detector,photo]=await Promise.all([vuGetRosterDetector(),new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;})]);
+   const [api,photo]=await Promise.all([vuGetRosterDetector(),new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;})]);
    const probe=document.createElement('canvas'),s=Math.min(1,768/Math.max(photo.naturalWidth,photo.naturalHeight));
    probe.width=Math.max(1,Math.round(photo.naturalWidth*s));probe.height=Math.max(1,Math.round(photo.naturalHeight*s));
    probe.getContext('2d').drawImage(photo,0,0,probe.width,probe.height);
-   const detections=detector.detect(probe).detections;
+   const detect=async(inputSize,scoreThreshold)=>api.detectAllFaces(probe,new api.TinyFaceDetectorOptions({inputSize,scoreThreshold})).withFaceLandmarks(true);
+   let detections=await detect(416,0.54);
+   if(!detections.length)detections=await detect(544,0.48);
    if(detections.length!==1)return null;
-   const face=detections[0],box=face.boundingBox,eyes=face.keypoints?.slice(0,2);
-   if(!box||box.width<22||box.height<22||eyes?.length!==2)return null;
-   const faceX=box.originX+box.width/2,eyeY=((eyes[0].y+eyes[1].y)/2)*probe.height;
+   const face=detections[0],box=face.detection.box;
+   const eyes=[...face.landmarks.getLeftEye(),...face.landmarks.getRightEye()];
+   if(!box||box.width<19||box.height<19||!eyes.length)return null;
+   const faceX=box.x+box.width/2,eyeY=eyes.reduce((n,x)=>n+x.y,0)/eyes.length;
    const room=Math.min(probe.width,probe.height),side=Math.min(room,Math.max(box.height*2.12,box.width*2.28));
    const clamp=(n,max)=>Math.max(0,Math.min(n,max)),x=clamp(faceX-side/2,probe.width-side),y=clamp(eyeY-side*0.31,probe.height-side);
    const eyePos=(eyeY-y)/side,headPos=(faceX-x)/side;
-   if(eyePos<0.17||eyePos>0.48||headPos<0.28||headPos>0.72||side<box.height*1.35||box.originY<y-side*0.02||box.originY+box.height>y+side*0.86)return null;
+   if(eyePos<0.17||eyePos>0.48||headPos<0.28||headPos>0.72||side<box.height*1.35||box.y<y-side*0.03||box.y+box.height>y+side*0.86)return null;
    const out=document.createElement('canvas');out.width=180;out.height=180;
    const ctx=out.getContext('2d',{alpha:false});ctx.fillStyle='#18161b';ctx.fillRect(0,0,180,180);
    const sx=photo.naturalWidth/probe.width,sy=photo.naturalHeight/probe.height;
