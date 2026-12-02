@@ -826,7 +826,7 @@ const sortPlayers=(a,b)=>{
   return rank(a)-rank(b) || (a.last_name||'').localeCompare(b.last_name||'','it',{sensitivity:'base'}) || (a.first_name||'').localeCompare(b.first_name||'','it',{sensitivity:'base'});
 };
 
-const playerForm=p=>`<form id="playerformreal" class="panel"><h3>${p?'Modifica':'Nuovo'} calciatore</h3><div class="fields">${p&&me?.role==='admin'?`<div class="field"><label for="player-category">GRUPPO DEL CALCIATORE</label><select id="player-category">${cats.map(c=>`<option value="${esc(c.id)}" ${c.id===p.category_id?'selected':''}>${esc(upper(c.name))}</option>`).join('')}</select></div>`:''}${field('firstname','Nome',p?.first_name)}${field('surname','Cognome',p?.last_name)}${field('birthday','Data di nascita',p?.birth_date,'date')}${field('shirt','Numero maglia',p?.jersey_number,'number')}<div class="field"><label>Ruolo principale</label><select id="role">${roles.map(r=>`<option ${p?.primary_role===r?'selected':''}>${r}</option>`).join('')}</select></div><div class="field"><label>Ruolo secondario</label><select id="role2"><option value="">Nessuno</option>${roles.map(r=>`<option ${p?.secondary_role===r?'selected':''}>${r}</option>`).join('')}</select></div><div class="field"><label>Qualifica</label><select id="teamrole">${[['none','Calciatore'],['captain','Capitano (CAP)'],['vice','Vicecapitano (V.CAP)']].map(([v,t])=>`<option value="${v}" ${((p&&detailOf(p.id).team_role)||'none')===v?'selected':''}>${t}</option>`).join('')}</select></div>${field('identitynumber','Numero carta identità',p?detailOf(p.id).identity_number:'')}${field('figcnumber','Matricola FIGC',p?playerFigc(p):'')}${field('figccardnumber','Tessera FIGC',p?playerFigcCard(p):'')}${field('fiscalcode','Codice fiscale',p?(p.fiscal_code||p.codice_fiscale||''):'')}${p?`<div class="field"><label>Foto del calciatore</label>${photoOf(p.id)?`<img src="${esc(photoOf(p.id))}" alt="Foto profilo" style="max-height:150px;max-width:100%;object-fit:contain">`:''}<input type="file" id="playerphoto" accept="image/jpeg,image/png,image/webp"><p class="muted">La foto caricata sarà visualizzata nel profilo del bambino e nell’area genitori.</p></div>`:''}</div><div class="actions"><button class="btn">Salva calciatore</button><button type="button" class="btn alt" data-action="close-player">Annulla</button></div></form>`;
+const playerForm=p=>`<form id="playerformreal" class="panel"><h3>${p?'Modifica':'Nuovo'} calciatore</h3><div class="fields">${p&&me?.role==='admin'?`<div class="field"><label for="player-category">GRUPPO DEL CALCIATORE</label><select id="player-category">${cats.map(c=>`<option value="${esc(c.id)}" ${c.id===p.category_id?'selected':''}>${esc(upper(c.name))}</option>`).join('')}</select></div>`:''}${field('firstname','Nome',p?.first_name)}${field('surname','Cognome',p?.last_name)}${field('birthday','Data di nascita',p?.birth_date,'date')}${field('shirt','Numero maglia',p?.jersey_number,'number')}<div class="field"><label>Ruolo principale</label><select id="role">${roles.map(r=>`<option ${p?.primary_role===r?'selected':''}>${r}</option>`).join('')}</select></div><div class="field"><label>Ruolo secondario</label><select id="role2"><option value="">Nessuno</option>${roles.map(r=>`<option ${p?.secondary_role===r?'selected':''}>${r}</option>`).join('')}</select></div><div class="field"><label>Qualifica</label><select id="teamrole">${[['none','Calciatore'],['captain','Capitano (CAP)'],['vice','Vicecapitano (V.CAP)']].map(([v,t])=>`<option value="${v}" ${((p&&detailOf(p.id).team_role)||'none')===v?'selected':''}>${t}</option>`).join('')}</select></div>${field('identitynumber','Numero carta identità',p?detailOf(p.id).identity_number:'')}${field('figcnumber','Matricola FIGC',p?playerFigc(p):'')}${field('figccardnumber','Tessera FIGC',p?playerFigcCard(p):'')}${field('fiscalcode','Codice fiscale',p?(p.fiscal_code||p.codice_fiscale||''):'')}${p?`<div class="field"><label>Foto del calciatore</label>${photoOf(p.id)?`<img src="${esc(photoOf(p.id))}" alt="Foto profilo" style="max-height:150px;max-width:100%;object-fit:contain">`:''}<input type="file" id="playerphoto" accept="image/jpeg,image/png,image/webp"><p class="muted">La foto originale resta nel profilo riservato. Sul sito può comparire solo il ritaglio autorizzato.</p>${me?.role==='admin'&&vuRosterApprovalsReady?`<label class="muted"><input type="checkbox" id="vu-roster-public" ${vuRosterApprovals.has(p.id)?'checked':''}> Pubblica l’anteprima sul sito (autorizzazione verificata)</label>`:''}${me?.role==='admin'&&playerPhotos.some(x=>x.player_id===p.id)?'<label class="muted"><input type="checkbox" id="vu-roster-remove"> Rimuovi la foto dal profilo e dal sito</label>':''}</div>`:''}</div><div class="actions"><button class="btn">Salva calciatore</button><button type="button" class="btn alt" data-action="close-player">Annulla</button></div></form>`;
 const vuYear=c=>Number(String(c?.name||'').match(/^\d{4}/)?.[0]);
 const vuExternalLimit=5;
 function vuExternalGroupAllowed(categoryId){
@@ -1637,11 +1637,21 @@ function bindPlayer(){ const cf=$('#fiscalcode');if(cf){cf.maxLength=16;cf.autoc
  await vuValidateUniquePlayerDocuments(current);
  const obj={category_id:targetCat,first_name:val('firstname'),last_name:val('surname'),birth_date:val('birthday')||null,jersey_number:val('shirt')?Number(val('shirt')):null,primary_role:val('role'),secondary_role:val('role2')||null,fiscal_code:fiscalCode||null};
  if(me?.role==='coach'){if(current)throw Error('La modifica dei dati è riservata all’Admin');const {error}=await sb.rpc('submit_player_request',{p_category_id:targetCat,p_request_type:'add',p_player_id:null,p_player_data:obj});if(error)throw error;window._editPlayer=null;await vuLoadPlayerRequests();render();toast('Richiesta inviata all’Admin');return;}
+ const selectedPhoto=$('#playerphoto')?.files?.[0],removePhoto=Boolean($('#vu-roster-remove')?.checked),approvalInput=$('#vu-roster-public');
+ if(selectedPhoto&&removePhoto)throw Error('Scegli una nuova foto oppure la rimozione, non entrambe.');
+ if(removePhoto&&!confirm('Rimuovere la foto dal profilo e l’anteprima dal sito?'))return;
  const q=current?sb.from('players').update(obj).eq('id',current):sb.from('players').insert(obj);
  const r=await q.select('id').single();if(r.error){if(r.error.code==='23505')throw Error('Codice fiscale già assegnato a un altro calciatore.');throw r.error;}
  const d=await sb.from('player_details').upsert({player_id:r.data.id,category_id:targetCat,team_role:role,identity_number:val('identitynumber')||null,figc_number:val('figcnumber')||null,figc_card_number:val('figccardnumber')||null},{onConflict:'player_id'});
  if(d.error){if(d.error.code==='23505')throw Error('Documento già assegnato a un altro calciatore. Verifica carta d’identità, matricola o tessera FIGC.');throw Error('Calciatore salvato, ma dettagli non salvati: '+d.error.message)}
- if($('#playerphoto')?.files?.length){await uploadPlayerPhoto(r.data.id,$('#playerphoto').files[0]);toast('Foto del calciatore caricata')}window._editPlayer=null;currentCat=targetCat;await load();toast('Calciatore salvato');
+ const id=r.data.id,approved=Boolean(approvalInput?.checked),wasApproved=vuRosterApprovals.has(id);
+ let framed=true;
+ if(approvalInput&&!approved&&wasApproved)await vuSetRosterApproval(id,false);
+ if(removePhoto)await vuRemoveRosterOriginal(id);
+ else if(selectedPhoto)framed=await uploadPlayerPhoto(id,selectedPhoto,approved);
+ else if(approved&&!wasApproved)framed=await vuPrepareExistingRosterPhoto(id);
+ if(approvalInput&&approved&&!wasApproved)await vuSetRosterApproval(id,true);
+ window._editPlayer=null;currentCat=targetCat;await load();toast(framed?'Calciatore salvato':'Foto salvata nell’area riservata. Ritaglio non abbastanza preciso per il sito.');
  }catch(err){toast(err.message)}finally{if(btn&&btn.isConnected)btn.disabled=false}}}
 
 async function act(action,id){try{
@@ -1719,9 +1729,79 @@ async function loadParentMatchDetails(){
     for(const x of d.scorers||[])matchScorers.push({match_id:m.id,player_id:x.player_id,goals:x.goals,display_name:x.display_name});
   }
 }
+
+let vuRosterApprovals=new Set(),vuRosterApprovalsReady=false,vuRosterDetectorPromise;
+const vuRosterVisionRoot='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
+async function vuGetRosterDetector(){
+ if(!vuRosterDetectorPromise)vuRosterDetectorPromise=(async()=>{
+   const {FaceDetector,FilesetResolver}=await import(vuRosterVisionRoot+'/vision_bundle.mjs');
+   const files=await FilesetResolver.forVisionTasks(vuRosterVisionRoot+'/wasm');
+   return FaceDetector.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:'CPU'},runningMode:'IMAGE',minDetectionConfidence:0.62});
+ })().catch(error=>{vuRosterDetectorPromise=null;throw error;});
+ return vuRosterDetectorPromise;
+}
+async function vuCreateRosterPreview(file){
+ const url=URL.createObjectURL(file);
+ try{
+   const [detector,photo]=await Promise.all([vuGetRosterDetector(),new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;})]);
+   const probe=document.createElement('canvas'),s=Math.min(1,768/Math.max(photo.naturalWidth,photo.naturalHeight));
+   probe.width=Math.max(1,Math.round(photo.naturalWidth*s));probe.height=Math.max(1,Math.round(photo.naturalHeight*s));
+   probe.getContext('2d').drawImage(photo,0,0,probe.width,probe.height);
+   const detections=detector.detect(probe).detections;
+   if(detections.length!==1)return null;
+   const face=detections[0],box=face.boundingBox,eyes=face.keypoints?.slice(0,2);
+   if(!box||box.width<22||box.height<22||eyes?.length!==2)return null;
+   const faceX=box.originX+box.width/2,eyeY=((eyes[0].y+eyes[1].y)/2)*probe.height;
+   const room=Math.min(probe.width,probe.height),side=Math.min(room,Math.max(box.height*2.12,box.width*2.28));
+   const clamp=(n,max)=>Math.max(0,Math.min(n,max)),x=clamp(faceX-side/2,probe.width-side),y=clamp(eyeY-side*0.31,probe.height-side);
+   const eyePos=(eyeY-y)/side,headPos=(faceX-x)/side;
+   if(eyePos<0.17||eyePos>0.48||headPos<0.28||headPos>0.72||side<box.height*1.35||box.originY<y-side*0.02||box.originY+box.height>y+side*0.86)return null;
+   const out=document.createElement('canvas');out.width=180;out.height=180;
+   const ctx=out.getContext('2d',{alpha:false});ctx.fillStyle='#18161b';ctx.fillRect(0,0,180,180);
+   const sx=photo.naturalWidth/probe.width,sy=photo.naturalHeight/probe.height;
+   ctx.drawImage(photo,x*sx,y*sy,side*sx,side*sy,0,0,180,180);
+   const webp=out.toDataURL('image/webp',0.85);
+   return webp.startsWith('data:image/webp;')?webp:out.toDataURL('image/jpeg',0.85);
+ }finally{URL.revokeObjectURL(url);}
+}
+async function vuRemoveRosterOriginal(id){
+ const existing=playerPhotos.find(x=>x.player_id===id);
+ if(!existing)return;
+ const {error}=await sb.from('player_photos').delete().eq('player_id',id);
+ if(error)throw error;
+ const paths=[existing.storage_path,existing.card_storage_path].filter(Boolean);
+ if(paths.length){
+   const {error:cleanup}=await sb.storage.from('volla-player-photos').remove(paths);
+   if(cleanup){console.warn('Pulizia foto riservata non riuscita',cleanup);toast('Foto rimossa dal profilo e dal sito; pulizia del file da completare.');}
+ }
+ playerPhotos=playerPhotos.filter(x=>x.player_id!==id);
+}
+async function vuSetRosterApproval(id,approved){
+ const q=sb.from('vu_roster_photo_approvals');
+ const {error}=await (approved?q.insert({player_id:id}):q.delete().eq('player_id',id));
+ if(error)throw error;
+ if(approved)vuRosterApprovals.add(id);else vuRosterApprovals.delete(id);
+}
+async function vuPrepareExistingRosterPhoto(id){
+ const existing=playerPhotos.find(x=>x.player_id===id);
+ if(!existing)return true;
+ const {data,error}=await sb.storage.from('volla-player-photos').download(existing.storage_path);
+ if(error)throw error;
+ const preview=await vuTryRosterPreview(data);
+ const {error:saveError}=await sb.from('player_photos').update({roster_preview:preview,roster_preview_at:preview?existing.updated_at:null}).eq('player_id',id).eq('updated_at',existing.updated_at);
+ if(saveError)throw saveError;
+ return Boolean(preview);
+}
+async function vuTryRosterPreview(file){try{return await vuCreateRosterPreview(file)}catch(e){console.warn('Ritaglio foto non disponibile',e);return null}}
+
 const vuPhotoUrlCache=new Map();
 async function loadFamilyData(){
-  const {data,error}=await sb.from('player_photos').select('*');
+  const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path');
+  vuRosterApprovalsReady=false;vuRosterApprovals=new Set();
+  if(me?.role==='admin'){
+    const pub=await sb.from('vu_roster_photo_approvals').select('player_id');
+    if(!pub.error){vuRosterApprovalsReady=true;vuRosterApprovals=new Set(pub.data.map(x=>x.player_id));}
+  }
   if(error)throw error;
   playerPhotos=data||[];
   parentChildIds=me.role==='parent'?players.map(p=>p.id):[];
@@ -1734,19 +1814,22 @@ async function loadFamilyData(){
     if(!signError&&signed?.signedUrl){photoUrls[p.player_id]=signed.signedUrl;vuPhotoUrlCache.set(p.storage_path,{url:signed.signedUrl,expires:Date.now()+50*60*1000})}
   }));
 }
-async function uploadPlayerPhoto(playerId,file){
+async function uploadPlayerPhoto(playerId,file,makePublic=false){
   if(me.role==='parent')throw Error('Non autorizzato');
   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw Error('Foto JPG, PNG o WEBP, massimo 5 MB');
   const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
   const path=`${playerId}/profilo.${ext}`;
   const old=playerPhotos.find(p=>p.player_id===playerId)?.storage_path;
+  const portrait=makePublic?await vuTryRosterPreview(file):null;
+  const ts=new Date().toISOString();
   const up=await sb.storage.from('volla-player-photos').upload(path,file,{upsert:true,contentType:file.type});
   if(up.error)throw Error('Caricamento foto: '+up.error.message);
-  const r=await sb.from('player_photos').upsert({player_id:playerId,storage_path:path,updated_at:new Date().toISOString()},{onConflict:'player_id'});
+  const r=await sb.from('player_photos').upsert({player_id:playerId,storage_path:path,updated_at:ts,roster_preview:portrait,roster_preview_at:portrait?ts:null},{onConflict:'player_id'});
   if(r.error)throw r.error;
  const cached=playerPhotos.find(p=>p.player_id===playerId);
  if(cached)cached.storage_path=path;else playerPhotos.push({player_id:playerId,storage_path:path});
   if(old&&old!==path)await sb.storage.from('volla-player-photos').remove([old]);
+ return !makePublic||Boolean(portrait);
    
 }
 // Foto del profilo: usa esclusivamente il file originale caricato dal mister/admin.
