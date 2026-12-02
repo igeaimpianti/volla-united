@@ -74,13 +74,15 @@ function newSession() {
   return {id: crypto.randomUUID(), title: '', training_date: date, category: '', exercises: [newExercise()]};
 }
 
-export function lateralCircuit() {
+export function lateralCircuit({athletes = 2, speed = 1} = {}) {
+  const count = athletes === 1 ? 1 : 2;
+  const pace = runSpeeds.has(speed) ? speed : 1;
   const draft = newSession();
   draft.title = 'Skip laterale e restituzione con entrambi i piedi';
   draft.category = 'Coordinazione e agilità';
   const [exercise] = draft.exercises;
   exercise.title = 'Circuito laterale a due coni';
-  exercise.notes = 'Fila a destra. Skip laterale verso sinistra tra tre ostacoli, fronte al mister. Al cono sinistro restituisci prima di destro e poi di sinistro. Torna in skip laterale e restituisci prima di sinistro e poi di destro. Esci dal circuito e lascia partire il compagno.';
+  exercise.notes = 'Fila a destra. Skip laterale verso sinistra tra tre ostacoli, fronte al mister. Al cono sinistro restituisci prima di destro e poi di sinistro. Torna in skip laterale e restituisci prima di sinistro e poi di destro. Esci dal circuito prima di ricominciare.' + (count > 1 ? ' Il compagno parte solo dopo l’uscita del primo atleta.' : '');
   const coach = {type:'coach',id:crypto.randomUUID(),x:50,y:48,rotation:270};
   const left = [29,30], right = [70,30];
   exercise.objects = [
@@ -89,7 +91,7 @@ export function lateralCircuit() {
     ...[42,49,56].map(x => ({type:'hurdle',x,y:30,height:15,rotation:90}))
   ];
   let previousExit;
-  for (const number of [1,2]) {
+  for (let number = 1; number <= count; number++) {
     const athlete = {type:'player',id:crypto.randomUUID(),x:70,y:number === 1 ? 23 : 16,rotation:90,number};
     exercise.objects.push(athlete);
     const run = (from,to,movement,extra = {}) => {
@@ -100,15 +102,15 @@ export function lateralCircuit() {
     const exchange = (point,feet) => {
       for (const foot of feet) {
         exercise.objects.push(
-          {type:'pass',x:coach.x,y:coach.y,end:point,actorId:coach.id,receiverId:athlete.id},
+          {type:'pass',x:coach.x,y:coach.y,end:point,actorId:coach.id,receiverId:athlete.id,receiveAtEnd:true},
           {type:'pass',x:point[0],y:point[1],end:[coach.x,coach.y],actorId:athlete.id,receiverId:coach.id,foot}
         );
       }
     };
     run([athlete.x,athlete.y],right,'run',previousExit ? {afterRunId:previousExit.id} : {});
-    run(right,left,'lateral');
+    run(right,left,'lateral',{speed:pace});
     exchange(left,['right','left']);
-    run(left,right,'lateral');
+    run(left,right,'lateral',{speed:pace});
     exchange(right,['left','right']);
     previousExit = run(right,[81,23],'run');
   }
@@ -282,6 +284,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-pro .vut-timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;width:100%}
 .vut-pro .vut-timeline input{accent-color:#f04b61;padding:0;min-height:30px}
 .vut-pro .vut-timeline output{font-variant-numeric:tabular-nums;font-size:12px}
+.vut-pro .vut-circuit{margin-top:8px;padding:8px 10px 10px;border:1px solid var(--line);border-radius:11px;background:#1a1b22}
+.vut-pro .vut-circuit summary{background:transparent;border:0;justify-content:flex-start;padding:0;min-height:44px;color:#ffe0e4}
+.vut-pro .vut-circuit p{color:#c8c8d2;font-size:13px;margin:0 0 8px}
+.vut-pro .vut-circuit-controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.vut-pro .vut-circuit-controls label{flex:1 1 92px}
+.vut-pro .vut-circuit-controls button{flex:1 0 auto;background:#852039;border-color:#c7415c}
+.vut-pro .vut-cue{flex-basis:100%;margin:1px 0;padding:8px 10px;color:#fff4f5;background:#40222c;border-radius:8px;font-size:13px}
+.vut-pro .vut-cue[hidden]{display:none}
 .vut-pro .vut-pitch-mode{display:flex;align-items:center;gap:6px}
 .vut-pro .vut-pitch-mode select{font-size:13px;width:auto;min-height:36px}
 .vut-pro .vut-palette button:focus-visible{outline-offset:-2px}
@@ -299,7 +309,6 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <button data-action="save" aria-label="Salva seduta" title="Salva seduta" type="button">${icon('save')}<span>Salva</span></button>
           <button data-action="pdf" aria-label="Scarica PDF" title="Scarica PDF" type="button">${icon('pdf')}<span>PDF</span></button>
           <details class="vut-menu"><summary class="vut-icon" aria-label="Azioni seduta" title="Azioni seduta">${icon('more')}</summary><div>
-            <button data-action="lateral-example" type="button">${icon('new')} Circuito skip laterale</button>
             <button data-action="skip-example" type="button">${icon('new')} Esempio skip e passaggio</button>
             <button data-action="copy" type="button" disabled>${icon('copy')} Duplica seduta</button>
             <button data-action="delete" type="button" disabled>${icon('trash')} Elimina seduta</button>
@@ -315,6 +324,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
             ${iconButton('new','Nuovo allenamento','new')}
           </div>
           <div class="vut-archive-sessions" data-sessions></div>
+        </div>
+      </details>
+      <details class="vut-circuit"><summary>${icon('new')} Crea circuito skip e passaggi</summary>
+        <p>Skip tra le aste, cambio di direzione e restituzioni di destro e sinistro al mister.</p>
+        <div class="vut-circuit-controls">
+          <label>Atleti<select name="circuit-count"><option value="1">1 atleta</option><option value="2" selected>2 in sequenza</option></select></label>
+          <label>Intensità<select name="circuit-pace"><option value="0.65">Lenta</option><option value="1" selected>Normale</option><option value="1.5">Veloce</option></select></label>
+          <button data-action="lateral-example" type="button">Carica sul campo</button>
         </div>
       </details>
       <details class="vut-pro-settings"><summary>Impostazioni seduta</summary><div class="vut-grid">
@@ -371,6 +388,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <input type="range" min="0" max="0" step="1" value="0" data-timeline aria-label="Posizione nell’animazione">
           <output data-time>0.0 s</output>
         </div>
+        <p class="vut-cue" data-cue hidden></p>
         <button type="button" data-action="preview-reset" hidden>Modifica campo</button>
         <button type="button" data-cinema>Schermo intero</button>
         <details class="vut-video-options"><summary>${icon('video')} Esporta video</summary>
@@ -405,6 +423,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         <label data-player-number hidden>Numero calciatore <input name="player-number" type="number" min="1" max="99" inputmode="numeric"></label>
         <label data-actor hidden><span data-actor-label>Atleta</span><select name="actor"></select></label>
         <label data-receiver hidden>Riceve il passaggio <select name="receiver"></select></label>
+        <label data-pass-timing hidden>Quando riceve<select name="pass-timing"><option value="">Automatico</option><option value="arrival">Dopo l’arrivo a fine corsa</option></select></label>
         <label data-pass-foot hidden>Piede del passaggio <select name="pass-foot">
           <option value="">Libero</option><option value="right">Destro</option><option value="left">Sinistro</option>
         </select></label>
@@ -757,6 +776,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   const timeline = find('[data-timeline]');
   const timeLabel = find('[data-time]');
+  const cueLabel = find('[data-cue]');
 
   function updatePlaybackControls() {
     const running = Boolean(playback?.running);
@@ -781,6 +801,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     playback = null;
     previewCanvas.hidden = true;
     gpu?.hide();
+    cueLabel.hidden = true;
+    cueLabel.textContent = '';
     updatePlaybackControls();
     queueBoard();
   }
@@ -817,6 +839,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       playback.lastUiUpdate = playback.elapsed;
       timeline.value = playback.elapsed;
       timeLabel.value = `${(playback.elapsed/1000).toFixed(1)} / ${(plan.duration/1000).toFixed(1)} s`;
+      const cue = coachingCue(plan,playback.elapsed);
+      if (cueLabel.textContent !== cue) cueLabel.textContent = cue;
+      cueLabel.hidden = !cue;
     }
   }
 
@@ -872,10 +897,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       if (step.kind === 'conduzione' && elapsed >= step.start && elapsed <= step.end) {
         dribblePosition = {x,y,progress,segment:routePosition.segment};
       }
-      const rise = step.route.jumps.reduce((jump,d) => {
+      const active = elapsed >= step.start && elapsed < step.end;
+      const rise = active ? step.route.jumps.reduce((jump,d) => {
         const phase = Math.abs(d-distance)/2.8;
         return Math.max(jump,phase < 1 ? Math.cos(phase*Math.PI/2) : 0);
-      },0);
+      },0) : 0;
       const [groundX,groundY] = at(x,y);
       const [px,py] = at(x,y,view3d ? rise*6 : 0);
       context.beginPath();
@@ -892,7 +918,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         const [tx,ty] = at(x+Math.cos(pursuit.heading),y+Math.sin(pursuit.heading));
         direction = Math.atan2(ty-groundY,tx-groundX);
       }
-      const moving = elapsed >= step.start && elapsed < step.end && progress > 0 && progress < 1;
+      const moving = active && progress > 0 && progress < 1;
       const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<4);
       const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || ['run','auto'].includes(step.arrow.movement)) ? 'high' : colorKey(movements,step.arrow?.movement,'run');
       if ((movement === 'lateral' || movement === 'lateralHurdles' || step.arrow?.movement==='lateralHurdles') && player) {
@@ -908,16 +934,32 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       const bounce = lift*(movement === 'jumps' ? jump : Math.abs(stride));
       const kick = player && plan.passes.find(pass => pass.actor === player && pass.arrow?.foot &&
         elapsed >= pass.start-100 && elapsed <= pass.start+180);
+      let kickStride = stride;
       if (kick) {
         const [targetX,targetY] = at(...kick.route.segments[0].b);
         const target = Math.atan2(targetY-groundY,targetX-groundX);
         const turn = Math.atan2(Math.sin(target-direction),Math.cos(target-direction));
         const weight = clamp(Math.min((elapsed-kick.start+100)/100,(kick.start+180-elapsed)/120),0,1);
         direction += turn*weight*weight*(3-2*weight);
+        kickStride = (kick.arrow.foot === 'right' ? 1 : -1)*weight;
       }
       actor(context,px,(view3d ? py : py-rise*12*unit)-bounce*unit,
-        unit*(view3d ? 1.25 : 1.55),view3d,direction,bib,kick ? (kick.arrow.foot === 'right' ? 1 : -1) : stride,
+        unit*(view3d ? 1.25 : 1.55),view3d,direction,bib,kickStride,
         playerLabel(player),kick ? 'kick' : movement,jump);
+      // The Canvas label remains visible with the Pixi token and in exports.
+      if (kick && !view3d) {
+        context.save();
+        context.font = `bold ${Math.round(13*unit)}px system-ui, sans-serif`;
+        context.textAlign = 'center';
+        context.lineJoin = 'round';
+        context.lineWidth = 3*unit;
+        context.strokeStyle = '#18131c';
+        context.fillStyle = '#fff';
+        const label = kick.arrow.foot === 'right' ? 'DX' : 'SX';
+        context.strokeText(label,px,py+38*unit);
+        context.fillText(label,px,py+38*unit);
+        context.restore();
+      }
     }
 
     if (plan.passes.length) {
@@ -1067,6 +1109,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       showPlayerOptions('receiver','Destinazione della freccia',entry.receiverId,
         objects.find(player => player.id && player.id === entry.actorId));
     }
+    find('[data-pass-timing]').hidden = entry?.type !== 'pass' || !entry?.receiverId;
+    field('pass-timing').value = entry?.receiveAtEnd ? 'arrival' : '';
     find('[data-pass-foot]').hidden = entry?.type !== 'pass';
     field('pass-foot').value = entry?.foot ?? '';
     find('[data-movement]').hidden = !(isRun(entry)||entry?.type==='dribble');
@@ -1674,6 +1718,18 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     };
   }
 
+  field('pass-timing').onchange = () => {
+    const entry = exercise().objects[selected];
+    if (entry?.type !== 'pass' || !entry.receiverId) return;
+    stopPreview();
+    snapshot();
+    if (field('pass-timing').value === 'arrival') entry.receiveAtEnd = true;
+    else delete entry.receiveAtEnd;
+    clearVideo();
+    markDirty();
+    paint();
+  };
+
   field('pass-foot').onchange = () => {
     const entry = exercise().objects[selected];
     if (entry?.type !== 'pass') return;
@@ -1968,9 +2024,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         if (dirty && !confirm('Abbandonare le modifiche non salvate?')) return;
         archive.open = false;
         button.closest('details').open = false;
-        changeSession(lateralCircuit());
+        changeSession(lateralCircuit({athletes:Number(field('circuit-count').value),speed:Number(field('circuit-pace').value)}));
         markDirty();
-        status.textContent = 'Circuito caricato. Premi Riproduci per avviarlo.';
+        status.textContent = 'Circuito caricato. Puoi modificarlo e salvarlo.';
+        startPreview();
+        canvas.scrollIntoView({block:'center',behavior:'auto'});
         break;
       }
       case 'skip-example': {
@@ -2639,15 +2697,17 @@ export function previewPlan(objects) {
     const start = Math.max(previous ? previous.end+220 : 0,earlierRun?.end ?? 0);
     const receiver = arrow.type === 'pass' ? actors.get(arrow.receiverId) : null;
     const receiverRunner = receiver && runners.find(runner => runner.player === receiver);
-    let receipt = arrow.type === 'pass' && (!receiver || receiverRunner)
+    const receiveAtEnd = arrow.receiveAtEnd && receiverRunner?.steps.findLast(step =>
+      step.afterPass <= index && objects.indexOf(step.arrow) < objects.indexOf(arrow));
+    let receipt = !receiveAtEnd && arrow.type === 'pass' && (!receiver || receiverRunner)
       ? findReceipt(receiverRunner ? [receiverRunner] : runners,arrow.end,index+1) : null;
-    if (!receipt && receiverRunner) {
+    if (!receiveAtEnd && !receipt && receiverRunner) {
       const step = receiverRunner.steps.findLast(step => step.afterPass <= index);
       if (step) receipt = {step,point:step.route.segments.at(-1).b,progress:1};
     }
     const origin = actor && arrow.type === 'pass'
       ? (earlierRun?.route.segments.at(-1).b ?? [actor.x,actor.y]) : [arrow.x,arrow.y];
-    const end = receipt?.point ?? (receiver ? [receiver.x,receiver.y] : arrow.end);
+    const end = (receiveAtEnd ? receiveAtEnd.route.segments.at(-1).b : null) ?? receipt?.point ?? (receiver ? [receiver.x,receiver.y] : arrow.end);
     const route = arrow.type==='dribble' ? previewRoute(equipment,{...arrow,x:origin[0],y:origin[1],end}) : routeFromPoints(routePoints({...arrow,x:origin[0],y:origin[1],end}));
     if (!route) {
       arrivalTimes.push(previous?.end ?? 0);
@@ -2657,7 +2717,7 @@ export function previewPlan(objects) {
 
     const rate = arrow.type === 'dribble' ? 120 : arrow.type === 'shot' ? 26 : 38;
     const duration = clamp(route.length*rate,350,arrow.type === 'dribble' ? 18000 : 2800)/arrowSpeed(arrow,passSpeeds);
-    let passStart = start;
+    let passStart = Math.max(start, receiveAtEnd ? receiveAtEnd.end+130 : 0);
     if (receipt) {
       const {step,progress} = receipt;
       const last = step.receipts.at(-1);
@@ -2757,7 +2817,7 @@ export function previewPlan(objects) {
   }
 
   const duration = Math.max(0,passes.at(-1)?.end ?? 0,...runners.map(({steps}) => steps.at(-1).end));
-  return {runners,passes,hiddenObjects,duration};
+  return {runners,passes,hiddenObjects,duration,guided:passArrows.some(arrow => arrow.receiveAtEnd)};
 }
 
 function pressingTrigger(player,objects) {
@@ -2823,6 +2883,29 @@ function pressureSteps(opponent,targetAt,origin,start,targetEnd) {
   if (!route) return [];
   const duration = last*track.dt*1000;
   return [{route,start,duration,end:start+duration,receipts:[],pressureTrack:track}];
+}
+
+export function coachingCue(plan,time) {
+  if (!plan.guided) return '';
+  if (time >= plan.duration) return 'Sequenza completata';
+  const ball = plan.passes.find(step => time >= step.start && time < step.end);
+  if (ball?.arrow?.foot === 'right' || ball?.arrow?.foot === 'left') {
+    const athlete = ball.actor?.number ? `Atleta ${ball.actor.number} · ` : '';
+    return athlete + (ball.arrow.foot === 'right' ? 'Restituzione di destro' : 'Restituzione di sinistro');
+  }
+  if (ball?.arrow?.receiveAtEnd && ball.actor?.type === 'coach') {
+    return ball.receiver?.number ? `Mister → Atleta ${ball.receiver.number}` : 'Passaggio del mister';
+  }
+  for (const runner of plan.runners) {
+    const step = runner.steps.find(step => time >= step.start && time < step.end);
+    if (!step || !runner.player?.number) continue;
+    const label = step.arrow?.movement && movements[step.arrow.movement]?.[0];
+    const [x0] = step.route.segments[0].a;
+    const [x1] = step.route.segments.at(-1).b;
+    const side = step.arrow?.movement === 'lateral' && x0 !== x1 ? (x1 < x0 ? ' verso sinistra' : ' verso destra') : '';
+    return `Atleta ${runner.player.number} · ${label || 'Movimento'}${side}`;
+  }
+  return 'Preparazione al prossimo passaggio';
 }
 
 function findReceipt(runners,[x,y],passNumber) {
