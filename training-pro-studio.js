@@ -243,6 +243,20 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-pro .vut-timeline output{font-variant-numeric:tabular-nums;font-size:12px}
 .vut-pro .vut-cue{flex-basis:100%;margin:1px 0;padding:8px 10px;color:#fff4f5;background:#40222c;border-radius:8px;font-size:13px}
 .vut-pro .vut-cue[hidden]{display:none}
+.vut-pro .vut-sequence-strip{display:flex;flex:1 0 100%;min-width:0;gap:6px;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;padding:2px 1px 5px}
+.vut-pro .vut-sequence-strip[hidden]{display:none}
+.vut-pro .vut-sequence-strip button{display:grid;grid-template-columns:auto minmax(0,1fr);justify-items:start;gap:4px;padding:7px 8px;min-height:44px;min-width:126px;max-width:200px;flex:none;text-align:left}
+.vut-pro .vut-sequence-strip time{font-size:10px;font-variant-numeric:tabular-nums;color:#ff9faf;white-space:nowrap}
+.vut-pro .vut-sequence-strip button[aria-current=true]{border-color:#f04b61;background:#3d202a}
+.vut-pro .vut-action-editor{grid-column:1/-1;padding:2px 10px 8px;background:#171820}
+.vut-pro .vut-action-editor summary{width:100%;justify-content:flex-start;background:#24242d;min-height:44px}
+.vut-pro .vut-action-editor .vut-controls{margin-top:7px;flex-wrap:wrap}
+.vut-pro .vut-action-editor p{margin:8px 0;color:#c5c6cf;font-size:12px}
+.vut-pro .vut-action-editor ol{display:grid;gap:5px;margin:6px 0 4px;padding:0;list-style:none;max-height:184px;overflow:auto}
+.vut-pro .vut-action-editor li button{width:100%;justify-content:flex-start;text-align:left}
+.vut-pro .vut-action-editor li b{font-variant-numeric:tabular-nums;color:#ff9faf}
+.vut-pro .vut-play-rate{display:flex;gap:6px;align-items:center;font-size:12px}
+.vut-pro .vut-play-rate select{min-height:44px;width:auto;font-size:14px}
 .vut-pro .vut-pitch-mode{display:flex;align-items:center;gap:6px}
 .vut-pro .vut-pitch-mode select{font-size:13px;width:auto;min-height:36px}
 .vut-pro .vut-palette button:focus-visible{outline-offset:-2px}
@@ -332,6 +346,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <output data-time>0.0 s</output>
         </div>
         <p class="vut-cue" data-cue hidden></p>
+        <div class="vut-sequence-strip" aria-label="Vai a una fase" data-phase-strip hidden></div>
+        <label class="vut-play-rate">Riproduzione<select data-playback-rate aria-label="Velocità riproduzione">
+          <option value="0.5">0,5×</option><option value="0.75">0,75×</option>
+          <option value="1" selected>1×</option><option value="1.25">1,25×</option>
+        </select></label>
         <button type="button" data-action="preview-reset" hidden>Modifica campo</button>
         <button type="button" data-cinema>Schermo intero</button>
         <details class="vut-video-options"><summary>${icon('video')} Esporta video</summary>
@@ -348,8 +367,20 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         <small data-preview-mode></small>
         <small data-video-status role="status" aria-live="polite"></small>
       </div>
+      <details class="vut-action-editor" data-action-editor>
+        <summary>Azioni dell’esercizio <small data-action-count></small></summary>
+        <div class="vut-controls" aria-label="Aggiungi una nuova azione">
+          <button type="button" data-quick-tool="run">＋ Corsa</button>
+          <button type="button" data-quick-tool="pass">＋ Passaggio</button>
+          <button type="button" data-quick-tool="dribble">＋ Conduzione</button>
+          <button type="button" data-quick-tool="shot">＋ Tiro</button>
+          <button type="button" data-quick-tool="pressing">＋ Pressing</button>
+        </div>
+        <p data-sequence-help>Tocca un’azione per selezionarla e cambiarne ordine, atleta, velocità o partenza.</p>
+        <ol data-action-list aria-label="Ordine delle azioni"></ol>
+      </details>
       <div class="vut-inspector">
-        <strong data-selection>Attrezzo</strong>
+        <strong tabindex="-1" data-selection>Attrezzo</strong>
         <label data-show-zones hidden><input type="checkbox" name="show-zones" checked> Mostra aree</label>
         <div class="vut-coordinates" data-coordinates hidden>
           <label>Posizione X<input name="pitch-x" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
@@ -374,8 +405,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           ${Object.entries(movements).map(([key,[label]]) => `<option value="${key}">${label}</option>`).join('')}
         </select></label>
         <div class="vut-controls" data-sequence hidden>
-          <button type="button" data-action="action-earlier">Sposta prima</button>
-          <button type="button" data-action="action-later">Sposta dopo</button>
+          <button type="button" data-action="action-earlier" aria-label="Sposta l’azione prima nella sequenza">Sposta prima</button>
+          <button type="button" data-action="action-later" aria-label="Sposta l’azione dopo nella sequenza">Sposta dopo</button>
         </div>
         <label data-run-start hidden>Partenza corsa <select name="run-start"></select></label>
         <label data-run-speed hidden>Velocità corsa <select name="run-speed">
@@ -720,6 +751,46 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   const timeline = find('[data-timeline]');
   const timeLabel = find('[data-time]');
   const cueLabel = find('[data-cue]');
+  const phaseStrip = find('[data-phase-strip]');
+  const playbackRate = find('[data-playback-rate]');
+  const actionList = find('[data-action-list]');
+  let lastActionMarkup = '';
+
+  function updateActionEditor() {
+    const objects = exercise().objects;
+    const items = editableActions(objects);
+    const markup = items.map(({index,label},order) =>
+      `<li><button type="button" data-action-index="${index}" aria-pressed="${selected === index}" ${busy ? 'disabled' : ''}><b>${order+1}.</b> ${escapeHtml(label)}</button></li>`).join('');
+    if (markup !== lastActionMarkup) {
+      // Preserve list scroll when the order/selection changes on a small screen.
+      const offset = actionList.scrollTop;
+      actionList.innerHTML = markup;
+      actionList.scrollTop = offset;
+      lastActionMarkup = markup;
+    }
+    const count = find('[data-action-count]');
+    const countText = items.length ? `(${items.length})` : '';
+    if (count.textContent !== countText) count.textContent = countText;
+    const help = find('[data-sequence-help]');
+    const text = items.length ? 'Tocca un’azione per selezionarla e cambiarne ordine, atleta, velocità o partenza.'
+      : 'Scegli un’azione, poi tocca sul campo partenza e arrivo. Per il pressing, tocca chi deve inseguire.';
+    if (help.textContent !== text) help.textContent = text;
+  }
+
+  function showPhaseStrip(phases) {
+    phaseStrip.replaceChildren(...phases.map(({start,label},index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.phaseIndex = index;
+      const time = document.createElement('time');
+      time.textContent = `${(start/1000).toFixed(1)} s`;
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      button.append(time,caption);
+      return button;
+    }));
+    phaseStrip.hidden = !phases.length;
+  }
 
   function updatePlaybackControls() {
     const running = Boolean(playback?.running);
@@ -746,13 +817,16 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     gpu?.hide();
     cueLabel.hidden = true;
     cueLabel.textContent = '';
+    showPhaseStrip([]);
     updatePlaybackControls();
     queueBoard();
   }
 
   function initializePreview(plan) {
     if (!plan.duration) return false;
-    playback = {frame:null,hiddenObjects:plan.hiddenObjects,plan,elapsed:0,running:false};
+    const phases = playbackPhases(plan,exercise().objects);
+    playback = {frame:null,hiddenObjects:plan.hiddenObjects,plan,phases,elapsed:0,running:false};
+    showPhaseStrip(phases);
     timeline.max = Math.ceil(plan.duration);
     previewCanvas.hidden = false;
     drawBoard();
@@ -782,7 +856,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       playback.lastUiUpdate = playback.elapsed;
       timeline.value = playback.elapsed;
       timeLabel.value = `${(playback.elapsed/1000).toFixed(1)} / ${(plan.duration/1000).toFixed(1)} s`;
-      const cue = coachingCue(plan,playback.elapsed);
+      const current = playback.phases.findLastIndex(phase => phase.start <= playback.elapsed);
+      if (current !== playback.currentPhase) {
+        phaseStrip.children[playback.currentPhase]?.removeAttribute('aria-current');
+        phaseStrip.children[current]?.setAttribute('aria-current','true');
+        playback.currentPhase = current;
+      }
+      const cue = playback.elapsed >= plan.duration ? 'Sequenza completata'
+        : playbackCue(plan,playback.phases,playback.elapsed);
       if (cueLabel.textContent !== cue) cueLabel.textContent = cue;
       cueLabel.hidden = !cue;
     }
@@ -790,14 +871,15 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   function startPreview(plan = playback?.plan ?? exercisePlan()) {
     if (!playback && !initializePreview(plan)) return;
-    const offset = playback.elapsed >= plan.duration ? 0 : playback.elapsed;
+    if (playback.elapsed >= plan.duration) drawPreviewFrame(0,true);
     playback.running = true;
     updatePlaybackControls();
-    let start;
+    let lastFrame;
     function tick(time) {
       if (!playback || !canvas.isConnected) return stopPreview();
-      start ??= time;
-      drawPreviewFrame(offset+time-start);
+      const elapsed = lastFrame == null ? 0 : clamp(time-lastFrame,0,100);
+      lastFrame = time;
+      drawPreviewFrame(playback.elapsed + elapsed * Number(playbackRate.value || 1));
       if (playback.elapsed >= plan.duration) pausePreview();
       else playback.frame = requestAnimationFrame(tick);
     }
@@ -906,9 +988,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
 
     if (plan.passes.length) {
-      const {step,progress:ballProgress} = trackPosition(plan.passes,elapsed);
-      const {x,y,segment,progress = ballProgress} = step.kind === 'conduzione' && dribblePosition
-        ? dribblePosition : pointAlongRoute(step.route,ballProgress);
+      const tracked = sampleBallTrack(plan.passes,elapsed);
+      const {step} = tracked;
+      const {x,y,segment,progress} = step.kind === 'conduzione' && dribblePosition
+        ? dribblePosition : tracked;
       const [px,py] = at(x,y);
       if (step.kind === 'conduzione') {
         const [ax,ay] = at(...segment.a);
@@ -1009,6 +1092,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   }
 
   function paint() {
+    updateActionEditor();
     const objects = exercise().objects;
     const entry = objects[selected];
     const rotation = selectionRotation(entry);
@@ -1093,7 +1177,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       const ballActions = objects.filter(isPass);
       const passCount = ballActions.length;
       const earlierRuns = objects.slice(0,selected).filter(isRun);
-      runStart.replaceChildren(new Option(entry.actorId ? 'In sequenza' : 'Subito', ''),
+      runStart.replaceChildren(new Option(entry.actorId ? 'In sequenza' : 'Automatica', ''),
         new Option('Subito','0'),
         ...ballActions.map((arrow,i) => new Option(`Dopo ${equipment[arrow.type]} ${i+1}`,String(i+1))),
         ...earlierRuns.map((arrow,i) => {
@@ -1888,6 +1972,32 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     if (!button || busy) return;
     if (button.dataset.sessionId) return openSavedSession(button.dataset.sessionId);
     if (button.dataset.exercise != null) return openExercise(Number(button.dataset.exercise));
+    if (button.dataset.phaseIndex != null && playback) {
+      const phase = playback.phases[Number(button.dataset.phaseIndex)];
+      if (!phase) return;
+      pausePreview();
+      drawPreviewFrame(phase.start,true);
+      return;
+    }
+    if (button.dataset.actionIndex != null) {
+      const index = Number(button.dataset.actionIndex);
+      if (!exercise().objects[index]) return;
+      stopPreview();
+      setTool('select');
+      selected = index;
+      paint();
+      const selection = find('[data-selection]');
+      selection.scrollIntoView({block:'nearest'});
+      selection.focus({preventScroll:true});
+      return;
+    }
+    if (button.dataset.quickTool) {
+      stopPreview();
+      setTool(button.dataset.quickTool);
+      paint();
+      canvas.scrollIntoView({block:'center'});
+      return;
+    }
     if (button.dataset.tool) {
       stopPreview();
       if (button.dataset.tool === 'pressing' && isPlayer(exercise().objects[selected])) {
@@ -2711,6 +2821,18 @@ export function previewPlan(objects) {
     if (ball) hiddenObjects.add(ball.object);
   }
   const pressingRunners = runners.map(runner => ({...runner,steps:[...runner.steps]}));
+  // Keep the receiver in possession between two connected actions. An explicit
+  // dribble still takes priority; this only bridges idle gaps, not pass flight.
+  const runnerByPlayer = new Map(pressingRunners.filter(runner => runner.player).map(runner=>[runner.player,runner]));
+  const close = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]) < 0.1;
+  for (const [index,pass] of passes.entries()) {
+    const receiver = pass.receiver && runnerByPlayer.get(pass.receiver);
+    const next = passes[index+1];
+    if (!receiver || (next && (next.actor !== pass.receiver || next.start <= pass.end))) continue;
+    if (!close(playerPosition(receiver,pass.end),pass.route.segments.at(-1).b)) continue;
+    if (next && !close(playerPosition(receiver,next.start),next.route.segments[0].a)) continue;
+    pass.followReceiver = receiver;
+  }
   for (const opponent of objects.filter(isPressing)) {
     const trigger = pressingTrigger(opponent,objects);
     const triggerStep = trigger && [...passes,...pressingRunners.flatMap(runner => runner.steps)]
@@ -2731,8 +2853,7 @@ export function previewPlan(objects) {
     const targetAt = focus
       ? time => targetRunner ? playerPosition(targetRunner,time) : [focus.x,focus.y]
       : time => {
-          const {step,progress} = trackPosition(passes,time);
-          const {x,y} = pointAlongRoute(step.route,progress);
+          const {x,y} = sampleBallTrack(passes,time);
           return [x,y];
         };
     const steps = focus || passes.length ? pressureSteps(opponent,targetAt,
@@ -2817,6 +2938,90 @@ function pressureSteps(opponent,targetAt,origin,start,targetEnd) {
   return [{route,start,duration,end:start+duration,receipts:[],pressureTrack:track}];
 }
 
+function tacticalActor(player,objects) {
+  if (!player) return '';
+  if (player.type === 'coach') return 'Mister';
+  const base = player.type === 'opponent' ? 'Avversario' : 'Atleta';
+  const number = player.number || objects.filter(candidate => candidate.type === player.type).indexOf(player)+1;
+  return number > 0 ? `${base} ${number}` : base;
+}
+
+function tacticalDescription(arrow,actor,receiver,objects) {
+  const who = tacticalActor(actor,objects);
+  switch (arrow?.type) {
+    case 'run': {
+      const mode = movements[arrow.movement]?.[0];
+      const label = !mode || arrow.movement === 'auto' ? 'Corsa' : mode;
+      return who ? `${who} · ${label}` : label;
+    }
+    case 'pass': {
+      const target = tacticalActor(receiver,objects);
+      const foot = arrow.foot === 'right' ? ' DX' : arrow.foot === 'left' ? ' SX' : '';
+      return who && target ? `Passaggio${foot} · ${who} → ${target}` : `Passaggio${foot}${who ? ' · '+who : ''}`;
+    }
+    case 'dribble': return who ? `${who} · Conduzione` : 'Conduzione';
+    case 'shot': return who ? `${who} · Tiro` : 'Tiro';
+    default: return who ? `${who} · Movimento` : 'Movimento';
+  }
+}
+
+export function editableActions(objects) {
+  const actors = new Map(objects.filter(object=>isPlayer(object) && object.id).map(object=>[object.id,object]));
+  return objects.flatMap((object,index) => {
+    if (isRun(object) || isPass(object)) return [{index,label:tacticalDescription(object,actors.get(object.actorId),actors.get(object.receiverId),objects)}];
+    if (isPressing(object)) return [{index,label:`${tacticalActor(object,objects)} · Pressing`}];
+    return [];
+  });
+}
+
+export function playbackPhases(plan,objects) {
+  if (plan.phases?.length) return plan.phases.map((phase,index) => ({
+    ...phase,end:phase.end ?? plan.phases[index+1]?.start ?? plan.duration,
+    actions:[{label:phase.label,start:phase.start,end:phase.end ?? plan.phases[index+1]?.start ?? plan.duration}]
+  }));
+  const actions = plan.passes.map(step => ({
+    start:step.start,end:step.end,label:tacticalDescription(step.arrow,step.actor,step.receiver,objects)
+  }));
+  for (const runner of plan.runners) {
+    for (const step of runner.steps) {
+      // Conduzione already has its matching ball step; don't duplicate the caption.
+      if (step.kind === 'conduzione') continue;
+      const label = step.pressureTrack ? `${tacticalActor(runner.player,objects) || 'Avversario'} · Pressing`
+        : tacticalDescription(step.arrow,runner.player,null,objects);
+      actions.push({label,start:step.start,end:step.end});
+    }
+  }
+  actions.sort((a,b) => a.start-b.start);
+  const phases = [];
+  for (const entry of actions) {
+    const current = phases.at(-1);
+    // Keep actual timestamps, but display simultaneous movements on one phase card.
+    if (current && entry.start-current.start <= 34) {
+      current.actions.push(entry);
+      current.end = Math.max(current.end,entry.end);
+      if (current.actions.length === 2) current.label += ' + ' + entry.label;
+      else current.label = `${current.actions.length} azioni insieme`;
+    } else {
+      phases.push({start:entry.start,end:entry.end,label:entry.label,actions:[entry]});
+    }
+  }
+  return phases;
+}
+
+export function playbackCue(plan,phases,elapsed) {
+  if (elapsed < 0 || !phases.length) return '';
+  const active = [];
+  for (const phase of phases) {
+    if (phase.start > elapsed) break;
+    for (const step of phase.actions) {
+      if (step.start <= elapsed && elapsed < step.end) active.push(step.label);
+    }
+  }
+  if (active.length > 2) return `${active[0]} · +${active.length-1} azioni contemporanee`;
+  if (active.length) return active.join(' / ');
+  return coachingCue(plan,elapsed) || 'Attesa della prossima azione';
+}
+
 export function coachingCue(plan,time) {
   if (!plan.guided) return '';
   if (time >= plan.duration) return 'Sequenza completata';
@@ -2874,6 +3079,15 @@ function runnerPosition(steps,elapsed) {
     return {step,progress:elapsed >= step.end ? 1 : step.receipts.length ? progress : eased};
   }
   return {step,progress:receiveProgress(step.start,step.end,step.receipts,elapsed)};
+}
+
+export function sampleBallTrack(passes,elapsed) {
+  const {step,progress} = trackPosition(passes,elapsed);
+  if (step.followReceiver && progress === 1 && elapsed > step.end) {
+    const [x,y] = playerPosition(step.followReceiver,elapsed);
+    return {step,x,y,segment:step.route.segments.at(-1),progress};
+  }
+  return {...pointAlongRoute(step.route,progress),step,progress};
 }
 
 function trackPosition(steps,elapsed) {
