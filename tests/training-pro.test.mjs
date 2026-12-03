@@ -1,22 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {lateralCircuit, previewPlan, videoFrame} from '../training-pro-studio.js';
+import {previewPlan, videoFrame} from '../training-pro-studio.js';
 import {samplePressing} from '../training-pro-engine.js';
 import {projectPoint,unproject,snapFieldPoint,receiveProgress} from '../training-pro-field.js';
 
-test('skip, alternating feet and relay remain synchronized', () => {
-  const {objects} = lateralCircuit().exercises[0];
-  const plan = previewPlan(objects);
-  assert.equal(plan.runners.length,2);
-  assert.equal(plan.passes.length,16);
-  const [first,second] = plan.runners;
-  assert.ok(second.steps[0].start >= first.steps.at(-1).end);
-  assert.deepEqual(plan.passes.filter(pass => pass.arrow.foot).map(pass => pass.arrow.foot),
-    ['right','left','left','right','right','left','left','right']);
-  assert.ok(plan.passes.every((pass,index) => index === 0 || pass.start >= plan.passes[index-1].end));
-  assert.ok(plan.runners.flatMap(runner => runner.steps).every(step => step.end > step.start));
-});
-
+// Saved skip and relay fixtures are covered in training-pro-circuit.test.mjs.
 test('pressing chases a moving target and starts after the chosen run', () => {
   const objects = [
     {type:'player',id:'target',x:10,y:22},
