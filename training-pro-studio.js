@@ -74,49 +74,6 @@ function newSession() {
   return {id: crypto.randomUUID(), title: '', training_date: date, category: '', exercises: [newExercise()]};
 }
 
-export function lateralCircuit({athletes = 2, speed = 1} = {}) {
-  const count = athletes === 1 ? 1 : 2;
-  const pace = runSpeeds.has(speed) ? speed : 1;
-  const draft = newSession();
-  draft.title = 'Skip laterale e restituzione con entrambi i piedi';
-  draft.category = 'Coordinazione e agilità';
-  const [exercise] = draft.exercises;
-  exercise.title = 'Circuito laterale a due coni';
-  exercise.notes = 'Fila a destra. Skip laterale verso sinistra tra tre ostacoli, fronte al mister. Al cono sinistro restituisci prima di destro e poi di sinistro. Torna in skip laterale e restituisci prima di sinistro e poi di destro. Esci dal circuito prima di ricominciare.' + (count > 1 ? ' Il compagno parte solo dopo l’uscita del primo atleta.' : '');
-  const coach = {type:'coach',id:crypto.randomUUID(),x:50,y:48,rotation:270};
-  const left = [29,30], right = [70,30];
-  exercise.objects = [
-    coach,{type:'ball',x:50,y:48},{type:'cone',x:50,y:44},
-    {type:'cone',x:27,y:31},{type:'cone',x:72,y:31},
-    ...[42,49,56].map(x => ({type:'hurdle',x,y:30,height:15,rotation:90}))
-  ];
-  let previousExit;
-  for (let number = 1; number <= count; number++) {
-    const athlete = {type:'player',id:crypto.randomUUID(),x:70,y:number === 1 ? 23 : 16,rotation:90,number};
-    exercise.objects.push(athlete);
-    const run = (from,to,movement,extra = {}) => {
-      const arrow = {id:crypto.randomUUID(),type:'run',x:from[0],y:from[1],end:to,actorId:athlete.id,movement,...extra};
-      exercise.objects.push(arrow);
-      return arrow;
-    };
-    const exchange = (point,feet) => {
-      for (const foot of feet) {
-        exercise.objects.push(
-          {type:'pass',x:coach.x,y:coach.y,end:point,actorId:coach.id,receiverId:athlete.id,receiveAtEnd:true},
-          {type:'pass',x:point[0],y:point[1],end:[coach.x,coach.y],actorId:athlete.id,receiverId:coach.id,foot}
-        );
-      }
-    };
-    run([athlete.x,athlete.y],right,'run',previousExit ? {afterRunId:previousExit.id} : {});
-    run(right,left,'lateral',{speed:pace});
-    exchange(left,['right','left']);
-    run(left,right,'lateral',{speed:pace});
-    exchange(right,['left','right']);
-    previousExit = run(right,[81,23],'run');
-  }
-  return draft;
-}
-
 const icons = {
   field:'M3 4h18v16H3zM12 4v16M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   grid:'M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18',
@@ -284,12 +241,6 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-pro .vut-timeline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;width:100%}
 .vut-pro .vut-timeline input{accent-color:#f04b61;padding:0;min-height:30px}
 .vut-pro .vut-timeline output{font-variant-numeric:tabular-nums;font-size:12px}
-.vut-pro .vut-circuit{margin-top:8px;padding:8px 10px 10px;border:1px solid var(--line);border-radius:11px;background:#1a1b22}
-.vut-pro .vut-circuit summary{background:transparent;border:0;justify-content:flex-start;padding:0;min-height:44px;color:#ffe0e4}
-.vut-pro .vut-circuit p{color:#c8c8d2;font-size:13px;margin:0 0 8px}
-.vut-pro .vut-circuit-controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
-.vut-pro .vut-circuit-controls label{flex:1 1 92px}
-.vut-pro .vut-circuit-controls button{flex:1 0 auto;background:#852039;border-color:#c7415c}
 .vut-pro .vut-cue{flex-basis:100%;margin:1px 0;padding:8px 10px;color:#fff4f5;background:#40222c;border-radius:8px;font-size:13px}
 .vut-pro .vut-cue[hidden]{display:none}
 .vut-pro .vut-pitch-mode{display:flex;align-items:center;gap:6px}
@@ -324,14 +275,6 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
             ${iconButton('new','Nuovo allenamento','new')}
           </div>
           <div class="vut-archive-sessions" data-sessions></div>
-        </div>
-      </details>
-      <details class="vut-circuit"><summary>${icon('new')} Crea circuito skip e passaggi</summary>
-        <p>Skip tra le aste, cambio di direzione e restituzioni di destro e sinistro al mister.</p>
-        <div class="vut-circuit-controls">
-          <label>Atleti<select name="circuit-count"><option value="1">1 atleta</option><option value="2" selected>2 in sequenza</option></select></label>
-          <label>Intensità<select name="circuit-pace"><option value="0.65">Lenta</option><option value="1" selected>Normale</option><option value="1.5">Veloce</option></select></label>
-          <button data-action="lateral-example" type="button">Carica sul campo</button>
         </div>
       </details>
       <details class="vut-pro-settings"><summary>Impostazioni seduta</summary><div class="vut-grid">
@@ -2020,17 +1963,6 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           status.textContent = '';
         }
         break;
-      case 'lateral-example': {
-        if (dirty && !confirm('Abbandonare le modifiche non salvate?')) return;
-        archive.open = false;
-        button.closest('details').open = false;
-        changeSession(lateralCircuit({athletes:Number(field('circuit-count').value),speed:Number(field('circuit-pace').value)}));
-        markDirty();
-        status.textContent = 'Circuito caricato. Puoi modificarlo e salvarlo.';
-        startPreview();
-        canvas.scrollIntoView({block:'center',behavior:'auto'});
-        break;
-      }
       case 'skip-example': {
         if (dirty && !confirm('Abbandonare le modifiche non salvate?')) return;
         const draft = newSession();
