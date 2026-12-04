@@ -9,7 +9,7 @@ const historyAction = source.match(/if\(action==='share-match'\|\|action==='copy
 const savedHandler = source.match(/\$\('#saved-whatsapp'\)\.onclick=.*?;\n\s*\$\('#saved-copy'\)\.onclick=.*?;/)?.[0];
 assert.ok(helpers && historyAction && savedHandler);
 
-function setup(canView = true) {
+function setup(canView = true, shareError = null) {
   const match = {
     id: 'm', category_id: '2016', match_date: '2026-12-05', match_type: 'TORNEO',
     tournament_name: 'COPPA TEST & AMICI', field_name: 'CAMPO TEST', player_ids: ['p'],
@@ -19,6 +19,7 @@ function setup(canView = true) {
   const nav = { href: '' };
   const toasts = [];
   const clipboard = [];
+  const shared = [];
   const controls = new Map();
   const button = name => {
     if (!controls.has(name)) controls.set(name, {});
@@ -28,7 +29,7 @@ function setup(canView = true) {
   const ctx = {
     window: { location: nav },
     navigator: {
-      share() { assert.fail('La convocazione non deve usare la condivisione generica'); },
+      async share(payload) { shared.push(payload); if (shareError) throw shareError; },
       clipboard: { async writeText(text) { clipboard.push(text); } },
     },
     players: [{ id:'p', first_name:'Mario', last_name:'Rossi' }],
@@ -45,21 +46,21 @@ function setup(canView = true) {
   };
   runInNewContext(helpers + '\n' + savedHandler +
     '\nasync function shareHistory(action, id) { ' + historyAction + ' }', ctx);
-  return { ctx, nav, toasts, clipboard, button };
+  return { ctx, nav, toasts, clipboard, shared, button };
 }
 
 for (const [label, click] of [
-  ['anteprima', ({ctx, button}) => { ctx.preview(ctx.match, '#preview'); button('[data-share-callup]').onclick(); }],
+  ['anteprima', ({ctx, button}) => { ctx.preview(ctx.match, '#preview'); return button('[data-share-callup]').onclick(); }],
   ['conferma salvataggio', ({button}) => button('#saved-whatsapp').onclick()],
   ['storico', ({ctx}) => ctx.shareHistory('share-match', 'm')],
 ]) {
-  test(label + ': apre WhatsApp con la convocazione completa, non l’URL della pagina', async () => {
+  test(label + ': passa al menu Condividi il testo completo, non l’URL della pagina', async () => {
     const env = setup();
     await click(env);
-    const url = new URL(env.nav.href);
-    const text = url.searchParams.get('text');
-    assert.equal(url.origin, 'https://wa.me');
-    assert.equal(url.pathname, '/');
+    assert.equal(env.shared.length, 1);
+    assert.deepEqual(Object.keys(env.shared[0]), ['text']);
+    assert.equal(env.nav.href, '');
+    const {text} = env.shared[0];
     assert.equal(text, env.ctx.formatMessage(env.ctx.match));
     assert.match(text, /COPPA TEST & AMICI[\s\S]*ROSSI MARIO/);
     assert.match(text, /https:\/\/example\.test\/posizione\?campo=1&zona=2/);
@@ -94,3 +95,21 @@ for (const [label, click] of [
     assert.match(env.toasts[0], /Convocazione copiata/);
   });
 }
+
+
+test('annullare Condividi non copia né apre WhatsApp', async () => {
+  const {ctx, clipboard, nav} = setup(true, {name:'AbortError'});
+  await ctx.shareCallupWhatsApp(ctx.formatMessage(ctx.match));
+  assert.deepEqual(clipboard, []);
+  assert.equal(nav.href, '');
+});
+
+test('se manca il menu Condividi resta disponibile il testo negli appunti', async () => {
+  const {ctx, clipboard, nav, toasts} = setup();
+  delete ctx.navigator.share;
+  const text = ctx.formatMessage(ctx.match);
+  await ctx.shareCallupWhatsApp(text);
+  assert.deepEqual(clipboard, [text]);
+  assert.match(toasts[0], /Convocazione copiata/);
+  assert.equal(nav.href, '');
+});
