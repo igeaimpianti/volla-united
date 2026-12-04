@@ -54,13 +54,13 @@ for (const [label, click] of [
   ['conferma salvataggio', ({button}) => button('#saved-whatsapp').onclick()],
   ['storico', ({ctx}) => ctx.shareHistory('share-match', 'm')],
 ]) {
-  test(label + ': passa al menu Condividi il testo completo, non l’URL della pagina', async () => {
+  test(label + ': apre WhatsApp con il testo completo, non l’URL della pagina', async () => {
     const env = setup();
     await click(env);
-    assert.equal(env.shared.length, 1);
-    assert.deepEqual(Object.keys(env.shared[0]), ['text']);
-    assert.equal(env.nav.href, '');
-    const {text} = env.shared[0];
+    assert.equal(env.shared.length, 0);
+    const url = new URL(env.nav.href);
+    assert.equal(url.origin, 'https://wa.me');
+    const text = url.searchParams.get('text');
     assert.equal(text, env.ctx.formatMessage(env.ctx.match));
     assert.match(text, /COPPA TEST & AMICI[\s\S]*ROSSI MARIO/);
     assert.match(text, /https:\/\/example\.test\/posizione\?campo=1&zona=2/);
@@ -97,19 +97,12 @@ for (const [label, click] of [
 }
 
 
-test('annullare Condividi non copia né apre WhatsApp', async () => {
-  const {ctx, clipboard, nav} = setup(true, {name:'AbortError'});
-  await ctx.shareCallupWhatsApp(ctx.formatMessage(ctx.match));
-  assert.deepEqual(clipboard, []);
-  assert.equal(nav.href, '');
-});
-
-test('se manca il menu Condividi resta disponibile il testo negli appunti', async () => {
-  const {ctx, clipboard, nav, toasts} = setup();
+test('WhatsApp diretto funziona senza Web Share API', async () => {
+  const {ctx, clipboard, nav, shared} = setup();
   delete ctx.navigator.share;
   const text = ctx.formatMessage(ctx.match);
   await ctx.shareCallupWhatsApp(text);
-  assert.deepEqual(clipboard, [text]);
-  assert.match(toasts[0], /Convocazione copiata/);
-  assert.equal(nav.href, '');
+  assert.equal(new URL(nav.href).searchParams.get('text'), text);
+  assert.deepEqual(clipboard, []);
+  assert.deepEqual(shared, []);
 });
