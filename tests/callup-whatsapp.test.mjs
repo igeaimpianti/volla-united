@@ -5,8 +5,8 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const helpers = source.slice(source.indexOf('function formatMessage(m)'), source.indexOf('// PRESENZE ALLENAMENTI -'));
-const historyAction = source.match(/if\(action==='share-match'\)\{[\s\S]*?\n\}/)?.[0];
-const savedHandler = source.match(/\$\('#saved-whatsapp'\)\.onclick=.*?;/)?.[0];
+const historyAction = source.match(/if\(action==='share-match'\|\|action==='copy-match'\)\{[\s\S]*?\n\}/)?.[0];
+const savedHandler = source.match(/\$\('#saved-whatsapp'\)\.onclick=.*?;\n\s*\$\('#saved-copy'\)\.onclick=.*?;/)?.[0];
 assert.ok(helpers && historyAction && savedHandler);
 
 function setup(canView = true) {
@@ -18,6 +18,7 @@ function setup(canView = true) {
   };
   const nav = { href: '' };
   const toasts = [];
+  const clipboard = [];
   const controls = new Map();
   const button = name => {
     if (!controls.has(name)) controls.set(name, {});
@@ -26,7 +27,10 @@ function setup(canView = true) {
   const previewArea = { querySelector: button, scrollIntoView() {} };
   const ctx = {
     window: { location: nav },
-    navigator: { share() { assert.fail('La convocazione non deve usare la condivisione generica'); } },
+    navigator: {
+      share() { assert.fail('La convocazione non deve usare la condivisione generica'); },
+      clipboard: { async writeText(text) { clipboard.push(text); } },
+    },
     players: [{ id:'p', first_name:'Mario', last_name:'Rossi' }],
     isTournament: m => m.match_type === 'TORNEO',
     canonicalField: value => value,
@@ -40,8 +44,8 @@ function setup(canView = true) {
     savedMatch: match, match,
   };
   runInNewContext(helpers + '\n' + savedHandler +
-    '\nfunction shareHistory(action, id) { ' + historyAction + ' }', ctx);
-  return { ctx, nav, toasts, button };
+    '\nasync function shareHistory(action, id) { ' + historyAction + ' }', ctx);
+  return { ctx, nav, toasts, clipboard, button };
 }
 
 for (const [label, click] of [
@@ -49,9 +53,9 @@ for (const [label, click] of [
   ['conferma salvataggio', ({button}) => button('#saved-whatsapp').onclick()],
   ['storico', ({ctx}) => ctx.shareHistory('share-match', 'm')],
 ]) {
-  test(label + ': apre WhatsApp con la convocazione completa, non l’URL della pagina', () => {
+  test(label + ': apre WhatsApp con la convocazione completa, non l’URL della pagina', async () => {
     const env = setup();
-    click(env);
+    await click(env);
     const url = new URL(env.nav.href);
     const text = url.searchParams.get('text');
     assert.equal(url.origin, 'https://wa.me');
@@ -63,9 +67,10 @@ for (const [label, click] of [
   });
 }
 
-test('lo storico non condivide una convocazione di un gruppo non autorizzato', () => {
+test('lo storico non condivide una convocazione di un gruppo non autorizzato', async () => {
   const {ctx, nav} = setup(false);
-  assert.throws(() => ctx.shareHistory('share-match', 'm'), /Non autorizzato/);
+  await assert.rejects(() => ctx.shareHistory('share-match', 'm'), /Non autorizzato/);
+  await assert.rejects(() => ctx.shareHistory('copy-match', 'm'), /Non autorizzato/);
   assert.equal(nav.href, '');
 });
 
@@ -75,3 +80,17 @@ test('un messaggio vuoto non apre WhatsApp', () => {
   assert.equal(nav.href, '');
   assert.deepEqual(toasts, ['Nessun messaggio da condividere']);
 });
+
+for (const [label, click] of [
+  ['anteprima', ({ctx, button}) => { ctx.preview(ctx.match, '#preview'); return button('[data-copy-callup]').onclick(); }],
+  ['conferma salvataggio', ({button}) => button('#saved-copy').onclick()],
+  ['storico', ({ctx}) => ctx.shareHistory('copy-match', 'm')],
+]) {
+  test(label + ': Copia testo conserva il messaggio intero senza aprire il browser', async () => {
+    const env = setup();
+    await click(env);
+    assert.deepEqual(env.clipboard, [env.ctx.formatMessage(env.ctx.match)]);
+    assert.equal(env.nav.href, '');
+    assert.match(env.toasts[0], /Convocazione copiata/);
+  });
+}
