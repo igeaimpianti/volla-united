@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const source = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const helpers = source.slice(source.indexOf('function formatMessage(m)'), source.indexOf('// PRESENZE ALLENAMENTI -'));
+const historyAction = source.match(/if\(action==='share-match'\)\{[\s\S]*?\n\}/)?.[0];
+const savedHandler = source.match(/\$\('#saved-whatsapp'\)\.onclick=.*?;/)?.[0];
+assert.ok(helpers && historyAction && savedHandler);
+
+function setup(canView = true) {
+  const match = {
+    id: 'm', category_id: '2016', match_date: '2026-12-05', match_type: 'TORNEO',
+    tournament_name: 'COPPA TEST & AMICI', field_name: 'CAMPO TEST', player_ids: ['p'],
+    meeting_time: '09:00:00', kick_off_time: '09:30:00',
+    notice: 'Portare acqua + completo • puntualità', coaches_text: 'MISTER TEST'
+  };
+  const nav = { href: '' };
+  const toasts = [];
+  const controls = new Map();
+  const button = name => {
+    if (!controls.has(name)) controls.set(name, {});
+    return controls.get(name);
+  };
+  const previewArea = { querySelector: button, scrollIntoView() {} };
+  const ctx = {
+    window: { location: nav },
+    navigator: { share() { assert.fail('La convocazione non deve usare la condivisione generica'); } },
+    players: [{ id:'p', first_name:'Mario', last_name:'Rossi' }],
+    isTournament: m => m.match_type === 'TORNEO',
+    canonicalField: value => value,
+    fieldShortLink: () => 'https://example.test/posizione?campo=1&zona=2',
+    sortPlayers: () => 0,
+    upper: value => value.toUpperCase(),
+    esc: value => value,
+    toast: value => toasts.push(value),
+    $: name => name === '#preview' ? previewArea : button(name),
+    matches: [match], allowed: (id, permission) => id === match.category_id && permission === 'view' && canView,
+    savedMatch: match, match,
+  };
+  runInNewContext(helpers + '\n' + savedHandler +
+    '\nfunction shareHistory(action, id) { ' + historyAction + ' }', ctx);
+  return { ctx, nav, toasts, button };
+}
+
+for (const [label, click] of [
+  ['anteprima', ({ctx, button}) => { ctx.preview(ctx.match, '#preview'); button('[data-share-callup]').onclick(); }],
+  ['conferma salvataggio', ({button}) => button('#saved-whatsapp').onclick()],
+  ['storico', ({ctx}) => ctx.shareHistory('share-match', 'm')],
+]) {
+  test(label + ': apre WhatsApp con la convocazione completa, non l’URL della pagina', () => {
+    const env = setup();
+    click(env);
+    const url = new URL(env.nav.href);
+    const text = url.searchParams.get('text');
+    assert.equal(url.origin, 'https://wa.me');
+    assert.equal(url.pathname, '/');
+    assert.equal(text, env.ctx.formatMessage(env.ctx.match));
+    assert.match(text, /COPPA TEST & AMICI[\s\S]*ROSSI MARIO/);
+    assert.match(text, /https:\/\/example\.test\/posizione\?campo=1&zona=2/);
+    assert.doesNotMatch(text, /app\.vollaunitedacademy\.com\/\s*$/);
+  });
+}
+
+test('lo storico non condivide una convocazione di un gruppo non autorizzato', () => {
+  const {ctx, nav} = setup(false);
+  assert.throws(() => ctx.shareHistory('share-match', 'm'), /Non autorizzato/);
+  assert.equal(nav.href, '');
+});
+
+test('un messaggio vuoto non apre WhatsApp', () => {
+  const {ctx, nav, toasts} = setup();
+  ctx.shareCallupWhatsApp('  ');
+  assert.equal(nav.href, '');
+  assert.deepEqual(toasts, ['Nessun messaggio da condividere']);
+});

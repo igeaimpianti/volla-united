@@ -1048,7 +1048,7 @@ function formatMessage(m){
 function preview(m,target){
  const area=$(target);if(!area)return;
  const message=formatMessage(m);
- area.innerHTML=`<section class="panel"><h3>Anteprima WhatsApp</h3><div class="preview" style="white-space:pre-wrap">${esc(message)}</div><div class="actions"><button class="btn" type="button" data-share-callup>🟢 WhatsApp</button><button class="btn alt" type="button" data-share-location>📍 Condividi posizione</button><button class="btn alt" type="button" data-copy-callup>📋 Copia messaggio</button></div><p class="muted">Se WhatsApp mostra soltanto il link, premi Copia messaggio e incolla il testo nella chat.</p></section>`;
+ area.innerHTML=`<section class="panel"><h3>Anteprima WhatsApp</h3><div class="preview" style="white-space:pre-wrap">${esc(message)}</div><div class="actions"><button class="btn" type="button" data-share-callup>🟢 WhatsApp</button><button class="btn alt" type="button" data-share-location>📍 Condividi posizione</button><button class="btn alt" type="button" data-copy-callup>📋 Copia messaggio</button></div><p class="muted">Scegli una chat in WhatsApp e controlla il testo prima di inviarlo. Puoi anche copiarlo.</p></section>`;
  area.querySelector('[data-share-callup]').onclick=()=>shareCallupWhatsApp(message);
  area.querySelector('[data-share-location]').onclick=()=>shareMatchLocation(m);
  area.querySelector('[data-copy-callup]').onclick=()=>vuCopyCallup(message);
@@ -1079,14 +1079,11 @@ async function vuCopyCallup(message){
   return false;
  }
 }
-async function shareCallupWhatsApp(message){
+function shareCallupWhatsApp(message){
  const fullText=String(message||'').trim();
- if(!fullText)return toast('Nessun messaggio da condividere');
- if(typeof navigator.share==='function'){
-  try{await navigator.share({text:fullText});return}
-  catch(err){if(err?.name==='AbortError')return;console.warn('Condivisione testo WhatsApp',err)}
- }
- await vuCopyCallup(fullText);
+ // Open WhatsApp from the tap with the full draft. iOS's generic share
+ // sheet can hand WhatsApp the installed web app URL instead of this text.
+ return shareWhatsApp(fullText);
 }
 function shareMatchLocation(m){
  const name=canonicalField(m.field_name)||m.field_name||'CAMPO DA GIOCO';
