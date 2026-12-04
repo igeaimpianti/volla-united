@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Autorizza ChatGPT | Volla United</title><link rel="stylesheet" href="./style.css"></head>
+<body><main class="card"><h1>Autorizza ChatGPT</h1><p id="status" role="status">Verifica della richiesta in corso…</p>
+<a href="./" target="_blank" rel="noopener" hidden id="login">Accedi a Volla United in una nuova scheda, poi ricarica questa pagina</a>
+<div hidden id="actions"><button id="approve">Autorizza</button> <button id="deny">Rifiuta</button></div></main>
+<script type="module">
+const status = document.querySelector('#status');
+const actions = document.querySelector('#actions');
+async function start() {
+  const id = new URLSearchParams(location.search).get('authorization_id');
+  if (!id) { status.textContent = 'Apri questa pagina dalla richiesta di collegamento di ChatGPT.'; return; }
+  const {createClient} = await import('https://esm.sh/@supabase/supabase-js@2.90.1');
+  const {SUPABASE_URL, SUPABASE_ANON_KEY} = await import('./config.js');
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{detectSessionInUrl:false}});
+  const {data:{user}} = await sb.auth.getUser();
+  if (!user) { status.textContent = 'Accedi con il profilo igea.admin.'; document.querySelector('#login').hidden = false; return; }
+  const {data:profile} = await sb.from('profiles').select('username,role,active').eq('id',user.id).single();
+  if (profile?.username !== 'igea.admin' || profile.role !== 'admin' || !profile.active) throw Error();
+  const oauth = sb.auth.oauth;
+  const {data, error} = await oauth.getAuthorizationDetails(id);
+  if (error || !data?.client || new URL(data.redirect_uri).origin !== 'https://chatgpt.com') throw Error();
+  status.textContent = 'Applicazione: ' + data.client.name + '. Destinazione: ' + data.redirect_uri + '. Ambiti OAuth: ' + (data.scope || 'nessuno indicato') + '. Autorizzando, deleghi a ChatGPT le operazioni del tuo profilo amministratore Volla United.';
+  actions.hidden = false;
+  async function decide(approve) {
+    actions.hidden = true;
+    try {
+      const result = approve ? await oauth.approveAuthorization(id,{skipBrowserRedirect:true}) : await oauth.denyAuthorization(id,{skipBrowserRedirect:true});
+      if (result.error) throw Error();
+      const next = new URL(result.data.redirect_url);
+      if (next.origin !== 'https://chatgpt.com') throw Error();
+      location.replace(next.href);
+    } catch { status.textContent = 'Operazione non completata. Riapri la richiesta da ChatGPT.'; }
+  }
+  document.querySelector('#approve').onclick = () => decide(true);
+  document.querySelector('#deny').onclick = () => decide(false);
+}
+start().catch(() => {status.textContent = 'Richiesta non valida o profilo non autorizzato.';});
+</script></body></html>
