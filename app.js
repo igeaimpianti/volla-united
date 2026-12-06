@@ -2106,14 +2106,14 @@ const vuLiftPilotCss=`<style>
 .vu-app-lift-column>.vu-photo-download-wrap{padding:7px 0 0;margin:0;position:relative;z-index:4}
 .vu-app-lift-column .vu-photo-download{width:100%;min-width:0;padding:10px 5px;border-radius:10px;font-size:clamp(8px,1.8vw,11px);letter-spacing:0;gap:5px;line-height:1.25}
 .vu-app-lift-column .vu-photo-download span{font-size:17px}
-.vu-app-lift.vu-app-lift-ready{position:relative;isolation:isolate;width:100%;height:clamp(218px,70vw,410px);overflow:hidden}
+.vu-app-lift.vu-app-lift-ready{position:relative;isolation:isolate;width:100%;height:clamp(256px,85vw,480px);overflow:hidden}
 .vu-app-lift-ready::before{content:'';position:absolute;inset:30% 0 0;pointer-events:none;background:radial-gradient(ellipse at 50% 78%,#f5124670,transparent 69%)}
 .vu-app-lift-deck{position:absolute;left:8%;right:8%;bottom:3.5%;height:12%;overflow:hidden;border-radius:50%;border:1px solid #ff607e;background:radial-gradient(ellipse,#ad1539,#370a1b 71%);box-shadow:0 0 15px #fd194b88,inset 0 0 10px #fd194b55}
 .vu-app-lift-deck::before,.vu-app-lift-deck::after{content:'';position:absolute;top:0;bottom:0;width:50%;background:linear-gradient(#49313b,#24171e);border:1px solid #a34a62}
 .vu-app-lift-deck::before{left:0;transform:translateX(-84%)}
 .vu-app-lift-deck::after{right:0;transform:translateX(84%)}
 .vu-app-lift-shaft{position:absolute;inset:2% 0 9%;overflow:hidden}
-.vu-app-lift-shaft img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 3px 4px #0007)}
+.vu-app-lift-shaft img{position:absolute;top:0;left:-12%;width:124%;height:100%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 3px 4px #0007)}
 .vu-app-lift-shaft .vu-app-lift-light{opacity:0;pointer-events:none;filter:brightness(0) saturate(100%) invert(27%) sepia(96%) saturate(3900%) hue-rotate(335deg);-webkit-mask-image:linear-gradient(to top,transparent 37%,black 50%,transparent 63%);mask-image:linear-gradient(to top,transparent 37%,black 50%,transparent 63%);-webkit-mask-size:100% 300%;mask-size:100% 300%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 @media(prefers-reduced-motion:no-preference){
  .vu-app-lift-ready .vu-app-lift-deck{animation:vuAppLiftIgnite .4s .2s ease-out backwards}
