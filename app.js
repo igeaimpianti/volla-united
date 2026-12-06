@@ -1607,7 +1607,7 @@ async function exportRosterPdf(mode="download"){
  const downloadBlob=new Blob([bytes],{type:'application/octet-stream'});
  const url=URL.createObjectURL(downloadBlob),a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1000);setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
-function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(page==='allenamento'&&vuFormDirty&&!confirm('Abbandonare le modifiche alla seduta?'))return;vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-lift-pilot]').forEach(host=>void vuMountProfileLift(host));if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
+function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(page==='allenamento'&&vuFormDirty&&!confirm('Abbandonare le modifiche alla seduta?'))return;vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
 await load();render();if(tournamentSaveError)toast(tournamentSaveError);
 const savedMatch=matches.find(x=>x.id===matchId);
 if(savedMatch){
@@ -1810,7 +1810,7 @@ async function vuSetRosterApproval(id,approved){
 }
 async function vuPrepareExistingRosterPhoto(id){
  const existing=playerPhotos.find(x=>x.player_id===id);
- if(!existing)return true;
+ if(!existing||existing.roster_preview_at===existing.updated_at)return true;
  const {data,error}=await sb.storage.from('volla-player-photos').download(existing.storage_path);
  if(error)throw error;
  const preview=await vuTryRosterPreview(data);
@@ -1820,9 +1820,43 @@ async function vuPrepareExistingRosterPhoto(id){
 }
 async function vuTryRosterPreview(file){try{return await vuCreateRosterPreview(file)}catch(e){console.warn('Ritaglio foto non disponibile',e);return null}}
 
+// Existing private photos are cropped only inside the signed-in admin's app.
+ // This never adds a website approval or changes the original.
+const vuLegacyPortraitAttempts=new Set();
+let vuLegacyPortraitBusy=false;
+async function vuPrepareLegacyPortraitSources(){
+ const admin=me?.role==='admin'?me.id:null;
+ if(!admin||vuLegacyPortraitBusy)return;
+ const active=new Set(players.filter(p=>p.active!==false).map(p=>p.id));
+ const batch=playerPhotos.filter(f=>f.storage_path&&f.updated_at&&active.has(f.player_id)
+   &&f.roster_preview_at!==f.updated_at&&!vuLegacyPortraitAttempts.has(f.player_id+':'+f.updated_at)).slice(0,30);
+ if(!batch.length)return;
+ vuLegacyPortraitBusy=true;
+ try{
+  await vuGetRosterDetector();
+  for(const record of batch){
+   if(me?.id!==admin||me.role!=='admin')return;
+   const version=record.updated_at;
+   vuLegacyPortraitAttempts.add(record.player_id+':'+version);
+   try{
+    const {data:file,error}=await sb.storage.from('volla-player-photos').download(record.storage_path);
+    if(error||!file)continue;
+    const preview=await vuTryRosterPreview(file);
+    if(!preview||me?.id!==admin||me.role!=='admin')continue;
+    let write=sb.from('player_photos').update({roster_preview:preview,roster_preview_at:version})
+     .eq('player_id',record.player_id).eq('updated_at',version).eq('storage_path',record.storage_path);
+    write=record.roster_preview_at?write.eq('roster_preview_at',record.roster_preview_at):write.is('roster_preview_at',null);
+    const {data,error:saveError}=await write.select('player_id').maybeSingle();
+    if(!saveError&&data&&record.updated_at===version)record.roster_preview_at=version;
+   }catch{ /* Existing private photo remains available. */ }
+  }
+ }catch{ /* The app remains usable even if the detector isn't available. */ }
+ finally{vuLegacyPortraitBusy=false;}
+}
+
 const vuPhotoUrlCache=new Map();
 async function loadFamilyData(){
-  const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path');
+  const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path,roster_preview_at');
   vuRosterApprovalsReady=false;vuRosterApprovals=new Set();
   if(me?.role==='admin'){
     const pub=await sb.from('vu_roster_photo_approvals').select('player_id');
@@ -1839,6 +1873,7 @@ async function loadFamilyData(){
     const {data:signed,error:signError}=await sb.storage.from('volla-player-photos').createSignedUrl(p.storage_path,3600);
     if(!signError&&signed?.signedUrl){photoUrls[p.player_id]=signed.signedUrl;vuPhotoUrlCache.set(p.storage_path,{url:signed.signedUrl,expires:Date.now()+50*60*1000})}
   }));
+  if(me?.role==='admin')setTimeout(()=>void vuPrepareLegacyPortraitSources(),1200);
 }
 async function uploadPlayerPhoto(playerId,file,makePublic=false){
   if(me.role==='parent')throw Error('Non autorizzato');
@@ -1846,14 +1881,15 @@ async function uploadPlayerPhoto(playerId,file,makePublic=false){
   const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';
   const path=`${playerId}/profilo.${ext}`;
   const old=playerPhotos.find(p=>p.player_id===playerId)?.storage_path;
-  const portrait=makePublic?await vuTryRosterPreview(file):null;
+  const portrait=await vuTryRosterPreview(file);
   const ts=new Date().toISOString();
   const up=await sb.storage.from('volla-player-photos').upload(path,file,{upsert:true,contentType:file.type});
   if(up.error)throw Error('Caricamento foto: '+up.error.message);
   const r=await sb.from('player_photos').upsert({player_id:playerId,storage_path:path,updated_at:ts,roster_preview:portrait,roster_preview_at:portrait?ts:null},{onConflict:'player_id'});
   if(r.error)throw r.error;
  const cached=playerPhotos.find(p=>p.player_id===playerId);
- if(cached)cached.storage_path=path;else playerPhotos.push({player_id:playerId,storage_path:path});
+ const cachedInfo={player_id:playerId,storage_path:path,updated_at:ts,roster_preview_at:portrait?ts:null};
+ if(cached)Object.assign(cached,cachedInfo);else playerPhotos.push(cachedInfo);
   if(old&&old!==path)await sb.storage.from('volla-player-photos').remove([old]);
  return !makePublic||Boolean(portrait);
    
@@ -2100,8 +2136,7 @@ const vuLuxuryProfileCss=`<style>
 @media(min-width:720px){.vu-club-stage{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:25px!important}.vu-club-person{max-height:500px!important}.vu-club-number-wrap .vu-club-number{font-size:130px!important}.vu-club-bio{gap:13px!important}}
 </style>`;
 // Prova limitata a un profilo: il ritratto approvato non sostituisce la foto in archivio.
-const vuLiftPilotPlayer='04adc66c-767c-46c0-a865-c6509543a046';
-const vuLiftPilotCss=`<style>
+const vuProfileLiftCss=`<style>
 .vu-app-lift-column{grid-column:1;grid-row:1;min-width:0}
 .vu-app-lift-column>.vu-photo-download-wrap{padding:7px 0 0;margin:0;position:relative;z-index:4}
 .vu-app-lift-column .vu-photo-download{width:100%;min-width:0;padding:10px 5px;border-radius:10px;font-size:clamp(8px,1.8vw,11px);letter-spacing:0;gap:5px;line-height:1.25}
@@ -2133,22 +2168,19 @@ function vuClubProfileVisual(p){
  if(!src)return '<div class="vu-player-photo-empty">FOTO UFFICIALE NON ANCORA CARICATA</div>';
  const image=`<img class="vu-club-person" src="${esc(src)}" alt="FOTO UFFICIALE ${esc(fullName(p))}" loading="lazy">`;
  const download=vuPhotoDownloadButton(p);
- return p.id===vuLiftPilotPlayer&&download
-  ?`${vuLiftPilotCss}<div class="vu-app-lift-column"><div class="vu-app-lift" data-vu-lift-pilot="${esc(p.id)}">${image}</div>${download}</div>`
+ return download
+  ?`${vuProfileLiftCss}<div class="vu-app-lift-column"><div class="vu-app-lift" data-vu-profile-lift="${esc(p.id)}">${image}</div>${download}</div>`
   :image+download;
 }
 async function vuMountProfileLift(host){
- const p=players.find(player=>player.id===vuLiftPilotPlayer);
- if(host.dataset.vuLiftPilot!==vuLiftPilotPlayer||!vuCanDownloadPlayerPhoto(p))return;
+ const p=players.find(player=>player.id===host.dataset.vuProfileLift);
+ if(!vuCanDownloadPlayerPhoto(p))return;
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),4500);
  try{
-  // Use only the same public, consent-filtered portrait as the website; never send a user token.
-  const query=new URLSearchParams({select:'image_data',player_id:'eq.'+p.id,limit:'1'});
-  const response=await fetch(`${SUPABASE_URL}/rest/v1/vu_public_profile_portraits?${query}`,{headers:{apikey:SUPABASE_ANON_KEY},cache:'no-store',signal:controller.signal});
-  if(!response.ok||!host.isConnected)return;
-  const [record]=await response.json();
-  const source=record?.image_data;
+  // The server checks the same family/category permissions as the original photo.
+  const {data:source,error}=await sb.rpc('vu_app_player_portrait',{p_player:p.id}).abortSignal(controller.signal);
+  if(error||!host.isConnected)return;
   if(typeof source!=='string'||source.length>450000||!/^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(source))return;
   const portrait=document.createElement('img');
   portrait.alt='Ritratto di '+fullName(p);
