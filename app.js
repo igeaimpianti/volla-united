@@ -2102,8 +2102,12 @@ const vuLuxuryProfileCss=`<style>
 // Prova limitata a un profilo: il ritratto approvato non sostituisce la foto in archivio.
 const vuLiftPilotPlayer='04adc66c-767c-46c0-a865-c6509543a046';
 const vuLiftPilotCss=`<style>
-.vu-app-lift{grid-column:1;grid-row:1;min-width:0}
-.vu-app-lift.vu-app-lift-ready{position:relative;isolation:isolate;width:100%;height:clamp(178px,55vw,350px);overflow:hidden;border-radius:12px;background:radial-gradient(ellipse at 50% 92%,#a71139 0%,#370f23 39%,#151018 76%)}
+.vu-app-lift-column{grid-column:1;grid-row:1;min-width:0}
+.vu-app-lift-column>.vu-photo-download-wrap{padding:7px 0 0;margin:0;position:relative;z-index:4}
+.vu-app-lift-column .vu-photo-download{width:100%;min-width:0;padding:10px 5px;border-radius:10px;font-size:clamp(8px,1.8vw,11px);letter-spacing:0;gap:5px;line-height:1.25}
+.vu-app-lift-column .vu-photo-download span{font-size:17px}
+.vu-app-lift.vu-app-lift-ready{position:relative;isolation:isolate;width:100%;height:clamp(218px,70vw,410px);overflow:hidden}
+.vu-app-lift-ready::before{content:'';position:absolute;inset:30% 0 0;pointer-events:none;background:radial-gradient(ellipse at 50% 78%,#f5124670,transparent 69%)}
 .vu-app-lift-deck{position:absolute;left:8%;right:8%;bottom:3.5%;height:12%;overflow:hidden;border-radius:50%;border:1px solid #ff607e;background:radial-gradient(ellipse,#ad1539,#370a1b 71%);box-shadow:0 0 15px #fd194b88,inset 0 0 10px #fd194b55}
 .vu-app-lift-deck::before,.vu-app-lift-deck::after{content:'';position:absolute;top:0;bottom:0;width:50%;background:linear-gradient(#49313b,#24171e);border:1px solid #a34a62}
 .vu-app-lift-deck::before{left:0;transform:translateX(-84%)}
@@ -2128,9 +2132,10 @@ function vuClubProfileVisual(p){
  const src=photoOf(p.id);
  if(!src)return '<div class="vu-player-photo-empty">FOTO UFFICIALE NON ANCORA CARICATA</div>';
  const image=`<img class="vu-club-person" src="${esc(src)}" alt="FOTO UFFICIALE ${esc(fullName(p))}" loading="lazy">`;
- return p.id===vuLiftPilotPlayer&&vuCanDownloadPlayerPhoto(p)
-  ?`${vuLiftPilotCss}<div class="vu-app-lift" data-vu-lift-pilot="${esc(p.id)}">${image}</div>`
-  :image;
+ const download=vuPhotoDownloadButton(p);
+ return p.id===vuLiftPilotPlayer&&download
+  ?`${vuLiftPilotCss}<div class="vu-app-lift-column"><div class="vu-app-lift" data-vu-lift-pilot="${esc(p.id)}">${image}</div>${download}</div>`
+  :image+download;
 }
 async function vuMountProfileLift(host){
  const p=players.find(player=>player.id===vuLiftPilotPlayer);
@@ -2189,7 +2194,7 @@ function vuLuxuryHero(p,playedCount,goalsCount,attendancePct,trainingPresent=0){
 
  return `${vuLuxuryProfileCss}${vuFilterCss}<article class="vu-club" aria-label="PROFILO UFFICIALE ${esc(fullName(p))}">
  <div class="vu-club-hero">${vuPhotoParticles(vuActiveFilter(p))}<div class="vu-club-brand"><img src="logo.png" alt="VOLLA UNITED"><span>VOLLA UNITED<br>ACADEMY · PROFILO UFFICIALE</span></div>
- <div class="vu-club-stage"><div class="vu-club-number-wrap" aria-hidden="true"><div class="vu-club-number">${esc(p.jersey_number??'')}</div><div class="vu-club-surname">${esc(upper(p.last_name))}</div><div class="vu-club-bio"><div class="vu-club-bio-item"><span>NOME</span><strong>${esc(upper(p.first_name))}</strong></div><div class="vu-club-bio-item"><span>COGNOME</span><strong>${esc(upper(p.last_name))}</strong></div><div class="vu-club-bio-item"><span>DATA DI NASCITA</span><strong>${esc(birth)}</strong></div><div class="vu-club-bio-item"><span>RUOLO</span><strong>${esc(role)}</strong></div><div class="vu-club-bio-item"><span>CATEGORIA</span><strong>${esc(category)}</strong></div><div class="vu-club-bio-item"><span>NUMERO MAGLIA</span><strong>${esc(p.jersey_number??"—")}</strong></div>${identity?`<div class="vu-club-bio-item"><span>CARTA D’IDENTITÀ</span><strong style="overflow-wrap:anywhere">${esc(upper(identity))}</strong></div>`:''}${fiscal?`<div class="vu-club-bio-item"><span>CODICE FISCALE</span><strong style="font-size:clamp(9px,2.1vw,12px);overflow-wrap:anywhere">${esc(upper(fiscal))}</strong></div>`:''}${playerFigc(p)?`<div class="vu-club-bio-item"><span>MATRICOLA FIGC</span><strong style="overflow-wrap:anywhere">${esc(upper(playerFigc(p)))}</strong></div>`:''}</div></div>${vuClubProfileVisual(p)}${vuPhotoDownloadButton(p)}</div>
+ <div class="vu-club-stage"><div class="vu-club-number-wrap" aria-hidden="true"><div class="vu-club-number">${esc(p.jersey_number??'')}</div><div class="vu-club-surname">${esc(upper(p.last_name))}</div><div class="vu-club-bio"><div class="vu-club-bio-item"><span>NOME</span><strong>${esc(upper(p.first_name))}</strong></div><div class="vu-club-bio-item"><span>COGNOME</span><strong>${esc(upper(p.last_name))}</strong></div><div class="vu-club-bio-item"><span>DATA DI NASCITA</span><strong>${esc(birth)}</strong></div><div class="vu-club-bio-item"><span>RUOLO</span><strong>${esc(role)}</strong></div><div class="vu-club-bio-item"><span>CATEGORIA</span><strong>${esc(category)}</strong></div><div class="vu-club-bio-item"><span>NUMERO MAGLIA</span><strong>${esc(p.jersey_number??"—")}</strong></div>${identity?`<div class="vu-club-bio-item"><span>CARTA D’IDENTITÀ</span><strong style="overflow-wrap:anywhere">${esc(upper(identity))}</strong></div>`:''}${fiscal?`<div class="vu-club-bio-item"><span>CODICE FISCALE</span><strong style="font-size:clamp(9px,2.1vw,12px);overflow-wrap:anywhere">${esc(upper(fiscal))}</strong></div>`:''}${playerFigc(p)?`<div class="vu-club-bio-item"><span>MATRICOLA FIGC</span><strong style="overflow-wrap:anywhere">${esc(upper(playerFigc(p)))}</strong></div>`:''}</div></div>${vuClubProfileVisual(p)}</div>
  <div class="vu-club-identity"><strong>${esc(upper(p.first_name))}<br>${esc(upper(p.last_name))}</strong><div class="vu-club-line"></div><small>${esc(role)} · CATEGORIA ${esc(category)}</small>${p.jersey_number!=null&&p.jersey_number!==''?`<div class="vu-club-tag">N° ${esc(p.jersey_number)} · MAGLIA UFFICIALE</div>`:''}${qualification==='captain'?'<div class="vu-club-tag">CAPITANO</div>':qualification==='vice'?'<div class="vu-club-tag">VICECAPITANO</div>':''}</div></div>
  <section class="vu-club-section"><div class="vu-club-title"><span>▥</span> LA MIA STAGIONE</div><div class="vu-club-stats"><div class="vu-club-stat"><strong>${playedCount}</strong><small>PARTITE</small></div><div class="vu-club-stat"><strong>${isKeeper?cleanSheets:goalsCount}</strong><small>${isKeeper?'CLEAN SHEET':'GOL'}</small></div><div class="vu-club-stat"><strong>${attendancePct}%</strong><small>ALLENAMENTI</small></div></div></section>
  <section class="vu-club-section"><div class="vu-club-title"><span>🏆</span> I MIEI RICONOSCIMENTI</div>${titles.length?titles.map(([name,reason])=>`<div class="vu-club-award" style="margin-top:9px">✦ ${esc(name)}<div class="vu-club-sub">${esc(reason)}</div></div>`).join(''):'<p class="vu-club-sub">I PRIMI RICONOSCIMENTI ARRIVERANNO CON I TRAGUARDI DELLA STAGIONE.</p>'}</section>
