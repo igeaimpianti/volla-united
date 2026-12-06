@@ -524,7 +524,24 @@ async function vuOfferPasskey(){
   }catch(error){console.warn('Invito passkey non disponibile',error)}
 }
 async function query(table,cols='*'){const {data,error}=await sb.from(table).select(cols);if(error)throw error;return data||[]}
-async function load(){try{const {data:{user}}=await sb.auth.getUser();if(!user){me=null;login();return}const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).single();if(error)throw error;me=data;if(!me.active){await sb.auth.signOut();me=null;login();toast('Account disattivato: contatta l’amministratore');return}if(me.must_change_password){page='home';login(true);return}if(isCalendarUser(me.role)){cats=await query('categories');vuCalendarFixtures=await getCalendarFixtures(sb,cats);window.__vuCalendarFixtures=vuCalendarFixtures;page='calendari';render();return true;}const [newCats,newAccess,newPlayers,newMatches,newScorers,mp]=await Promise.all([query('categories'),me.role==='parent'?Promise.resolve([]):query('coach_categories'),query('players'),query('matches'),query('match_scorers'),query('match_players')]);cats=newCats;access=newAccess;players=newPlayers;vuCalendarFixtures=(['admin','coach'].includes(me.role)?await getCalendarFixtures(sb,cats):[]);window.__vuCalendarFixtures=vuCalendarFixtures;if(me.role==='coach'){const {data:externalPlayers,error:externalError}=await sb.rpc('vu_external_callup_players');if(externalError){console.error(externalError);toast('Calciatori di altri gruppi non disponibili')}else{const ownIds=new Set(players.map(p=>p.id));players.push(...(externalPlayers||[]).filter(p=>!ownIds.has(p.id)));}}matches=newMatches;matchScorers=newScorers;await Promise.all([loadPlayingFields(),loadTournamentNames(),vuLoadMatchTypes()]);matches.forEach(m=>{const rows=mp.filter(x=>x.match_id===m.id).sort((a,b)=>a.sort_order-b.sort_order);m.player_ids=rows.map(x=>x.player_id);m.played_ids=rows.filter(x=>x.played).map(x=>x.player_id)});const [newUsers,newStaff]=await Promise.all([me.role==='admin'?query('profiles'):Promise.resolve([]),me.role==='parent'?Promise.resolve([]):sb.rpc('vu_category_staff').then(({data,error})=>{if(error)throw error;return data||[]}),vuLoadPlayerRequests(),me.role!=='parent'?loadPlayerDetails():Promise.resolve(),loadAttendance(),loadFamilyData(),me.role==='parent'?loadParentMatchDetails():Promise.resolve(),vuLoadNotifications(),vuLoadCallupResponses(),vuLoadFilters(),vuCheckPush(),me.role!=='parent'?loadOpponents():Promise.resolve()]);users=newUsers;vuCategoryStaff=newStaff;if(me.role==='parent')playerDetails=[];if(!permitted().includes(currentCat))currentCat=permitted()[0]||'';if(me.role==='parent'){if(page!=='notifications')page='family';if(!players.some(p=>p.id===activeChild))activeChild=players[0]?.id||''}render();await vuOpenRequestedMatch();const requestedPlayer=new URLSearchParams(location.search).get('player');if(requestedPlayer&&/^[0-9a-f-]{36}$/i.test(requestedPlayer)){const p=players.find(x=>x.id===requestedPlayer);if(p){if(me.role==='parent'){activeChild=p.id;page='family';render()}else if((me.role==='admin'||me.role==='coach')&&permitted().includes(p.category_id)){profilePlayerId=p.id;page='profile';render()}else toast('Profilo non autorizzato')}else toast('Profilo non disponibile per questo account');const u=new URL(location.href);u.searchParams.delete('player');history.replaceState(null,'',u.pathname+u.search+u.hash)}void vuOfferPasskey();return true}catch(e){toast(e.message);console.error(e);return false}}
+let vuCategoryGoalAwards=new Map();
+async function vuLoadCategoryGoalAwards(){
+ vuCategoryGoalAwards=new Map();
+ const userId=me?.id;
+ if(!userId||!['parent','admin','coach'].includes(me.role))return;
+ const categoryIds=new Set(permitted());
+ const ids=players.filter(p=>p.active!==false&&(me.role==='parent'||categoryIds.has(p.category_id))).map(p=>p.id);
+ if(!ids.length)return;
+ try{
+  const {data,error}=await sb.rpc('vu_category_goal_awards',{p_player_ids:ids});
+  if(error)throw error;
+  if(me?.id!==userId)return;
+  const allowedIds=new Set(ids);
+  vuCategoryGoalAwards=new Map((data||[]).filter(r=>allowedIds.has(r.player_id)&&['leader','tied'].includes(r.award)).map(r=>[r.player_id,r.award]));
+ }catch(e){console.warn('Riconoscimento capocannoniere non disponibile',e.message)}
+}
+const vuCategoryGoalAward=p=>vuCategoryGoalAwards.get(p.id)||'';
+async function load(){try{const {data:{user}}=await sb.auth.getUser();if(!user){me=null;login();return}const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).single();if(error)throw error;me=data;if(!me.active){await sb.auth.signOut();me=null;login();toast('Account disattivato: contatta l’amministratore');return}if(me.must_change_password){page='home';login(true);return}if(isCalendarUser(me.role)){cats=await query('categories');vuCalendarFixtures=await getCalendarFixtures(sb,cats);window.__vuCalendarFixtures=vuCalendarFixtures;page='calendari';render();return true;}const [newCats,newAccess,newPlayers,newMatches,newScorers,mp]=await Promise.all([query('categories'),me.role==='parent'?Promise.resolve([]):query('coach_categories'),query('players'),query('matches'),query('match_scorers'),query('match_players')]);cats=newCats;access=newAccess;players=newPlayers;vuCalendarFixtures=(['admin','coach'].includes(me.role)?await getCalendarFixtures(sb,cats):[]);window.__vuCalendarFixtures=vuCalendarFixtures;if(me.role==='coach'){const {data:externalPlayers,error:externalError}=await sb.rpc('vu_external_callup_players');if(externalError){console.error(externalError);toast('Calciatori di altri gruppi non disponibili')}else{const ownIds=new Set(players.map(p=>p.id));players.push(...(externalPlayers||[]).filter(p=>!ownIds.has(p.id)));}}matches=newMatches;matchScorers=newScorers;await Promise.all([loadPlayingFields(),loadTournamentNames(),vuLoadMatchTypes()]);matches.forEach(m=>{const rows=mp.filter(x=>x.match_id===m.id).sort((a,b)=>a.sort_order-b.sort_order);m.player_ids=rows.map(x=>x.player_id);m.played_ids=rows.filter(x=>x.played).map(x=>x.player_id)});const [newUsers,newStaff]=await Promise.all([me.role==='admin'?query('profiles'):Promise.resolve([]),me.role==='parent'?Promise.resolve([]):sb.rpc('vu_category_staff').then(({data,error})=>{if(error)throw error;return data||[]}),vuLoadCategoryGoalAwards(),vuLoadPlayerRequests(),me.role!=='parent'?loadPlayerDetails():Promise.resolve(),loadAttendance(),loadFamilyData(),me.role==='parent'?loadParentMatchDetails():Promise.resolve(),vuLoadNotifications(),vuLoadCallupResponses(),vuLoadFilters(),vuCheckPush(),me.role!=='parent'?loadOpponents():Promise.resolve()]);users=newUsers;vuCategoryStaff=newStaff;if(me.role==='parent')playerDetails=[];if(!permitted().includes(currentCat))currentCat=permitted()[0]||'';if(me.role==='parent'){if(page!=='notifications')page='family';if(!players.some(p=>p.id===activeChild))activeChild=players[0]?.id||''}render();await vuOpenRequestedMatch();const requestedPlayer=new URLSearchParams(location.search).get('player');if(requestedPlayer&&/^[0-9a-f-]{36}$/i.test(requestedPlayer)){const p=players.find(x=>x.id===requestedPlayer);if(p){if(me.role==='parent'){activeChild=p.id;page='family';render()}else if((me.role==='admin'||me.role==='coach')&&permitted().includes(p.category_id)){profilePlayerId=p.id;page='profile';render()}else toast('Profilo non autorizzato')}else toast('Profilo non disponibile per questo account');const u=new URL(location.href);u.searchParams.delete('player');history.replaceState(null,'',u.pathname+u.search+u.hash)}void vuOfferPasskey();return true}catch(e){toast(e.message);console.error(e);return false}}
 // Pull to Refresh disponibile in tutte le sezioni e per tutti i ruoli.
 // Protegge le modifiche non salvate senza bloccare intere pagine.
 let vuRefreshing=false,vuPullStart=null,vuPullDistance=0,vuFormDirty=false;
@@ -2022,15 +2039,13 @@ function vuSeasonSummary(p){
  const present=entries.filter(a=>a.present).length;
  const goals=id=>completed.filter(m=>m.played_ids?.includes(id)).reduce((sum,m)=>sum+(matchScorersFor(m).find(x=>x.player_id===id)?.goals||0),0);
  const myGoals=goals(p.id),keeper=p.primary_role==='Portiere';
- const categoryPlayers=players.filter(x=>x.category_id===p.category_id&&x.primary_role!=='Portiere');
- const best=Math.max(0,...categoryPlayers.map(x=>goals(x.id)));
- const topScorer=!keeper&&myGoals>0&&myGoals===best;
+ const topScorer=vuCategoryGoalAward(p);
  // Clean sheet di squadra: nessun gol subito nella partita giocata.
  // Per i tornei con solo piazzamento non esiste un risultato difensivo verificabile.
  const cleanSheets=played.filter(m=>!isTournament(m)&&Number(m.goals_against)===0).length;
  const tournaments=played.filter(isTournament);
  return `<section class="panel"><h3>🏆 Riepilogo stagione ${startYear}/${startYear+1}</h3>
- ${topScorer?'<p style="font-weight:800;color:#ffcf65">🥇 Capocannoniere della categoria</p>':''}
+ ${topScorer?`<p style="font-weight:800;color:#ffcf65">🥇 Capocannoniere della categoria${topScorer==='tied'?' (a pari merito)':''}</p>`:''}
  <div class="grid"><div class="item"><strong>${played.length}</strong><small>Partite giocate</small></div>
  <div class="item"><strong>${present}/${entries.length}</strong><small>Allenamenti presenti</small></div>
  <div class="item"><strong>${entries.length?Math.round(100*present/entries.length):0}%</strong><small>Presenza allenamenti</small></div>
@@ -2096,13 +2111,11 @@ function vuLuxuryHero(p,playedCount,goalsCount,attendancePct,trainingPresent=0){
  const identity=String(detailOf(p.id).identity_number||p.identity_number||'').trim();
  const year=new Date().getMonth()>=8?new Date().getFullYear():new Date().getFullYear()-1;
  const completed=matches.filter(m=>m.status==='completed'&&m.match_date>=`${year}-09-01`&&m.match_date<=`${year+1}-08-31`);
- const goalCount=id=>completed.filter(m=>m.played_ids?.includes(id)).reduce((n,m)=>n+(matchScorersFor(m).find(x=>x.player_id===id)?.goals||0),0);
- const teammates=players.filter(x=>x.category_id===p.category_id&&x.primary_role!=='Portiere');
- const top=!isKeeper&&goalsCount>0&&goalsCount===Math.max(0,...teammates.map(x=>goalCount(x.id)));
+ const top=vuCategoryGoalAward(p);
  const cleanSheets=completed.filter(m=>m.played_ids?.includes(p.id)&&!isTournament(m)&&Number(m.goals_against)===0).length;
- const roleTitles={'Portiere':'GUARDIANO ROSSONERO','Difensore':'PILASTRO DELLA DIFESA','Centrocampista':'MOTORE DEL CENTROCAMPO','Attaccante':'BOMBER ROSSONERO','Jolly':'JOLLY ROSSONERO'};
+ const roleTitles={'Portiere':'GUARDIANO ROSSONERO','Difensore':'PILASTRO DELLA DIFESA','Centrocampista':'MOTORE DEL CENTROCAMPO','Attaccante':'ATTACCANTE ROSSONERO','Jolly':'JOLLY ROSSONERO'};
  const titles=[[roleTitles[p.primary_role]||'CUORE ROSSONERO','TITOLO DEL RUOLO · VOLLA UNITED ACADEMY']];
- if(top)titles.push(['CAPOCANNONIERE '+category,'MAGGIOR NUMERO DI GOL NELLA CATEGORIA']);
+ if(top)titles.push(['CAPOCANNONIERE '+category,top==='tied'?'PRIMO A PARI MERITO PER GOL NELLA CATEGORIA':'MAGGIOR NUMERO DI GOL NELLA CATEGORIA']);
  if(isKeeper&&cleanSheets>=1)titles.push(['MURO ROSSONERO',`${cleanSheets} PARTITE A PORTA INVIOLATA REGISTRATE`]);
  if(playedCount>=10)titles.push(['PRESENZA ROSSONERA',`${playedCount} PARTITE GIOCATE · TRAGUARDO DI PARTECIPAZIONE`]);
  if(trainingPresent>=10)titles.push(['COSTANZA ROSSONERA',`${trainingPresent} ALLENAMENTI FREQUENTATI`]);
