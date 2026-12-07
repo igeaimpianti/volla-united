@@ -1323,7 +1323,7 @@ function vuMatchTypeAdmin(){return '<div class="panel"><h3>🏆 Gestione tipolog
 async function vuSaveMatchTypes(next){if(me?.role!=='admin')return;const {error}=await sb.from('vu_match_type_settings').update({items:next,updated_at:new Date().toISOString()}).eq('id',1).select('id').single();if(error)throw error;vuMatchTypes=next;render();toast('Tipologie gara salvate');}
 function vuBindMatchTypes(){document.querySelectorAll('[data-vu-type]').forEach(b=>b.onclick=async()=>{const action=b.dataset.vuType,i=Number(b.dataset.i),old=vuMatchTypes[i],next=[...vuMatchTypes];if(action==='add'||action==='edit'){const name=prompt(action==='add'?'Nome nuova tipologia':'Modifica tipologia',action==='edit'?old:'');if(name===null)return;const value=name.trim().toUpperCase();if(!value||next.some((x,j)=>x===value&&(action==='add'||j!==i))){toast('Nome non valido o già presente');return;}if(action==='add')next.push(value);else next[i]=value;}else if(action==='delete'){if(!confirm('Eliminare '+old+' dall’elenco? Le convocazioni precedenti resteranno nello storico.'))return;next.splice(i,1);}else if(action==='up'&&i>0)[next[i-1],next[i]]=[next[i],next[i-1]];else if(action==='down'&&i<next.length-1)[next[i+1],next[i]]=[next[i],next[i+1]];else return;b.disabled=true;try{await vuSaveMatchTypes(next)}catch(e){toast('Errore salvataggio: '+e.message);b.disabled=false;}});}
 
-const admin=()=>`<h2>⚙️ Pannello amministratore</h2>${vuMatchTypeAdmin()}${vuFilterAdmin()}${vuBulkRosterPanel()}<div class="panel"><h3>Categorie</h3><form id="catform" class="row"> <input id="catname" placeholder="Es. 2021 o Under 12" required><button class="btn">+ Aggiungi</button></form>${cats.map(c=>`<div class="item row"><strong>${esc(c.name)}</strong><button type="button" class="btn alt sm" data-action="rename-category" data-id="${c.id}">✏️ Rinomina</button></div>`).join('')}</div><div class="panel"><details><summary style="cursor:pointer;font-weight:700;padding:8px 0">➕ Crea account mister</summary><form id="userform" class="stack" style="margin-top:12px">${field('newname','Nome e cognome')}${field('newuser','Nome utente (lettere, numeri e punti)')}<div class="field"><label for="new-coach-category">Categorie assegnate</label><select id="new-coach-category" style="width:100%"><option value="">Seleziona categoria da aggiungere</option>${cats.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><div id="new-coach-selected" class="stack" style="margin-top:8px"></div><p class="muted">Ogni categoria aggiunta abilita automaticamente sia Vedi che Convoca. Puoi aggiungere più categorie.</p></div><button class="btn">Genera accesso temporaneo</button></form><div id="credential"></div></details></div><div class="panel"><h3>👔 Gestisci mister e autorizzazioni</h3><input id="coach-admin-search" type="search" placeholder="Cerca mister per nome..." aria-label="Cerca mister"><div id="coach-admin-list"><p class="muted">Elimina mister = archivia l’account, senza cancellare convocazioni, allenamenti e presenze.</p>${users.filter(u=>u.role==='coach'&&u.active!==false).sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')).map(u=>`<details class="item vu-admin-person" data-person-name="${esc((u.full_name||'').toLowerCase())}"><summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0"><strong>${esc(u.full_name)}</strong><span style="color:#d2a5b3">Dettagli ▾</span></summary><small>${esc(u.username)} · Attivo</small><div class="actions" style="margin:12px 0"><button class="btn alt sm" data-action="edit-coach" data-id="${u.id}">Modifica</button><button class="btn alt sm" data-action="reset-pass" data-id="${u.id}">Reset password</button><button class="btn alt sm" data-action="delete-coach" data-id="${u.id}">Archivia</button></div><div style="margin-top:12px">${cats.map(c=>{let a=access.find(a=>a.user_id===u.id&&a.category_id===c.id);return`<div class="row" style="padding:7px 0"><small>${esc(c.name)}</small><label><input type="checkbox" style="width:auto" data-access="${u.id}|${c.id}|view" ${a?'checked':''}> Vedi</label><label><input type="checkbox" style="width:auto" data-access="${u.id}|${c.id}|convocate" ${a?.can_call_up?'checked':''}> Convoca</label></div>`}).join('')}</div></details>`).join('')}</div></div>${parentAdminPanel()}<div class="panel"><h3>📦 Mister archiviati</h3><p class="muted">Gli account archiviati non vengono cancellati. Tutti i dati storici rimangono nel database.</p>${users.filter(u=>u.role==='coach'&&u.active===false).map(u=>`<div class="item row"><div><strong>${esc(u.full_name)}</strong><small>${esc(u.username)} · Disattivato</small></div><button type="button" class="btn alt sm" data-action="restore-coach" data-id="${u.id}">↩ Riattiva</button></div>`).join('')||'<p class="empty">Nessun mister archiviato.</p>'}</div><p class="muted">Le password temporanee sono visibili soltanto quando vengono generate: consegnale privatamente ai mister.</p>`;
+const admin=()=>`<h2>⚙️ Pannello amministratore</h2>${vuMatchTypeAdmin()}${vuFilterAdmin()}${vuPrivateCropPanel()}${vuBulkRosterPanel()}<div class="panel"><h3>Categorie</h3><form id="catform" class="row"> <input id="catname" placeholder="Es. 2021 o Under 12" required><button class="btn">+ Aggiungi</button></form>${cats.map(c=>`<div class="item row"><strong>${esc(c.name)}</strong><button type="button" class="btn alt sm" data-action="rename-category" data-id="${c.id}">✏️ Rinomina</button></div>`).join('')}</div><div class="panel"><details><summary style="cursor:pointer;font-weight:700;padding:8px 0">➕ Crea account mister</summary><form id="userform" class="stack" style="margin-top:12px">${field('newname','Nome e cognome')}${field('newuser','Nome utente (lettere, numeri e punti)')}<div class="field"><label for="new-coach-category">Categorie assegnate</label><select id="new-coach-category" style="width:100%"><option value="">Seleziona categoria da aggiungere</option>${cats.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><div id="new-coach-selected" class="stack" style="margin-top:8px"></div><p class="muted">Ogni categoria aggiunta abilita automaticamente sia Vedi che Convoca. Puoi aggiungere più categorie.</p></div><button class="btn">Genera accesso temporaneo</button></form><div id="credential"></div></details></div><div class="panel"><h3>👔 Gestisci mister e autorizzazioni</h3><input id="coach-admin-search" type="search" placeholder="Cerca mister per nome..." aria-label="Cerca mister"><div id="coach-admin-list"><p class="muted">Elimina mister = archivia l’account, senza cancellare convocazioni, allenamenti e presenze.</p>${users.filter(u=>u.role==='coach'&&u.active!==false).sort((a,b)=>(a.full_name||'').localeCompare(b.full_name||'')).map(u=>`<details class="item vu-admin-person" data-person-name="${esc((u.full_name||'').toLowerCase())}"><summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0"><strong>${esc(u.full_name)}</strong><span style="color:#d2a5b3">Dettagli ▾</span></summary><small>${esc(u.username)} · Attivo</small><div class="actions" style="margin:12px 0"><button class="btn alt sm" data-action="edit-coach" data-id="${u.id}">Modifica</button><button class="btn alt sm" data-action="reset-pass" data-id="${u.id}">Reset password</button><button class="btn alt sm" data-action="delete-coach" data-id="${u.id}">Archivia</button></div><div style="margin-top:12px">${cats.map(c=>{let a=access.find(a=>a.user_id===u.id&&a.category_id===c.id);return`<div class="row" style="padding:7px 0"><small>${esc(c.name)}</small><label><input type="checkbox" style="width:auto" data-access="${u.id}|${c.id}|view" ${a?'checked':''}> Vedi</label><label><input type="checkbox" style="width:auto" data-access="${u.id}|${c.id}|convocate" ${a?.can_call_up?'checked':''}> Convoca</label></div>`}).join('')}</div></details>`).join('')}</div></div>${parentAdminPanel()}<div class="panel"><h3>📦 Mister archiviati</h3><p class="muted">Gli account archiviati non vengono cancellati. Tutti i dati storici rimangono nel database.</p>${users.filter(u=>u.role==='coach'&&u.active===false).map(u=>`<div class="item row"><div><strong>${esc(u.full_name)}</strong><small>${esc(u.username)} · Disattivato</small></div><button type="button" class="btn alt sm" data-action="restore-coach" data-id="${u.id}">↩ Riattiva</button></div>`).join('')||'<p class="empty">Nessun mister archiviato.</p>'}</div><p class="muted">Le password temporanee sono visibili soltanto quando vengono generate: consegnale privatamente ai mister.</p>`;
 async function save(table,obj,id){let q=id?sb.from(table).update(obj).eq('id',id):sb.from(table).insert(obj);const {error}=await q;if(error)throw error;await load()}
 async function adminCall(body){const {data:{session}}=await sb.auth.getSession();const r=await fetch(`${SUPABASE_URL}/functions/v1/manage-users`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`,apikey:SUPABASE_ANON_KEY},body:JSON.stringify(body)});const x=await r.json();if(!r.ok)throw Error(x.error||'Operazione non riuscita');return x}
 
@@ -1607,7 +1607,7 @@ async function exportRosterPdf(mode="download"){
  const downloadBlob=new Blob([bytes],{type:'application/octet-stream'});
  const url=URL.createObjectURL(downloadBlob),a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1000);setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
-function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(page==='allenamento'&&vuFormDirty&&!confirm('Abbandonare le modifiche alla seduta?'))return;vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
+function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindPrivateCrops();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(page==='allenamento'&&vuFormDirty&&!confirm('Abbandonare le modifiche alla seduta?'))return;vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
 await load();render();if(tournamentSaveError)toast(tournamentSaveError);
 const savedMatch=matches.find(x=>x.id===matchId);
 if(savedMatch){
@@ -1764,31 +1764,47 @@ async function vuGetRosterDetector(){
  return vuRosterDetectorPromise;
 }
 async function vuCreateRosterPreview(file){
- const url=URL.createObjectURL(file);
- try{
-   const [api,photo]=await Promise.all([vuGetRosterDetector(),new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;})]);
+ const photo=await vuDecodeCropPhoto(file);
+ const api=await vuGetRosterDetector();
+ {
    const probe=document.createElement('canvas'),s=Math.min(1,768/Math.max(photo.naturalWidth,photo.naturalHeight));
    probe.width=Math.max(1,Math.round(photo.naturalWidth*s));probe.height=Math.max(1,Math.round(photo.naturalHeight*s));
    probe.getContext('2d').drawImage(photo,0,0,probe.width,probe.height);
    const detect=async(inputSize,scoreThreshold)=>api.detectAllFaces(probe,new api.TinyFaceDetectorOptions({inputSize,scoreThreshold})).withFaceLandmarks(true);
    let detections=await detect(416,0.54);
    if(!detections.length)detections=await detect(544,0.48);
-   if(detections.length!==1)return null;
+   if(!detections.length)detections=await detect(608,0.43);
+   if(!detections.length)throw Error('Volto non rilevato');
+   if(detections.length!==1)throw Error('Rilevati più volti');
    const face=detections[0],box=face.detection.box;
    const eyes=[...face.landmarks.getLeftEye(),...face.landmarks.getRightEye()];
-   if(!box||box.width<19||box.height<19||!eyes.length)return null;
+   if(!box||box.width<19||box.height<19||!eyes.length)throw Error('Volto troppo piccolo o non nitido');
    const faceX=box.x+box.width/2,eyeY=eyes.reduce((n,x)=>n+x.y,0)/eyes.length;
    const room=Math.min(probe.width,probe.height),side=Math.min(room,Math.max(box.height*2.12,box.width*2.28));
    const clamp=(n,max)=>Math.max(0,Math.min(n,max)),x=clamp(faceX-side/2,probe.width-side),y=clamp(eyeY-side*0.31,probe.height-side);
    const eyePos=(eyeY-y)/side,headPos=(faceX-x)/side;
-   if(eyePos<0.17||eyePos>0.48||headPos<0.28||headPos>0.72||side<box.height*1.35||box.y<y-side*0.03||box.y+box.height>y+side*0.86)return null;
-   const out=document.createElement('canvas');out.width=180;out.height=180;
-   const ctx=out.getContext('2d',{alpha:false});ctx.fillStyle='#18161b';ctx.fillRect(0,0,180,180);
+   if(eyePos<0.17||eyePos>0.48||headPos<0.28||headPos>0.72||side<box.height*1.35||box.y<y-side*0.03||box.y+box.height>y+side*0.86)throw Error('Inquadratura da regolare');
    const sx=photo.naturalWidth/probe.width,sy=photo.naturalHeight/probe.height;
-   ctx.drawImage(photo,x*sx,y*sy,side*sx,side*sy,0,0,180,180);
-   const webp=out.toDataURL('image/webp',0.85);
-   return webp.startsWith('data:image/webp;')?webp:out.toDataURL('image/jpeg',0.85);
- }finally{URL.revokeObjectURL(url);}
+   return vuEncodeCrop(vuDrawCrop(photo,x*sx,y*sy,side*sx,side*sy));
+ }
+}
+async function vuDecodeCropPhoto(file){
+ const url=URL.createObjectURL(file);
+ try{return await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Foto non leggibile'));i.src=url;});}
+ finally{URL.revokeObjectURL(url);}
+}
+function vuDrawCrop(photo,x,y,w,h,canvas=document.createElement('canvas')){
+ canvas.width=180;canvas.height=180;
+ const ctx=canvas.getContext('2d',{alpha:false});
+ ctx.fillStyle='#18161b';ctx.fillRect(0,0,180,180);
+ ctx.drawImage(photo,x,y,w,h,0,0,180,180);
+ return canvas;
+}
+function vuEncodeCrop(canvas){
+ const webp=canvas.toDataURL('image/webp',0.85);
+ const data=webp.startsWith('data:image/webp;')?webp:canvas.toDataURL('image/jpeg',0.85);
+ if(data.length>100000||!/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(data))throw Error('Formato del ritaglio non supportato');
+ return data;
 }
 async function vuRemoveRosterOriginal(id){
  const existing=playerPhotos.find(x=>x.player_id===id);
@@ -1822,38 +1838,105 @@ async function vuTryRosterPreview(file){try{return await vuCreateRosterPreview(f
 
 // Existing private photos are cropped only inside the signed-in admin's app.
  // This never adds a website approval or changes the original.
-const vuLegacyPortraitAttempts=new Set();
+const vuLegacyPortraitAttempts=new Set(),vuCropIssues=new Map();
 let vuLegacyPortraitBusy=false;
-async function vuPrepareLegacyPortraitSources(){
+function vuCropPending(){
+ const active=new Set(players.filter(p=>p.active!==false).map(p=>p.id));
+ return playerPhotos.filter(f=>f.storage_path&&f.updated_at&&active.has(f.player_id)&&f.roster_preview_at!==f.updated_at);
+}
+async function vuReadCropOriginal(record){
+ const {data,error}=await sb.storage.from('volla-player-photos').download(record.storage_path);
+ if(error||!data)throw Error('Impossibile leggere la foto originale');
+ return data;
+}
+async function vuSaveCrop(record,data,admin){
+ if(me?.role!=='admin'||me.id!==admin)throw Error('Sessione amministratore scaduta');
+ const {player_id,storage_path,updated_at,roster_preview_at}=record;
+ let query=sb.from('player_photos').update({roster_preview:data,roster_preview_at:updated_at})
+   .eq('player_id',player_id).eq('updated_at',updated_at).eq('storage_path',storage_path);
+ query=roster_preview_at?query.eq('roster_preview_at',roster_preview_at):query.is('roster_preview_at',null);
+ const {data:saved,error}=await query.select('player_id').maybeSingle();
+ if(error)throw Error('Ritaglio non salvato');
+ if(!saved)throw Error('Foto aggiornata durante il ritaglio: ricarica la pagina');
+ const current=playerPhotos.find(x=>x.player_id===player_id&&x.updated_at===updated_at&&x.storage_path===storage_path);
+ if(current)current.roster_preview_at=updated_at;
+ vuCropIssues.delete(player_id);
+}
+async function vuPrepareLegacyPortraitSources({retry=false}={}){
  const admin=me?.role==='admin'?me.id:null;
  if(!admin||vuLegacyPortraitBusy)return;
- const active=new Set(players.filter(p=>p.active!==false).map(p=>p.id));
- const batch=playerPhotos.filter(f=>f.storage_path&&f.updated_at&&active.has(f.player_id)
-   &&f.roster_preview_at!==f.updated_at&&!vuLegacyPortraitAttempts.has(f.player_id+':'+f.updated_at)).slice(0,30);
+ const batch=vuCropPending().filter(f=>retry||!vuLegacyPortraitAttempts.has(f.player_id+':'+f.updated_at)).slice(0,30);
  if(!batch.length)return;
  vuLegacyPortraitBusy=true;
+ vuRefreshCropPanel();
  try{
-  await vuGetRosterDetector();
   for(const record of batch){
    if(me?.id!==admin||me.role!=='admin')return;
    const version=record.updated_at;
    vuLegacyPortraitAttempts.add(record.player_id+':'+version);
    try{
-    const {data:file,error}=await sb.storage.from('volla-player-photos').download(record.storage_path);
-    if(error||!file)continue;
-    const preview=await vuTryRosterPreview(file);
-    if(!preview||me?.id!==admin||me.role!=='admin')continue;
-    let write=sb.from('player_photos').update({roster_preview:preview,roster_preview_at:version})
-     .eq('player_id',record.player_id).eq('updated_at',version).eq('storage_path',record.storage_path);
-    write=record.roster_preview_at?write.eq('roster_preview_at',record.roster_preview_at):write.is('roster_preview_at',null);
-    const {data,error:saveError}=await write.select('player_id').maybeSingle();
-    if(!saveError&&data&&record.updated_at===version)record.roster_preview_at=version;
-   }catch{ /* Existing private photo remains available. */ }
+    const preview=await vuCreateRosterPreview(await vuReadCropOriginal(record));
+    await vuSaveCrop(record,preview,admin);
+   }catch(e){if(me?.id===admin)vuCropIssues.set(record.player_id,String(e?.message||'Ritaglio non riuscito'));}
+   vuRefreshCropPanel();
   }
- }catch{ /* The app remains usable even if the detector isn't available. */ }
- finally{vuLegacyPortraitBusy=false;}
+ }finally{vuLegacyPortraitBusy=false;vuRefreshCropPanel();}
 }
-
+function vuRefreshCropPanel(){
+ const button=$('#vu-private-crop-run'),status=$('#vu-private-crop-status'),list=$('#vu-private-crop-list');
+ if(!button||!status||!list||me?.role!=='admin')return;
+ const pending=vuCropPending();
+ button.disabled=vuLegacyPortraitBusy||!pending.length;
+ status.textContent=(vuLegacyPortraitBusy?'Controllo in corso. ':'')+(pending.length?pending.length+' foto senza ritaglio.':'Tutte le foto disponibili hanno un ritaglio.');
+ list.replaceChildren();
+ for(const record of pending){
+  const player=players.find(p=>p.id===record.player_id),li=document.createElement('li'),manual=document.createElement('button');
+  li.append(fullName(player)+' · '+(vuCropIssues.get(record.player_id)||'Da controllare')+' ');
+  manual.type='button';manual.className='btn secondary';manual.textContent='Ritaglia';
+  manual.disabled=vuLegacyPortraitBusy;manual.onclick=()=>void vuOpenManualCrop(record,manual);
+  li.append(manual);list.append(li);
+ }
+}
+async function vuOpenManualCrop(record,trigger){
+ const admin=me?.role==='admin'?me.id:null;
+ if(!admin||vuLegacyPortraitBusy||document.getElementById('vu-private-crop-dialog'))return;
+ const dialog=document.createElement('dialog');
+ dialog.id='vu-private-crop-dialog';
+ dialog.setAttribute('aria-labelledby','vu-private-crop-title');
+ dialog.style.cssText='max-width:min(430px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #444;border-radius:16px;padding:18px;background:#1a1b1f;color:#fff';
+ dialog.innerHTML='<h3 id="vu-private-crop-title">Ritaglia foto profilo</h3><p>Inquadra un solo volto, tutta la testa e un po’ di maglia.</p><canvas aria-label="Anteprima del ritaglio" style="display:block;width:min(180px,100%);height:auto;margin:8px auto"></canvas><div style="display:grid;gap:6px"><label>Zoom <input type="range" min="1" max="3.5" step="0.05" value="1.65"></label><label>Orizzontale <input type="range" min="0" max="100" value="50"></label><label>Verticale <input type="range" min="0" max="100" value="44"></label></div><p role="status">Apro la foto originale…</p><div class="actions"><button type="button" class="btn secondary">Annulla</button><button type="button" class="btn" disabled>Salva ritaglio</button></div>';
+ const [cancel,save]=dialog.querySelectorAll('button'),status=dialog.querySelector('[role=status]'),canvas=dialog.querySelector('canvas'),sliders=[...dialog.querySelectorAll('input')];
+ const close=()=>dialog.close();
+ cancel.onclick=close;
+ dialog.addEventListener('close',()=>{dialog.remove();if(trigger.isConnected)trigger.focus();},{once:true});
+ document.body.append(dialog);dialog.showModal();
+ try{
+  const photo=await vuDecodeCropPhoto(await vuReadCropOriginal(record));
+  if(!dialog.open)return;
+  const draw=()=>{
+   const [zoom,x,y]=sliders.map(slider=>slider.valueAsNumber),w=photo.naturalWidth,h=photo.naturalHeight,side=Math.min(w,h)/zoom;
+   vuDrawCrop(photo,(w-side)*x/100,(h-side)*y/100,side,side,canvas);
+  };
+  sliders.forEach(slider=>slider.oninput=draw);
+  draw();status.textContent='La foto originale e le autorizzazioni non cambiano.';save.disabled=false;
+  save.onclick=async()=>{
+   save.disabled=true;cancel.disabled=true;status.textContent='Salvataggio…';
+   const stop=e=>e.preventDefault();dialog.addEventListener('cancel',stop);
+   try{await vuSaveCrop(record,vuEncodeCrop(canvas),admin);close();vuRefreshCropPanel();toast('Ritaglio salvato. Il ritratto sarà elaborato automaticamente.');}
+   catch(e){status.textContent=e.message;save.disabled=false;cancel.disabled=false;}
+   finally{dialog.removeEventListener('cancel',stop);}
+  };
+ }catch(e){if(dialog.open)status.textContent=e.message;}
+}
+function vuPrivateCropPanel(){
+ return '<section class="panel"><h3>Ritagli dei ritratti</h3><p class="muted">Riprova l’inquadratura delle foto già caricate, anche per le rose non pubblicate. Questa operazione non cambia le autorizzazioni del sito.</p><button id="vu-private-crop-run" type="button" class="btn">Riprova ritagli mancanti</button><p id="vu-private-crop-status" role="status" aria-live="polite"></p><ul id="vu-private-crop-list"></ul></section>';
+}
+function vuBindPrivateCrops(){
+ const button=$('#vu-private-crop-run');
+ if(!button||me?.role!=='admin')return;
+ button.onclick=()=>void vuPrepareLegacyPortraitSources({retry:true});
+ vuRefreshCropPanel();
+}
 const vuPhotoUrlCache=new Map();
 async function loadFamilyData(){
   const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path,roster_preview_at');
