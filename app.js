@@ -1386,7 +1386,7 @@ async function vuDownloadFigcReport(m){
  putTop(kick,120,279,9);
  const periodCount=Array.isArray(m.figc_periods)&&m.figc_periods.length===4?4:3;
  const isFourthPeriod=periodCount===4||m.fourth_period===true||m.fourth_period===1||m.fourth_period==='true';
- if(/^\\d{1,2}:\\d{2}$/.test(kick)){const [hh,mm]=kick.split(':').map(Number);const minutes=hh*60+mm+(isFourthPeriod?60:45);const finish=String(Math.floor(minutes/60)%24).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');putTop(finish,299,279,9);}
+ if(/^\d{1,2}:\d{2}$/.test(kick)){const [hh,mm]=kick.split(':').map(Number);const minutes=hh*60+mm+(isFourthPeriod?60:45);const finish=String(Math.floor(minutes/60)%24).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');putTop(finish,299,279,9);}
 
  putTop(team1,190,330,9);putTop(team2,190,398,9);
  // Per i Pulcini 2017 il dirigente arbitro indicato dalla società è Fiore Alessandro.
