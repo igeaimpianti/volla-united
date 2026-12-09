@@ -20,7 +20,7 @@ function categoryKey(name) {
 
 const equipment = {
   player: 'Giocatore', coach: 'Mister', opponent: 'Avversario', ball: 'Pallone',
-  disc: 'Cinesino', cone: 'Cono', hurdle: 'Ostacolo', ladder: 'Scaletta',
+  disc: 'Cinesino', cone: 'Cono', hurdle: 'Ostacolo', hoop: 'Cerchio', ladder: 'Scaletta',
   goal: 'Porticina', pole: 'Paletto', run: 'Corsa', pass: 'Passaggio', dribble: 'Guida palla', shot: 'Tiro', zone: 'Area'
 };
 const discColors = {
@@ -31,6 +31,9 @@ const discColors = {
 const zoneColors = {blue:discColors.blue,red:discColors.red};
 const zoneShapes = {free:'Quattro cinesini',square:'Quadrato',rectangle:'Rettangolo',diamond:'Rombo'};
 const isDisc = object => object?.type === 'disc';
+const hasMarkerColor = object => isDisc(object) || object?.type === 'hoop';
+const ladderRungs = object => Number.isInteger(object?.rungs) ? Math.min(13,Math.max(3,object.rungs)) : 5;
+const ladderHalf = object => ladderRungs(object)-1;
 const isZone = object => object?.type === 'zone';
 const isGoalMarker = object => ['goal','cone','disc','pole'].includes(object?.type);
 const progressionNames = ['Tiro iniziale','1 contro 1','2 contro 1','2 contro 2'];
@@ -87,6 +90,9 @@ const icons = {
   player:'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21v-3a7 7 0 0 1 14 0v3', opponent:'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 21v-3a7 7 0 0 1 14 0v3',
   ball:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5 4 3-2 5h-4l-2-5 4-3zm0 0V3m8 6-4 2m-2 5 3 4m-7-4-3 4m1-9L4 9',
   zone:'M12 3 22 12 12 21 2 12z', disc:'M3 17h18l-4-7H7zM10 10h4', cone:'M3 20h18M7 20l4-16h2l4 16M9 12h6',
+  hoop:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+  group:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  row:'M3 12h18M5 10v4m7-4v4m7-4v4', column:'M12 3v18M10 5h4m-4 7h4m-4 7h4',
   hurdle:'M4 20V7h16v13M2 20h5m10 0h5', ladder:'M7 3v18M17 3v18M7 5h10M7 10h10M7 15h10M7 20h10',
   goal:'M3 19V6h18v13M3 9h18M7 9v10m5-10v10m5-10v10M3 14h18',
   pole:'M12 3v17M6 21h12', run:'M3 18 17 6m-7 0h7v7', pass:'M4 18l2-2m3-3 2-2m3-3 3-3m-7 0h7v7',
@@ -266,6 +272,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-pro .vut-board[data-orientation=portrait]:not(.vut-cinema){width:min(100%,520px);justify-self:center}
 .vut-pro .vut-stage-header{row-gap:7px}
 .vut-pro .vut-stage-header button{min-height:36px}
+.vut-pro .vut-equipment-strip{justify-content:flex-start;border-block:1px solid #2f303a}
+.vut-pro .vut-equipment-strip button{min-height:44px}
+.vut-pro .vut-equipment-strip [aria-pressed=true]{background:#51212d;border-color:#f04b61}
+.vut-pro .vut-equipment-strip output{font-size:12px;color:#ffd9df;padding:0 6px}
+.vut-pro .vut-equipment-strip .vut-arrange{flex-basis:100%}
+.vut-pro .vut-equipment-strip .vut-arrange:not([hidden]){display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.vut-pro .vut-palette [data-tool=hoop] svg{color:#61c3ff}
+.vut-pro .vut-equipment-strip button:disabled{opacity:.42}
 .vut-pro .vut-coordinates{display:flex;align-items:end;gap:6px}
 .vut-pro .vut-coordinates input{width:72px}
 .vut-pro .vut-video-options{max-width:100%}
@@ -384,11 +398,25 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <button class="vut-icon" type="button" data-tool="pan" aria-label="Sposta la visuale" title="Sposta la visuale" aria-pressed="false">${icon('pan')}</button>
         </div>
       </div>
-      <div class="vut-stage-header" role="group" aria-label="Allineamento attrezzi">
+      <div class="vut-stage-header vut-equipment-strip" role="group" aria-label="Disponi gli attrezzi">
         <div class="vut-controls">
+          <button type="button" data-tool="multi" aria-pressed="false">${icon('group')} Seleziona gruppo</button>
           <button data-action="grid" type="button" aria-pressed="true">${icon('grid')} Griglia</button>
           <button data-action="align" type="button" aria-pressed="true" title="Allinea gli elementi su righe e colonne">Guide</button>
           <button data-action="snap-grid" type="button" aria-pressed="false" title="Aggancia ai punti della griglia">Aggancia</button>
+        </div>
+        <div class="vut-arrange" data-arrange hidden>
+          <output data-group-count aria-live="polite"></output>
+          <button type="button" data-action="arrange-row" title="Allinea e distanzia in orizzontale">${icon('row')} In fila</button>
+          <button type="button" data-action="arrange-column" title="Allinea e distanzia in verticale">${icon('column')} In colonna</button>
+          <button type="button" data-action="quarter-turn">${icon('right')} Ruota 90°</button>
+          <button type="button" data-action="group-done">Fine</button>
+        </div>
+        <div class="vut-arrange" data-ladder-controls hidden>
+          <output data-ladder-count aria-live="polite"></output>
+          <button type="button" data-action="ladder-shorter">${icon('minus')} Accorcia</button>
+          <button type="button" data-action="ladder-longer">${icon('new')} Allunga</button>
+          <button type="button" data-action="ladder-turn">${icon('right')} Ruota 90°</button>
         </div>
       </div>
       <details class="vut-field-options">
@@ -464,7 +492,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <label>Posizione X<input name="pitch-x" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
           <label>Posizione Y<input name="pitch-y" type="number" min="0" max="64" step="any" inputmode="decimal"></label>
         </div>
-        <label data-disc-color hidden>Colore cinesino <select name="disc-color">${colorOptions(discColors)}</select></label>
+        <label data-disc-color hidden>Colore attrezzo <select name="disc-color">${colorOptions(discColors)}</select></label>
         <label data-zone-shape hidden>Forma area <select name="zone-shape">
           ${Object.entries(zoneShapes).map(([value,label]) => `<option value="${value}">${label}</option>`).join('')}
         </select></label>
@@ -724,7 +752,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   let busy = false;
   let tool = 'select';
   let selected = -1;
+  const group = new Set();
   let discColor = 'pink';
+  let hoopColor = 'blue';
   let zoneColor = 'blue';
   const zoneShape = field('zone-shape');
   const zoneCorners = [];
@@ -900,7 +930,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   function selectionRotation(entry) {
     if (!entry) return null;
     if (entry.end) return (Math.round(Math.atan2(entry.end[1]-entry.y,entry.end[0]-entry.x)*180/Math.PI)+360)%360;
-    return (isPlayer(entry) || ['hurdle','goal','ladder','cone'].includes(entry.type)) ? entry.rotation || 0 : null;
+    return (isPlayer(entry) || selectionCanTurn(entry)) ? entry.rotation || 0 : null;
   }
 
   function drawBoard() {
@@ -911,7 +941,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       grip = rotationGrip(entry);
     }
     const boardObjects = playback ? objects.filter(object => !object.end) : objects;
-    drawField(canvas,boardObjects,view3d,angle,playback ? -1 : selected,routeStart,viewport,screenUnits(1),playback ? null : grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback,pitchSettings(exercise()));
+    drawField(canvas,boardObjects,view3d,angle,playback ? -1 : selected,routeStart,viewport,screenUnits(1),playback ? null : grip,playback?.hiddenObjects,zoneCorners,showZones.checked,alignment,undefined,canvas,showGrid && !playback,pitchSettings(exercise()),playback ? null : group);
     if (!playback || view3d) gpu?.hide();
     if (playback && !playback.running) drawPreviewFrame(playback.elapsed,true);
   }
@@ -1147,7 +1177,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         direction = Math.atan2(ty-groundY,tx-groundX);
       }
       const moving = active && progress > 0 && progress < 1;
-      const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<4);
+      const ladder = step.route.ladders?.find(l=>Math.abs(distance-l.center)<l.half);
       const movement = rise>.08 ? 'jumps' : ladder && (!step.arrow?.movement || ['run','auto'].includes(step.arrow.movement)) ? 'high' : colorKey(movements,step.arrow?.movement,'run');
       if ((movement === 'lateral' || movement === 'lateralHurdles' || step.arrow?.movement==='lateralHurdles') && player) {
         const facing = step.arrow?.movement==='lateralHurdles' ? Math.atan2(ahead.y-back.y,ahead.x-back.x)+Math.PI/2 : (player.rotation || 0)*Math.PI/180;
@@ -1156,7 +1186,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       }
       const [,cadence,lift] = movements[movement];
       const fade = moving ? Math.min(1,progress*12,(1-progress)*12) : 0;
-      const phase = ladder ? (distance-ladder.center+4)*Math.PI : distance*cadence*2*Math.PI/8;
+      const phase = ladder ? (distance-ladder.center+ladder.half)*Math.PI : distance*cadence*2*Math.PI/8;
       const stride = Math.sin(phase)*fade;
       const jump = rise>.08 ? rise : (1-Math.cos(phase))*.5*fade;
       const bounce = lift*(movement === 'jumps' ? jump : Math.abs(stride));
@@ -1323,8 +1353,17 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       field('pitch-x').value = Number(entry.x.toFixed(2));
       field('pitch-y').value = Number(entry.y.toFixed(2));
     }
-    find('[data-disc-color]').hidden = !isDisc(entry) && tool !== 'disc';
-    field('disc-color').value = isDisc(entry) ? colorKey(discColors,entry.color,'pink') : discColor;
+    const markerDefault = (entry?.type === 'hoop' || tool === 'hoop') ? hoopColor : discColor;
+    find('[data-disc-color]').hidden = !hasMarkerColor(entry) && !['disc','hoop'].includes(tool);
+    field('disc-color').value = hasMarkerColor(entry) ? colorKey(discColors,entry.color,markerDefault) : markerDefault;
+    find('[data-arrange]').hidden = tool !== 'multi';
+    find('[data-group-count]').textContent = group.size === 1 ? '1 attrezzo selezionato' : `${group.size} attrezzi selezionati`;
+    action('arrange-row').disabled = action('arrange-column').disabled = busy || group.size < 2;
+    action('quarter-turn').disabled = busy || !group.size;
+    find('[data-ladder-controls]').hidden = tool !== 'select' || entry?.type !== 'ladder';
+    find('[data-ladder-count]').textContent = `Scaletta · ${ladderRungs(entry)} pioli`;
+    action('ladder-shorter').disabled = busy || ladderRungs(entry) <= 3;
+    action('ladder-longer').disabled = busy || ladderRungs(entry) >= 13;
     find('[data-zone-shape]').hidden = tool !== 'zone';
     find('[data-zone-color]').hidden = !isZone(entry) && tool !== 'zone';
     field('zone-color').value = isZone(entry) ? colorKey(zoneColors,entry.color,'blue') : zoneColor;
@@ -1411,7 +1450,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     find('[data-selection]').textContent = entry
       ? equipment[entry.type] + (entry.number ? ' ' + entry.number : '') + (sequenceIndex >= 0 ? ' · Sequenza ' + (sequenceIndex+1) : '')
       : 'Nessun elemento selezionato';
-    find('[data-hint]').textContent = tool === 'pan' ? 'Trascina per spostare l’inquadratura.'
+    find('[data-hint]').textContent = tool === 'multi' ? group.size ? 'Trascina un attrezzo selezionato per spostare il gruppo, oppure usa i comandi qui sopra.' : 'Tocca gli attrezzi che vuoi sistemare insieme.'
+      : tool === 'pan' ? 'Trascina per spostare l’inquadratura.'
       : tool === 'pressing' ? 'Tocca il calciatore che deve fare pressing.'
       : tool === 'zone' ? (zoneShape.value === 'free'
         ? `Tocca quattro cinesini sul campo. ${zoneCorners.length}/4 selezionati.`
@@ -1427,7 +1467,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   }
 
   function setTool(next) {
+    group.clear();
     tool = next;
+    if (tool === 'multi') selected = -1;
     zoneCorners.length = 0;
     alignment = null;
     routeStart = null;
@@ -1552,6 +1594,12 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       if (!accepts(entry)) return;
       const base = at(entry.x,entry.y);
       let distance = Math.hypot(point[0]-base[0],point[1]-base[1]);
+      if (entry.type === 'ladder') {
+        const h = ladderHalf(entry), r = (entry.rotation || 0)*Math.PI/180;
+        const a = at(entry.x+h*Math.sin(r),entry.y-h*Math.cos(r));
+        const b = at(entry.x-h*Math.sin(r),entry.y+h*Math.cos(r));
+        distance = segmentDistance(point,a,b);
+      }
       if (entry.end) {
         const points = routePoints(entry).map(p => at(...p));
         distance = Math.min(...points.slice(1).map((p,i) => segmentDistance(point,points[i],p)));
@@ -1638,6 +1686,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   function place(point) {
     if (tool === 'pressing') return configurePressing(pickObject(point,isPlayer));
+    if (tool === 'multi') {
+      const index = pickObject(point,isCircuitEquipment);
+      if (index >= 0) group.has(index) ? group.delete(index) : group.add(index);
+      return paint();
+    }
     const [x,y] = pitchPoint(point);
     if (x < 0 || x > 100 || y < 0 || y > 64) return;
     const objects = exercise().objects;
@@ -1648,7 +1701,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     if (tool === 'zone') return placeZone(point);
     const entry = {type:tool,x,y};
     if (isPlaceableTool(tool)) [entry.x,entry.y] = alignPoint([x,y]).point;
-    if (isDisc(entry)) entry.color = discColor;
+    if (hasMarkerColor(entry)) entry.color = tool === 'hoop' ? hoopColor : discColor;
     if (tool === 'run' || isBallAction({type:tool})) {
       if (!routeStart) {
         startRoute(point);
@@ -1794,8 +1847,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           isZone(entry) && pointInZone(point,zonePoints(entry,objects).map(vertex => at(...vertex))));
       }
     }
+    const batch = tool === 'multi' && group.has(pickObject(point,isCircuitEquipment))
+      ? [...group].map(index=>[index,exercise().objects[index]]) : null;
     drag = {
-      id:event.pointerId, point, x, y, moved:false, viewport, handle,
+      id:event.pointerId, point, x, y, moved:false, viewport, handle, batch,
       original:tool === 'select' && selected >= 0 && !isZone(exercise().objects[selected]) ? structuredClone(exercise().objects[selected]) : null
     };
     if (isPlaceableTool(tool) && (alignObjects || snapToGrid)) previewPlacement(point);
@@ -1824,6 +1879,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       previewPlacement(point);
     } else if (tool === 'pan') {
       viewport = cameraFor(drag.viewport.zoom,point,viewPoint(drag.point,drag.viewport));
+    } else if (drag.batch) {
+      const [x,y] = pitchPoint(point);
+      const positions = fitEquipment(drag.batch.map(([,entry])=>({...entry,x:entry.x+x-drag.x,y:entry.y+y-drag.y})));
+      if (positions) {
+        if (!drag.moved) snapshot();
+        drag.batch.forEach(([index],i)=>{exercise().objects[index] = positions[i];});
+        if (!drag.moved) markDirty();
+      }
     } else if (drag.original) {
       const [x,y] = pitchPoint(point);
       if (!drag.moved) snapshot();
@@ -1895,8 +1958,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   };
 
   field('disc-color').onchange = () => {
-    discColor = colorKey(discColors,field('disc-color').value,'pink');
-    changeSelectedColor(isDisc,discColor);
+    const hoop = tool === 'hoop' || exercise().objects[selected]?.type === 'hoop';
+    const color = colorKey(discColors,field('disc-color').value,hoop ? 'blue' : 'pink');
+    if (hoop) hoopColor = color; else discColor = color;
+    changeSelectedColor(hasMarkerColor,color);
   };
 
   zoneShape.onchange = () => {
@@ -2253,7 +2318,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         return configurePressing(selected);
       }
       const next = button.dataset.tool;
-      setTool(tool === next && (next === 'zone' || next === 'pressing') ? 'select' : next);
+      setTool(tool === next && ['zone','pressing','multi'].includes(next) ? 'select' : next);
       return paint();
     }
     if (button.closest('.vut-menu')) button.closest('details').open = false;
@@ -2525,6 +2590,55 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         fit(false);
         paint();
         break;
+      case 'group-done':
+        setTool('select');
+        paint();
+        break;
+      case 'arrange-row':
+      case 'arrange-column':
+      case 'quarter-turn': {
+        stopPreview();
+        const layout = button.dataset.action;
+        const list = [...group].map(i=>exercise().objects[i]);
+        if (!list.length || (layout !== 'quarter-turn' && list.length < 2)) return;
+        // Portrait view maps pitch x to screen y and pitch y to screen x.
+        const axis = (layout === 'arrange-row') !== (portrait && !view3d) ? 'x' : 'y';
+        const result = arrangeEquipment(list,layout === 'quarter-turn' ? 'turn' : axis);
+        if (!result) {
+          find('[data-hint]').textContent = layout === 'quarter-turn'
+            ? 'Non c’è spazio sul campo per ruotare tutta la disposizione.'
+            : 'Non c’è spazio per allineare tutti gli attrezzi.';
+          return;
+        }
+        if (!result.some((object,i)=>object.x !== list[i].x || object.y !== list[i].y || object.rotation !== list[i].rotation)) return;
+        snapshot();
+        [...group].forEach((index,i)=>{exercise().objects[index] = result[i];});
+        markDirty();
+        paint();
+        break;
+      }
+      case 'ladder-shorter':
+      case 'ladder-longer':
+      case 'ladder-turn': {
+        stopPreview();
+        const entry = exercise().objects[selected];
+        if (entry?.type !== 'ladder') return;
+        const next = button.dataset.action;
+        if (next === 'ladder-turn') {
+          const [turned] = arrangeEquipment([entry],'turn');
+          snapshot();
+          exercise().objects[selected] = turned;
+        } else {
+          const rungs = clamp(ladderRungs(entry)+(next === 'ladder-longer' ? 2 : -2),3,13);
+          if (rungs === ladderRungs(entry)) return;
+          const [resized] = fitEquipment([{...entry,rungs}]);
+          snapshot();
+          exercise().objects[selected] = resized;
+        }
+        markDirty();
+        paint();
+        break;
+      }
       case 'object-left':
       case 'rotate-object':
         rotateSelection((selectionRotation(exercise().objects[selected]) ?? 0) +
@@ -2682,7 +2796,55 @@ function orientObject(object,rotation) {
 }
 
 function isCircuitEquipment(object) {
-  return ['disc','cone','hurdle','ladder','pole','goal'].includes(object.type);
+  return ['disc','cone','hurdle','hoop','ladder','pole','goal'].includes(object.type);
+}
+
+function equipmentFootprint(object) {
+  const rotation = (object.rotation || 0)*Math.PI/180;
+  const [w,h] = {disc:[1.5,1.5],cone:[1.4,1.6],hurdle:[2.15,1.15],hoop:[1.7,1.7],goal:[2.6,1.4],pole:[1.25,1.25],ladder:[1.25,ladderHalf(object)]}[object.type] || [0,0];
+  const cos = Math.abs(Math.cos(rotation)), sin = Math.abs(Math.sin(rotation));
+  return [w*cos+h*sin,w*sin+h*cos];
+}
+
+function fitEquipment(list) {
+  const limits = list.map(object=>{
+    const [dx,dy] = equipmentFootprint(object);
+    return [object.x-dx,object.x+dx,object.y-dy,object.y+dy];
+  });
+  const minX = Math.min(...limits.map(p=>p[0])), maxX = Math.max(...limits.map(p=>p[1]));
+  const minY = Math.min(...limits.map(p=>p[2])), maxY = Math.max(...limits.map(p=>p[3]));
+  if (maxX-minX>102 || maxY-minY>66) return null;
+  const dx = clamp(0,-1-minX,101-maxX), dy = clamp(0,-1-minY,65-maxY);
+  return list.map(object=>({...object,x:object.x+dx,y:object.y+dy}));
+}
+
+function arrangeEquipment(list,kind) {
+  const min = axis => Math.min(...list.map(object=>object[axis]));
+  const max = axis => Math.max(...list.map(object=>object[axis]));
+  const mid = axis => (max(axis)+min(axis))/2;
+  if (kind === 'turn') {
+    const x = mid('x'), y = mid('y');
+    return fitEquipment(list.map(object=>({...object,x:x-object.y+y,y:y+object.x-x,
+      ...(selectionCanTurn(object) ? {rotation:((object.rotation||0)+90)%360} : {})})));
+  }
+  const perpendicular = kind === 'x' ? 'y' : 'x';
+  const order = list.map((object,i)=>({object,i})).sort((a,b)=>a.object[kind]-b.object[kind] || a.object[perpendicular]-b.object[perpendicular]);
+  const span = max(kind)-min(kind);
+  const radii = order.map(({object})=>equipmentFootprint(object)[kind === 'x' ? 0 : 1]);
+  const gap = Math.max(3.6,...radii.slice(1).map((radius,i)=>radius+radii[i]+.35));
+  const need = gap*(list.length-1);
+  const desired = Math.max(span,Math.min(max(perpendicular)-min(perpendicular),5*(list.length-1)),need);
+  const capacity = (kind === 'x' ? 102 : 66)-radii[0]-radii.at(-1);
+  if (need > capacity) return null;
+  const usable = Math.min(desired,capacity);
+  const result = list.slice(), center = mid(kind), cross = mid(perpendicular);
+  order.forEach(({object,i},step)=>{result[i] = {...object,[kind]:center-usable/2+usable*step/(order.length-1),[perpendicular]:cross};});
+  const fitted = fitEquipment(result);
+  return fitted?.map(object=>({...object,x:clamp(object.x,0,100),y:clamp(object.y,0,64)})) ?? null;
+}
+
+function selectionCanTurn(object) {
+  return ['hurdle','goal','ladder','cone'].includes(object.type);
 }
 
 function previewRoute(equipment,run) {
@@ -2762,7 +2924,7 @@ function routeFromPoints(points,equipment = []) {
       const dx=seg.b[0]-seg.a[0],dy=seg.b[1]-seg.a[1];
       const t=clamp(((item.x-seg.a[0])*dx+(item.y-seg.a[1])*dy)/seg.length**2,0,1);
       if(Math.hypot(item.x-seg.a[0]-dx*t,item.y-seg.a[1]-dy*t)<1.5 && Math.abs((dx*Math.sin(angle)-dy*Math.cos(angle))/seg.length)>.65) {
-        ladders.push({center:seg.start+t*seg.length}); break;
+        ladders.push({center:seg.start+t*seg.length,half:ladderHalf(item)}); break;
       }
     }
   }
@@ -3704,7 +3866,7 @@ export function videoFrame(board,objects,plan,perspective,angle,framing = 'auto'
   return {x,y,width:endX-x,height:endY-y,half};
 }
 
-function drawField(canvas, objects, perspective, angle, selected, routeStart, viewport = {zoom:1,x:0,y:0}, units = 1, grip = null, hiddenObjects, zoneCorners = [], showZones = true, alignment = null, exportFrame = null, projection = canvas, showGrid = false, pitch = pitchSettings()) {
+function drawField(canvas, objects, perspective, angle, selected, routeStart, viewport = {zoom:1,x:0,y:0}, units = 1, grip = null, hiddenObjects, zoneCorners = [], showZones = true, alignment = null, exportFrame = null, projection = canvas, showGrid = false, pitch = pitchSettings(), group = null) {
   const ctx = canvas.getContext('2d');
   const {width:w,height:h} = projection;
   const cos = Math.cos(angle);
@@ -3881,7 +4043,8 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
     const cosRotation = Math.cos(rotation), sinRotation = Math.sin(rotation);
     const local = ([a,b,z]) => [x+a*cosRotation-b*sinRotation,y+a*sinRotation+b*cosRotation,z];
     const prop = (points,fill,stroke,weight) => path(points.map(local),fill,stroke,weight);
-    if (index === selected || zoneCorners.includes(index)) path(ring(x,y,3.1),null,'#fff',4,[9,6]);
+    if (group?.has(index)) path(ring(x,y,3.2),'#f04b6133','#ffd0db',4,[9,6]);
+    else if (index === selected || zoneCorners.includes(index)) path(ring(x,y,3.1),null,'#fff',4,[9,6]);
     if (!isPlayer(entry) && type !== 'ball') path(ring(x+.25,y+.45,1.45),'#0f2c1e55');
 
     if (type === 'hurdle') {
@@ -3907,9 +4070,10 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
         ctx.fillText(String(entry.height || 15)+' cm',px,py-20);
       }
     } else if (type === 'ladder') {
-      for(let rung=-4;rung<4;rung+=2) prop([[-1.2,rung,0],[1.2,rung,0],[1.2,rung+2,0],[-1.2,rung+2,0]],'#142a2338');
-      for (const side of [-1.2,1.2]) {prop([[side,-4,0],[side,4,0]],null,'#101d18',7);}
-      for (const rung of [-4,-2,0,2,4]) {prop([[-1.2,rung,0],[1.2,rung,0]],null,'#192a20',8);prop([[-1.2,rung,0],[1.2,rung,0]],null,'#ffe05c',5);}
+      const half = ladderHalf(entry);
+      for(let rung=-half;rung<half;rung+=2) prop([[-1.2,rung,0],[1.2,rung,0],[1.2,rung+2,0],[-1.2,rung+2,0]],'#142a2338');
+      for (const side of [-1.2,1.2]) prop([[side,-half,0],[side,half,0]],null,'#101d18',7);
+      for(let rung=-half;rung<=half;rung+=2) {prop([[-1.2,rung,0],[1.2,rung,0]],null,'#192a20',8);prop([[-1.2,rung,0],[1.2,rung,0]],null,'#ffe05c',5);}
     } else if (type === 'goal') {
       const z = perspective ? 3 : 0;
       prop([[-2.5,1.3,0],[-2.5,-1.3,z],[2.5,-1.3,z],[2.5,1.3,0]],'#c1d8d765','#a4bbbb',4);
@@ -3927,13 +4091,8 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
         path(ring(x,y,.5),'#174433');
       }
     } else if (type === 'hoop') {
-      const [px,py] = project(x,y);
-      const radius = Math.max(8,Math.min(w,h)*.019);
-      ctx.beginPath();
-      ctx.arc(px,py,radius,0,Math.PI*2);
-      ctx.lineWidth=4.5;
-      ctx.strokeStyle=discColors[colorKey(discColors,entry.color,'blue')][1];
-      ctx.stroke();
+      path(ring(x,y,1.7),null,'#173226',10);
+      path(ring(x,y,1.7),null,discColors[colorKey(discColors,entry.color,'blue')][1],6);
     } else if (type === 'pole') {
       path(ring(x,y,1.2),'#ffc95a','#4e3320',4);
       if (perspective) prop([[0,0,0],[0,0,6]],null,'#ffc95a',7);
