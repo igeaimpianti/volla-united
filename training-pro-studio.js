@@ -147,6 +147,29 @@ const styles = `
 .vut-archive-body {display:grid;gap:10px;padding:12px;border-top:1px solid var(--line,#35353e)}
 .vut-archive-toolbar {display:flex;align-items:end;gap:8px}
 .vut-archive-toolbar label {flex:1}
+.vut-session-heading {display:flex;align-items:center;gap:8px;min-width:0;margin-top:12px}
+.vut-session-heading strong {flex:1;min-width:0;overflow-wrap:anywhere}
+.vut-session-state {white-space:nowrap;border:1px solid #525360;border-radius:20px;padding:4px 8px}
+.vut-session-state[data-state=dirty] {color:#ffd39e;border-color:#a36937;background:#352720}
+.vut-session-state[data-state=saved] {color:#b4edc1;border-color:#38684b;background:#1a2e24}
+.vut-save-panel {margin-top:8px;border:1px solid #4d3b46;border-radius:12px;padding:8px 10px 10px;background:#1d1921}
+.vut-save-panel summary {min-height:44px;display:flex;align-items:center;font-weight:650;cursor:pointer}
+.vut-save-panel summary::after {content:'▾';margin-left:auto}
+.vut-save-panel[open] summary::after {content:'▴'}
+.vut-save-buttons {display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.vut-save-buttons button,.vut-archive-tools button {min-height:44px}
+.vut-save-buttons button:first-child {background:#a8223a;border-color:#c8465d;color:white}
+.vut-archive-tools {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.vut-archive-tools output {flex:1;min-width:90px}
+.vut-archive [hidden],.vut-save-panel [hidden] {display:none!important}
+.vut button.vut-session[aria-pressed=true] {border-color:#f04b61;background:#3d202a}
+@media(max-width:600px){
+  .vut-archive-toolbar {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vut-archive-toolbar label:first-child {grid-column:1/-1}
+  .vut-save-panel .vut-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vut-save-panel .vut-grid label:first-child {grid-column:1/-1}
+  .vut-save-buttons button {flex:1 1 124px}
+}
 .vut-archive-sessions {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,225px),1fr));gap:7px}
 .vut button.vut-session {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:9px;min-width:0;padding:5px 8px 5px 5px;text-align:left}
 .vut-session canvas {display:block;width:100%;aspect-ratio:3/2;border-radius:5px;pointer-events:none}
@@ -280,17 +303,32 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   .vut-pro .vut-palette{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-height:none;overflow:visible}
   .vut-pro .vut-tools-title{grid-column:1/-1}
   .vut-pro .vut-palette button{display:grid;justify-content:center;min-height:44px;font-size:10px;padding:3px}
-}</style>` + `<style>.vut-board.vut-cinema{position:fixed!important;inset:0!important;z-index:2147483000;background:#10251c;display:flex;align-items:center;justify-content:center;border-radius:0!important}.vut-board.vut-cinema canvas{width:100%!important;height:100%!important;object-fit:contain}.vut-cinema-close{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;z-index:5;background:#15191e;color:white;border:1px solid #fff6;border-radius:10px;padding:12px}</style>
+}</style>
+<style>
+.vut-replay{box-sizing:border-box;border:0;padding:0;margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;background:#0a1a14;color:#f6faf8;font:inherit;font-family:system-ui,-apple-system,sans-serif}
+.vut-replay::backdrop{background:#0a1a14}
+.vut-replay[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.vut-replay header,.vut-replay footer{display:flex;align-items:center;gap:12px;background:#111917;padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+.vut-replay header{padding-top:max(8px,env(safe-area-inset-top));justify-content:space-between}
+.vut-replay header strong{font-size:clamp(14px,4vw,18px);line-height:1.15}
+.vut-replay header small{display:block;color:#a8c8b7;font-size:10px;letter-spacing:.13em;text-transform:uppercase;margin-bottom:3px}
+.vut-replay footer{padding-bottom:max(8px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+.vut-replay .vut-replay-layer{position:relative;min-width:0;min-height:0;overflow:hidden}
+.vut-replay canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.vut-replay button{background:#263b33;color:#fff;border:1px solid #63917b;border-radius:9px;font:inherit;font-weight:650;min-height:44px;padding:0 12px;white-space:nowrap;cursor:pointer}
+.vut-replay input{min-width:0;max-width:100%;margin:0;accent-color:#e2bf58}
+.vut-replay output{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
   <section class="vut vut-pro" aria-label="Training Pro">
     <div class="vut-card">
       <div class="vut-head">
         <div class="vut-brand"><span>${icon('field')}</span><h1>Training Pro</h1></div>
         <div class="vut-heading-actions">
-          <button data-action="save" aria-label="Salva seduta" title="Salva seduta" type="button">${icon('save')}<span>Salva</span></button>
+          <button data-action="save-panel" aria-expanded="false" aria-label="Apri pannello salvataggio" title="Apri pannello salvataggio" type="button">${icon('save')}<span>Salva</span></button>
           <button data-action="pdf" aria-label="Scarica PDF" title="Scarica PDF" type="button">${icon('pdf')}<span>PDF</span></button>
           <details class="vut-menu"><summary class="vut-icon" aria-label="Azioni seduta" title="Azioni seduta">${icon('more')}</summary><div>
             <button data-action="skip-example" type="button">${icon('new')} Esempio skip e passaggio</button>
-            <button data-action="copy" type="button" disabled>${icon('copy')} Duplica seduta</button>
+            <button data-action="copy" type="button" disabled>${icon('copy')} Duplica come bozza</button>
             <button data-action="delete" type="button" disabled>${icon('trash')} Elimina seduta</button>
           </div></details>
         </div>
@@ -303,14 +341,26 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
             <label>Categoria<select data-archive-category></select></label>
             ${iconButton('new','Nuovo allenamento','new')}
           </div>
+          <div class="vut-archive-tools">
+            <output class="vut-meta" data-archive-results aria-live="polite"></output>
+            <button type="button" data-action="archive-reset" hidden>Azzera filtri</button>
+            <button type="button" data-action="archive-retry" hidden>Riprova</button>
+          </div>
           <div class="vut-archive-sessions" data-sessions></div>
+          <button type="button" data-action="archive-more" hidden>Mostra altri</button>
         </div>
       </details>
-      <details class="vut-pro-settings"><summary>Impostazioni seduta</summary><div class="vut-grid">
+      <div class="vut-session-heading"><strong data-session-name>Nuovo allenamento</strong><small class="vut-session-state" data-session-state>Bozza</small></div>
+      <details class="vut-save-panel"><summary>Dettagli e salvataggio</summary><div class="vut-grid">
         <label>Nome allenamento<input name="title" maxlength="120" placeholder="Es. Coordinazione e conduzione"></label>
         <label>Data<input name="training_date" type="date"></label>
         <label>Categoria allenamento<input name="category" list="vut-category-suggestions" maxlength="60" placeholder="Es. Tattica"><datalist id="vut-category-suggestions"></datalist></label>
       </div>
+        <div class="vut-save-buttons">
+          <button type="button" data-action="save">${icon('save')}<span data-save-label>Salva nell’archivio</span></button>
+          <button type="button" data-action="save-as" hidden>${icon('copy')} Salva come copia</button>
+        </div>
+        <small data-save-note></small>
       </details><p class="vut-status" role="status" aria-live="polite"></p>
     </div>
     <div class="vut-card">
@@ -323,6 +373,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <button data-action="2d" type="button" aria-pressed="true">${icon('field')} 2D</button>
           <button data-action="3d" type="button" aria-pressed="false">${icon('cube')} 3D</button>
           <button data-action="orientation" type="button" aria-pressed="false" title="Ruota la vista dall’alto">Verticale</button>
+          <button type="button" data-circuit-demo>Prova il circuito</button>
           ${iconButton('rotate-left','Ruota campo a sinistra','left','hidden')}
           ${iconButton('rotate-right','Ruota campo a destra','right','hidden')}
         </div>
@@ -373,7 +424,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           <option value="1" selected>1×</option><option value="1.25">1,25×</option>
         </select></label>
         <button type="button" data-action="preview-reset" hidden>Modifica campo</button>
-        <button type="button" data-cinema>Schermo intero</button>
+        <button type="button" data-cinema>Anteprima a schermo intero</button>
         <details class="vut-video-options"><summary>${icon('video')} Esporta video</summary>
         <div class="vut-controls" role="group" aria-label="Esporta animazione">
           <label>Inquadratura <select data-video-framing>
@@ -469,7 +520,12 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       <label>Durata (min)<input name="minutes" type="number" min="1" max="180"></label>
       <label>Obiettivo e svolgimento<textarea name="notes" maxlength="3000" rows="3"></textarea></label>
     </div>
-  </section>`;
+  </section>
+  <dialog class="vut-replay" data-replay aria-label="Anteprima Training Pro">
+    <header><div><small>Training Pro · Anteprima</small><strong data-replay-title></strong></div><button type="button" data-replay-close>Chiudi</button></header>
+    <div class="vut-replay-layer" aria-hidden="true"><canvas data-replay-pitch></canvas><canvas data-replay-actors></canvas></div>
+    <footer><button type="button" data-replay-play>Riproduci</button><input type="range" min="0" max="0" value="0" aria-label="Posizione nell’anteprima" data-replay-time><output data-replay-clock></output></footer>
+  </dialog>`;
 
   const find = selector => host.querySelector(selector);
   const action = name => find(`[data-action="${name}"]`);
@@ -478,6 +534,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   const archive = find('[data-archive]');
   const archiveCategory = find('[data-archive-category]');
   const archiveSearch = find('[data-archive-search]');
+  const savePanel = find('.vut-save-panel');
+  const archivePageSize = 12;
+  let archiveLimit = archivePageSize;
+  let archiveError = false;
   const categorySuggestions = find('#vut-category-suggestions');
   const categories = new Map();
   const canvas = find('canvas[aria-label="Lavagna del campo"]');
@@ -572,7 +632,89 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   const cinemaButton=find('[data-cinema]');
   const cinemaBoard=canvas.parentElement;
-  cinemaButton.onclick=()=>{const active=cinemaBoard.classList.toggle('vut-cinema');cinemaButton.textContent=active?'Esci da schermo intero':'Schermo intero';if(active){const close=document.createElement('button');close.type='button';close.className='vut-cinema-close';close.textContent='✕ Chiudi';close.onclick=()=>{cinemaBoard.classList.remove('vut-cinema');close.remove();cinemaButton.textContent='Schermo intero';};cinemaBoard.append(close);}else cinemaBoard.querySelector('.vut-cinema-close')?.remove();};
+  const circuitButton = find('[data-circuit-demo]');
+  const replay = find('[data-replay]');
+  const replayBoard = find('[data-replay-pitch]');
+  const replayActors = find('[data-replay-actors]');
+  const replayPlay = find('[data-replay-play]');
+  const replaySlider = find('[data-replay-time]');
+  const replayClock = find('[data-replay-clock]');
+  let replayFrame = null, replayState = null;
+  function paintReplay(force=false) {
+    const {plan,elapsed,camera,projection} = replayState;
+    const context = replayActors.getContext('2d');
+    context.clearRect(0,0,replayActors.width,replayActors.height);
+    renderPreview(context,plan,elapsed,camera,projection,false,null,true);
+    if(force || elapsed-replayState.lastUi >= 80 || elapsed>=plan.duration) {
+      replayState.lastUi = elapsed;
+      replaySlider.value = elapsed;
+      replayClock.value = `${(elapsed/1000).toFixed(1)} / ${(plan.duration/1000).toFixed(1)} s`;
+    }
+  }
+  function stopReplayLoop() {
+    if(replayFrame !== null) cancelAnimationFrame(replayFrame);
+    replayFrame = null;
+    if(replayState) replayState.running = false;
+  }
+  function runReplay() {
+    const state = replayState;
+    if(!state || !replay.open || state.running) return;
+    if(state.elapsed>=state.plan.duration) state.elapsed=0;
+    state.running=true;
+    replayPlay.textContent='Pausa';
+    paintReplay(true);
+    let last;
+    function tick(time) {
+      if(!replay.isConnected || !replay.open || replayState!==state || !state.running) return;
+      const delta = last===undefined ? 0 : clamp(time-last,0,66);
+      last=time;
+      state.elapsed=Math.min(state.plan.duration,state.elapsed+delta*state.rate);
+      paintReplay();
+      if(state.elapsed<state.plan.duration) replayFrame=requestAnimationFrame(tick);
+      else {stopReplayLoop();replayPlay.textContent='Rivedi';}
+    }
+    replayFrame=requestAnimationFrame(tick);
+  }
+  function openReplay(entry, start = 0, rate = 1) {
+    const isDemo = entry.demo === true;
+    const settings = pitchSettings(entry);
+    const layout = entry.progression?.active && progressionLayout(entry.objects,entry.progression);
+    const plan = layout ? buildProgression(entry.objects,layout,entry.progression) : previewPlan(entry.objects);
+    if(!plan.duration || replay.open) return;
+    if(playback?.running) pausePreview();
+    const tall = matchMedia('(orientation: portrait)').matches;
+    replayBoard.width = replayActors.width = tall ? 640 : 1000;
+    replayBoard.height = replayActors.height = tall ? 1000 : 660;
+    // In the vertical demo, frame the stations and goal without cutting the sidelines.
+    const demoPortrait = tall && isDemo;
+    const projection = demoPortrait ? {width:replayBoard.width,height:Math.round(replayBoard.height*1.56)} : replayBoard;
+    const camera = demoPortrait ? {zoom:1,x:0,y:-43}
+      : pitchCamera(projection,settings.crop,(x,y) => projectPoint(projection,false,0,x,y));
+    drawField(replayBoard,entry.objects.filter(o=>!o.end),false,0,-1,null,camera,1,null,plan.hiddenObjects,[],true,null,null,projection,false,settings);
+    replayState = {plan,camera,projection,rate,elapsed:Math.min(start,plan.duration),running:false,lastUi:-Infinity};
+    find('[data-replay-title]').textContent = entry.title || (isDemo ? 'Circuito coordinazione e tiro' : 'Esercizio');
+    replaySlider.max = Math.ceil(plan.duration);
+    replayPlay.textContent='Riproduci';
+    replay.showModal();
+    paintReplay(true);
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches) runReplay();
+  }
+  cinemaButton.onclick=()=>openReplay(exercise(),playback?.elapsed ?? 0,Number(playbackRate.value)||1);
+  circuitButton.onclick=()=>openReplay(coordinationDemo());
+  replayPlay.onclick=()=>{
+    if(!replayState) return;
+    if(replayState.running) {stopReplayLoop();replayPlay.textContent='Riprendi';}
+    else runReplay();
+  };
+  replaySlider.oninput=()=>{
+    if(!replayState) return;
+    stopReplayLoop();
+    replayState.elapsed=Math.min(replayState.plan.duration,Number(replaySlider.value));
+    paintReplay(true);
+    replayPlay.textContent=replayState.elapsed>=replayState.plan.duration?'Rivedi':'Riprendi';
+  };
+  find('[data-replay-close]').onclick=()=>replay.close();
+  replay.addEventListener('close',()=>{stopReplayLoop();replayState=null;});
   const videoStatus = find('[data-video-status]');
   const videoDownload = find('[data-video-download]');
   let session = newSession();
@@ -614,7 +756,25 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   function markDirty(value = true) {
     dirty = value;
-    if (host.isConnected) onDirty(value);
+    if (host.isConnected) {
+      onDirty(value);
+      updateSaveControls();
+    }
+  }
+
+  function updateSaveControls() {
+    const saved = sessions.some(row => row.id === session.id);
+    const state = find('[data-session-state]');
+    state.dataset.state = dirty ? 'dirty' : saved ? 'saved' : 'draft';
+    state.textContent = dirty ? 'Modifiche da salvare' : saved ? 'Salvato' : 'Bozza';
+    find('[data-session-name]').textContent = session.title.trim() || 'Nuovo allenamento';
+    find('[data-save-label]').textContent = saved ? 'Salva modifiche' : 'Salva nell’archivio';
+    action('save').disabled = busy || (saved && !dirty);
+    action('save-as').hidden = !saved;
+    action('save-as').disabled = busy;
+    find('[data-save-note]').textContent = saved
+      ? 'Salva modifiche aggiorna questa seduta. Salva come copia crea una seduta separata.'
+      : 'La bozza entra nell’archivio solo quando premi Salva nell’archivio.';
   }
 
   function updateArchive(category = selectedCategory) {
@@ -639,9 +799,19 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       .map(label => new Option(label,label)));
     find('[data-archive-count]').textContent = loadingArchive ? '' : String(sessions.length);
 
-    const query = archiveSearch.value.trim().toLocaleLowerCase('it');
-    const rows = archive.open ? archiveSessions(sessions,selectedCategory)
-      .filter(row => row.title.toLocaleLowerCase('it').includes(query)) : [];
+    const normalizeSearch = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('it');
+    const query = normalizeSearch(archiveSearch.value.trim()).split(/\s+/).filter(Boolean);
+    const matches = archive.open ? archiveSessions(sessions,selectedCategory).filter(row => {
+      const haystack = normalizeSearch([row.title,row.category,row.training_date,row.training_date.split('-').reverse().join('/')].join(' '));
+      return query.every(word => haystack.includes(word));
+    }) : [];
+    const rows = matches.slice(0,archiveLimit);
+    const filtered = Boolean(query.length || selectedCategory);
+    action('archive-reset').hidden = !filtered;
+    action('archive-retry').hidden = !archiveError;
+    action('archive-more').hidden = rows.length >= matches.length;
+    find('[data-archive-results]').textContent = loadingArchive || !archive.open ? ''
+      : matches.length === 1 ? '1 allenamento' : matches.length + ' allenamenti';
     list.innerHTML = rows.length ? rows.map(row => {
       const label = trainingCategory(row.category) || 'Da riclassificare';
       const date = row.training_date.split('-').reverse().join('/');
@@ -651,7 +821,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         <span><strong>${escapeHtml(row.title)}</strong>
         <small>${escapeHtml(selectedCategory ? date : `${label} · ${date}`)}</small></span>
       </button>`;
-    }).join('') : `<p class="vut-meta">${loadingArchive ? 'Caricamento allenamenti…' : 'Nessun allenamento in questa categoria.'}</p>`;
+    }).join('') : `<p class="vut-meta">${loadingArchive ? 'Caricamento allenamenti…' : archiveError ? 'Archivio temporaneamente non disponibile.' : filtered ? 'Nessun allenamento corrisponde ai filtri.' : 'Nessun allenamento salvato.'}</p>`;
     list.querySelectorAll('canvas').forEach((thumbnail,index) => {
       drawField(thumbnailBoard,rows[index].preview,false,0,-1,null,undefined,1,null,undefined,[],true,null,null,thumbnailBoard,false,rows[index].pitch);
       thumbnail.getContext('2d').drawImage(thumbnailBoard,0,0,thumbnail.width,thumbnail.height);
@@ -659,6 +829,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     const saved = sessions.some(row => row.id === session.id);
     action('delete').disabled = busy || loadingArchive || !saved;
     action('copy').disabled = busy || loadingArchive || !saved;
+    updateSaveControls();
   }
 
   async function readSessions() {
@@ -924,12 +1095,13 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     drawPreviewFrame(elapsed,true);
   };
 
-  function renderPreview(context,plan,elapsed,{zoom,x:offsetX,y:offsetY},projection = context.canvas,showArrows = true,engine = null) {
+  function renderPreview(context,plan,elapsed,{zoom,x:offsetX,y:offsetY},projection = context.canvas,showArrows = true,engine = null, cinema = false) {
+    const is3d = !cinema && view3d;
     const actor=(ctx,x,y,scale,perspective,direction,bib,stride,number,movement,effort)=>engine?engine.player(x,y,scale,direction,bib,number,movement,effort):drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride,number,movement,effort);
     const ball=(ctx,x,y,scale)=>engine?engine.ball(x,y,scale):drawBall(ctx,x,y,scale);
     const unit = actorUnit(projection)*zoom;
     const at = (x,y,z) => {
-      const [px,py] = projectPoint(projection,view3d,angle,x,y,z);
+      const [px,py] = projectPoint(projection,is3d,angle,x,y,z);
       return [px*zoom+offsetX,py*zoom+offsetY];
     };
     if (showArrows) {
@@ -942,7 +1114,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         const rotation = (player.rotation || 0)*Math.PI/180;
         const [x,y] = at(player.x,player.y);
         const [tx,ty] = at(player.x+Math.cos(rotation),player.y+Math.sin(rotation));
-        actor(context,x,y,unit*(view3d ? 1.25 : 1.55),view3d,Math.atan2(ty-y,tx-x),bib,0,playerLabel(player));
+        actor(context,x,y,unit*(is3d ? 1.25 : 1.55),is3d,Math.atan2(ty-y,tx-x),bib,0,playerLabel(player));
         continue;
       }
       const {step,progress} = runnerPosition(steps,elapsed);
@@ -959,7 +1131,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         return Math.max(jump,phase < 1 ? Math.cos(phase*Math.PI/2) : 0);
       },0) : 0;
       const [groundX,groundY] = at(x,y);
-      const [px,py] = at(x,y,view3d ? rise*6 : 0);
+      const [px,py] = at(x,y,is3d ? rise*6 : 0);
       context.beginPath();
       context.ellipse(groundX,groundY+2*unit,9*unit,3*unit,0,0,Math.PI*2);
       context.fillStyle = '#102218a0';
@@ -999,11 +1171,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         direction += turn*weight*weight*(3-2*weight);
         kickStride = (kick.arrow.foot === 'right' ? 1 : -1)*weight;
       }
-      actor(context,px,(view3d ? py : py-rise*12*unit)-bounce*unit,
-        unit*(view3d ? 1.25 : 1.55),view3d,direction,bib,kickStride,
+      actor(context,px,(is3d ? py : py-rise*12*unit)-bounce*unit,
+        unit*(is3d ? 1.25 : 1.55),is3d,direction,bib,kickStride,
         playerLabel(player),kick ? 'kick' : movement,jump);
       // The Canvas label remains visible with the Pixi token and in exports.
-      if (kick && !view3d) {
+      if (kick && !is3d && !cinema) {
         context.save();
         context.font = `bold ${Math.round(13*unit)}px system-ui, sans-serif`;
         context.textAlign = 'center';
@@ -1024,6 +1196,16 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       const {x,y,segment,progress} = step.kind === 'conduzione' && dribblePosition
         ? dribblePosition : tracked;
       const [px,py] = at(x,y);
+      if (cinema && step.kind !== 'conduzione' && elapsed>step.start && elapsed<step.end) {
+        const previous = pointAlongRoute(step.route,Math.max(0,progress-95/step.duration));
+        const tail = at(previous.x,previous.y);
+        if(Math.hypot(px-tail[0],py-tail[1])>1){
+          const trace=context.createLinearGradient(...tail,px,py);
+          trace.addColorStop(0,'#ffe87600');trace.addColorStop(1,'#ffe876dd');
+          context.beginPath();context.moveTo(...tail);context.lineTo(px,py);
+          context.lineWidth=2.2*unit;context.lineCap='round';context.strokeStyle=trace;context.stroke();
+        }
+      }
       if (step.kind === 'conduzione') {
         const [ax,ay] = at(...segment.a);
         const [bx,by] = at(...segment.b);
@@ -1032,7 +1214,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         ball(context,px+(bx-ax)/length*lead,py+(by-ay)/length*lead,unit);
       } else ball(context,px,py,unit);
     }
-    if (plan.phases) {
+    if (plan.phases && !cinema) {
       const phase = plan.phases.findLast(phase => elapsed >= phase.start) ?? plan.phases[0];
       const size = Math.round(Math.min(context.canvas.width,context.canvas.height)*.045);
       context.font = `bold ${size}px system-ui, sans-serif`;
@@ -1927,22 +2109,38 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
   }
 
-  async function perform(message, work) {
+  async function perform(message, work, failure = 'Operazione non riuscita. Riprova.') {
     setBusy(true);
     status.textContent = message;
     try {
       await work();
     } catch (error) {
       console.error(error);
-      status.textContent = 'Operazione non riuscita. Riprova.';
+      status.textContent = failure;
     } finally {
       if (host.isConnected) setBusy(false);
     }
   }
 
   archive.ontoggle = () => { if (archive.open) updateArchive(); };
-  archiveCategory.onchange = () => updateArchive(archiveCategory.value);
-  archiveSearch.oninput = () => updateArchive();
+  archiveCategory.onchange = () => { archiveLimit = archivePageSize; updateArchive(archiveCategory.value); };
+  archiveSearch.oninput = () => { archiveLimit = archivePageSize; updateArchive(); };
+  savePanel.ontoggle = () => action('save-panel').setAttribute('aria-expanded',String(savePanel.open));
+
+  async function loadArchive() {
+    loadingArchive = true;
+    archiveError = false;
+    updateArchive();
+    try {
+      await readSessions();
+    } catch (error) {
+      archiveError = true;
+      console.error(error);
+    } finally {
+      loadingArchive = false;
+      if (host.isConnected) updateArchive();
+    }
+  }
 
   function openSavedSession(id) {
     if (id === session.id) {
@@ -2113,6 +2311,26 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       case 'preview-reset':
         stopPreview();
         break;
+      case 'save-panel':
+        savePanel.open = !savePanel.open;
+        if (savePanel.open) savePanel.scrollIntoView({block:'nearest'});
+        break;
+      case 'archive-reset':
+        archiveSearch.value = '';
+        archiveLimit = archivePageSize;
+        updateArchive('');
+        archiveSearch.focus();
+        break;
+      case 'archive-retry':
+        if (!loadingArchive) void loadArchive();
+        break;
+      case 'archive-more': {
+        const firstNewItem = list.children.length;
+        archiveLimit += archivePageSize;
+        updateArchive();
+        list.children[firstNewItem]?.focus();
+        break;
+      }
       case 'new':
         if (!dirty || confirm('Abbandonare le modifiche non salvate?')) {
           const next = newSession();
@@ -2164,6 +2382,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         void exportPdf();
         break;
       case 'save':
+      case 'save-as': {
+        const asCopy = button.dataset.action === 'save-as';
+        const updating = !asCopy && sessions.some(row => row.id === session.id);
         if (!validSession()) return;
         if (!trainingCategory(session.category)) {
           status.textContent = 'Inserisci una categoria di allenamento, per esempio Tattica.';
@@ -2171,21 +2392,30 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
           field('category').focus();
           return;
         }
-        void perform('Salvataggio…', async () => {
-          const {id,title,training_date,category} = session;
+        void perform(asCopy ? 'Salvataggio copia…' : 'Salvataggio…', async () => {
+          const {title,training_date,category} = session;
+          const id = asCopy ? crypto.randomUUID() : session.id;
           const key = categoryKey(category);
-          const row = {id,title:title.trim(),training_date,category:categories.get(key)?.label ?? trainingCategory(category)};
-          const {error} = await client.from(table).upsert({...session,...row,updated_at:new Date().toISOString()}).select('id').single();
+          const name = asCopy ? title.trim().slice(0,112).trimEnd() + ' (copia)' : title.trim();
+          const row = {id,title:name,training_date,category:categories.get(key)?.label ?? trainingCategory(category)};
+          const record = {...row,exercises:structuredClone(session.exercises),updated_at:new Date().toISOString()};
+          const query = updating
+            ? client.from(table).update({title:record.title,training_date,category:record.category,exercises:record.exercises,updated_at:record.updated_at}).eq('id',id)
+            : client.from(table).insert(record);
+          const {error} = await query.select('id').single();
           if (error) throw error;
-          markDirty(false);
-          sessions = [{...row,...sessionPreview(structuredClone(session.exercises))}, ...sessions.filter(saved => saved.id !== id)]
+          sessions = [{...row,...sessionPreview(record.exercises)}, ...sessions.filter(saved => saved.id !== id)]
             .sort((a,b) => b.training_date.localeCompare(a.training_date));
-          session.category = row.category;
+          session = {...session,...row};
+          field('title').value = row.title;
           field('category').value = row.category;
-          updateArchive(categoryKey(row.category));
-          status.textContent = 'Seduta salvata.';
-        });
+          markDirty(false);
+          updateArchive();
+          status.textContent = asCopy ? 'Copia salvata. L’originale non è stato modificato.'
+            : updating ? 'Modifiche salvate.' : 'Allenamento salvato nell’archivio.';
+        }, 'Salvataggio non riuscito. Le modifiche restano nella seduta aperta. Riprova.');
         break;
+      }
       case 'delete':
         if (!sessions.some(row => row.id === session.id) || !confirm('Eliminare definitivamente questa seduta?')) return;
         void perform('Eliminazione…', async () => {
@@ -2329,15 +2559,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   setBoardOrientation();
   changeSession(session);
-  try {
-    await readSessions();
-  } catch (error) {
-    console.error(error);
-    if (!status.textContent) status.textContent = 'Archivio sedute temporaneamente non disponibile.';
-  } finally {
-    loadingArchive = false;
-    if (host.isConnected) updateArchive();
-  }
+  await loadArchive();
 }
 
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
@@ -2757,6 +2979,27 @@ function drawProgressionArrows(context,plan,elapsed,at,unit) {
     context.stroke();
   }
   context.restore();
+}
+
+export function coordinationDemo() {
+  const main={type:'player',id:'demo-runner',number:10,x:53,y:13,bib:'red'};
+  const support={type:'player',id:'demo-support',number:8,x:54,y:49,bib:'blue'};
+  const coach={type:'coach',id:'demo-coach',x:76,y:11,bib:'none'};
+  const run=(player,x,y,end,movement='run',speed=1)=>({type:'run',actorId:player.id,x,y,end,movement,speed});
+  return {demo:true,title:'Coordinazione e finalizzazione',pitchCrop:'right',pitchFormat:'11',objects:[
+    main,support,coach,{type:'player',x:96,y:32,number:1,bib:'yellow'},
+    {type:'ball',x:76,y:11},{type:'ladder',x:61,y:13,rotation:90},
+    ...[59,63,67].map(x=>({type:'hurdle',x,y:49,rotation:90,height:15})),
+    ...[19,23,27,31].map((y,i)=>({type:'hoop',x:70,y,color:i%2?'red':'blue'})),
+    ...[75,79,83,87].map(x=>({type:'cone',x,y:32})),
+    run(main,53,13,[70,13],'high'),
+    run(main,70,13,[70,32],'hops'),
+    run(main,70,32,[89,32],'slalom'),
+    run(support,54,49,[72,49],'jumps'),
+    run(support,72,49,[87,44]),
+    {type:'pass',x:76,y:11,end:[89,32],actorId:coach.id,receiverId:main.id,receiveAtEnd:true,speed:1.5},
+    {type:'shot',x:89,y:32,end:[100,29],actorId:main.id,speed:1.5}
+  ]};
 }
 
 export function previewPlan(objects) {
@@ -3683,6 +3926,14 @@ function drawField(canvas, objects, perspective, angle, selected, routeStart, vi
         path(ring(x,y,1.38),color,'#223b34',2);
         path(ring(x,y,.5),'#174433');
       }
+    } else if (type === 'hoop') {
+      const [px,py] = project(x,y);
+      const radius = Math.max(8,Math.min(w,h)*.019);
+      ctx.beginPath();
+      ctx.arc(px,py,radius,0,Math.PI*2);
+      ctx.lineWidth=4.5;
+      ctx.strokeStyle=discColors[colorKey(discColors,entry.color,'blue')][1];
+      ctx.stroke();
     } else if (type === 'pole') {
       path(ring(x,y,1.2),'#ffc95a','#4e3320',4);
       if (perspective) prop([[0,0,0],[0,0,6]],null,'#ffc95a',7);
