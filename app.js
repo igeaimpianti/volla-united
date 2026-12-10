@@ -1,6 +1,6 @@
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
-import {bindCaricatureDownload} from './caricature-download.js?v=1';
+import {bindCaricatureDownload} from './caricature-download.js?v=2';
 import {getCalendarFixtures,calendarPage,bindCalendarPage,bindCalendarEdits,weekendDashboard,isCalendarUser,resetCalendarHome} from './calendari.js';
 import {mountTrainingPro} from './training-pro-studio.js?v=20261210-equipment';
 import {canUseTraining,mountTraining} from './allenamento.js?v=20261201-training-pro-v15';
