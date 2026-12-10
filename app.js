@@ -1955,7 +1955,7 @@ function vuBindPrivateCrops(){
  vuRefreshCropPanel();
 }
 function vuCrestCardPanel(){
- return '<details class="panel"><summary>Copia privata con stemma corretto</summary><p class="muted">Solo per revisioni già verificate: l’originale e la foto sul sito restano invariati.</p><form id="vu-crest-card-form"><label>File di revisione PNG <input type="file" name="card" accept="image/png" required></label><button type="submit" class="btn">Verifica e carica copia</button><p role="status" aria-live="polite"></p></form></details>';
+ return '<details class="panel"><summary>Copia privata con stemma corretto</summary><p class="muted">Solo per revisioni già verificate: l’originale e la foto sul sito restano invariati.</p><form id="vu-crest-card-form"><label>File di revisione PNG <input type="file" name="card" accept="image/png" required multiple></label><button type="submit" class="btn">Verifica e carica copie</button><p role="status" aria-live="polite"></p></form></details>';
 }
 function vuCrestDisplayPath(p){
  if(p.card_storage_path===p.player_id+'/card.png' && p.crest_source_updated_at && p.crest_source_updated_at===p.updated_at
@@ -1986,6 +1986,22 @@ async function vuStoreCrestCard(file,client=sb,role=me?.role){
  if(saved.error || saved.data?.length!==1)throw Error('Copia non attivata: la foto è cambiata o non è più accessibile.');
  return {id,path};
 }
+function vuRunCrestBatch(files,storeCard,progress){
+ return (async()=>{
+  let done=0;const messages=[];
+  for(const [index,file] of files.entries()){
+   progress('Verifica '+(index+1)+' di '+files.length+'…');
+   try{
+    const {id,path}=await storeCard(file);
+    for(const key of vuPhotoUrlCache.keys())if(key.startsWith(path+'|'))vuPhotoUrlCache.delete(key);
+    done++;
+    const p=players.find(x=>x.id===id);
+    messages.push('Copia privata attivata'+(p?' per '+fullName(p):'')+'.');
+   }catch(error){messages.push('File '+(index+1)+': '+(error?.message||'copia non attivata.'));}
+  }
+  return {done,summary:done+'/'+files.length+' attive. '+messages.join(' ')+' Originali invariati.'};
+ })();
+}
 function vuBindCrestCardPanel(){
  const form=$('#vu-crest-card-form');
  if(!form||me?.role!=='admin')return;
@@ -1993,15 +2009,15 @@ function vuBindCrestCardPanel(){
   e.preventDefault();
   const button=form.querySelector('button'),status=form.querySelector('[role=status]'),input=form.elements.card;
   if(button.disabled)return;
-  button.disabled=true;status.textContent='Verifico il file originale…';
-  try{
-   const {id,path}=await vuStoreCrestCard(input.files[0]);
-   for(const key of vuPhotoUrlCache.keys())if(key.startsWith(path+'|'))vuPhotoUrlCache.delete(key);
-   const p=players.find(x=>x.id===id);
-   status.textContent='Copia privata attivata'+(p?' per '+fullName(p):'')+'. L’originale non è stato modificato.';
-   input.value='';
-  }catch(err){status.textContent=err?.message||'Copia non attivata.';}
-  finally{button.disabled=false;}
+  const files=Array.from(input.files||[]);
+  if(!files.length||files.length>12){
+   status.textContent='Seleziona da 1 a 12 file di revisione PNG.';
+   return;
+  }
+  button.disabled=true;input.disabled=true;
+  const result=await vuRunCrestBatch(files,vuStoreCrestCard,progress=>{status.textContent=progress;});
+  status.textContent=result.summary;
+  input.value='';input.disabled=false;button.disabled=false;
  };
 }
 const vuPhotoUrlCache=new Map();
