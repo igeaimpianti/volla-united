@@ -2463,7 +2463,24 @@ function vuShowParentCredentials(credentials){
  const panel=document.createElement('div');panel.className='panel';panel.style.cssText='width:100%;max-width:440px;max-height:90vh;overflow:auto;background:#211921;color:white;padding:20px;border-radius:16px';
  panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Credenziali genitore');
  panel.innerHTML='<div style="font-size:12px;font-weight:800;letter-spacing:1.5px;color:#ff5266">⚽ VOLLA UNITED ACADEMY</div><h2 style="margin:8px 0 16px;font-size:23px">Credenziali genitore</h2><div style="border-top:1px solid #ffffff25;padding-top:16px;display:grid;gap:14px"><div><small style="color:#c9c1c9">Nome genitore</small><div style="font-size:17px;font-weight:700;overflow-wrap:anywhere">'+esc(credentials.name||'')+'</div></div><div><small style="color:#c9c1c9">Username</small><div style="font-size:17px;font-weight:700;overflow-wrap:anywhere;user-select:text">'+esc(credentials.username)+'</div></div><div><small style="color:#c9c1c9">Password temporanea</small><div style="font-size:19px;font-weight:700;overflow-wrap:anywhere;user-select:text">'+esc(credentials.password)+'</div></div></div><textarea hidden readonly aria-label="Credenziali" style="width:100%;min-height:145px;font-size:16px;margin-top:12px"></textarea><div style="display:grid;gap:10px;margin-top:22px"><button type="button" class="btn" style="width:100%;min-height:48px" data-copy>📋 Copia credenziali</button><button type="button" class="btn" style="width:100%;min-height:48px;background:#168b48;color:white;border:0" data-share>Condividi su WhatsApp</button><button type="button" class="btn alt" style="width:100%;min-height:44px" data-close>Chiudi</button></div><p role="status" style="font-size:13px;margin:10px 0 0;text-align:center" aria-live="polite"></p><p style="font-size:12px;color:#c9c1c9;text-align:center;margin:8px 0 0">Consegna le credenziali privatamente.</p>';
- const message='Volla United Academy\nApp: https://app.vollaunitedacademy.com\nUsername: '+credentials.username+'\nPassword: '+credentials.password;
+ const message=[
+  '*Volla United Academy ⚽*',
+  'Ecco le credenziali per accedere all’app.',
+  'https://app.vollaunitedacademy.com',
+  '',
+  'Nome utente: '+credentials.username,
+  'Password temporanea: '+credentials.password,
+  '',
+  '*1. Installa l’app*',
+  'iPhone: apri il link con Safari, tocca Condividi → Aggiungi alla schermata Home. Se vedi «Apri come app web», attivalo e tocca Aggiungi.',
+  'Android: apri il link con Chrome, tocca ⋮ → Aggiungi a schermata Home → Installa.',
+  '',
+  '*2. Primo accesso*',
+  'Apri l’app dall’icona Volla United e cambia la password temporanea quando richiesto.',
+  '',
+  '*3. Secondo accesso*',
+  'Accedi con la nuova password, tocca «Attiva notifiche» e scegli «Consenti».'
+ ].join('\n');
  const area=panel.querySelector('textarea');area.value=message;const status=panel.querySelector('[role=status]');
  panel.querySelector('[data-copy]').onclick=async()=>{try{if(!navigator.clipboard?.writeText)throw Error();await navigator.clipboard.writeText(message);status.textContent='Credenziali copiate';}catch(_){area.hidden=false;area.focus();area.select();area.setSelectionRange(0,area.value.length);let ok=false;try{ok=document.execCommand('copy')}catch(_){}if(ok)area.hidden=true;status.textContent=ok?'Credenziali copiate':'Testo selezionato: usa il comando Copia del telefono.';}};
  panel.querySelector('[data-share]').onclick=()=>{window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');};
