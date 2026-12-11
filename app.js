@@ -332,14 +332,59 @@ async function vuRefreshSingleResponse(matchId,playerId){
 function vuResponseFor(matchId,playerId){return vuCallupResponses.find(r=>r.match_id===matchId&&r.player_id===playerId)?.response||'none'}
 function vuCallupSummary(m){
  const ids=m.player_ids||[],present=ids.filter(id=>vuResponseFor(m.id,id)==='present').length,absent=ids.filter(id=>vuResponseFor(m.id,id)==='absent').length,pending=ids.length-present-absent;
- return `<div class="vu-confirm-summary"><span>✅ ${present} CONFERMATI</span><span>❌ ${absent} ASSENTI</span><span>⏳ ${pending} IN ATTESA</span></div>`;
+ return `<div class="vu-confirm-summary" data-callup-summary="${esc(m.id)}"><span>✅ ${present} CONFERMATI</span><span>❌ ${absent} ASSENTI</span><span>⏳ ${pending} IN ATTESA</span></div>`;
 }
 const vuResponseLabel=r=>r==='present'?'✅ PRESENZA CONFERMATA':r==='absent'?'❌ ASSENZA CONFERMATA':'⏳ IN ATTESA';
 function vuCallupRoster(m){
  const ids=m.player_ids||[],groups=[['present','✅ CONFERMATI'],['absent','❌ ASSENTI'],['none','⏳ IN ATTESA']];
- return `<section class="panel vu-callup-manager" id="vu-callup-detail"><h3>👥 GESTIONE CONFERME</h3><p><strong>${esc(upper(isTournament(m)?m.tournament_name||'TORNEO':m.opponent||'PARTITA'))}</strong></p><p class="muted">${esc(dateIt(m.match_date))} · ${esc(upper(cats.find(c=>c.id===m.category_id)?.name||''))} · ${ids.length} CONVOCATI</p>${vuCallupSummary(m)}<p class="muted">LE CONFERME SONO LE RISPOSTE DEI GENITORI, NON LE PRESENZE EFFETTIVE IN CAMPO.</p>${groups.map(([status,title])=>{const group=ids.filter(id=>vuResponseFor(m.id,id)===status).map(id=>players.find(p=>p.id===id)).filter(Boolean).sort(sortPlayers);return `<div class="vu-confirm-group"><h4>${title} · ${group.length}</h4>${group.map(p=>`<div class="vu-confirm-player"><strong>${esc(upper(fullName(p)))}</strong><small>${esc(upper(cats.find(c=>c.id===p.category_id)?.name||''))} · ${esc(vuResponseLabel(status))}</small></div>`).join('')||'<p class="muted">NESSUN CALCIATORE</p>'}</div>`}).join('')}<button type="button" class="btn alt sm" data-refresh-callup="${esc(m.id)}">↻ AGGIORNA RISPOSTE</button></section>`;
+ return `<section class="panel vu-callup-manager" id="vu-callup-detail"><h3>👥 GESTIONE CONFERME</h3><p><strong>${esc(upper(isTournament(m)?m.tournament_name||'TORNEO':m.opponent||'PARTITA'))}</strong></p><p class="muted">${esc(dateIt(m.match_date))} · ${esc(upper(cats.find(c=>c.id===m.category_id)?.name||''))} · ${ids.length} CONVOCATI</p>${vuCallupSummary(m)}<p class="muted">LE CONFERME INDICANO LA DISPONIBILITÀ ALLA CONVOCAZIONE, NON LE PRESENZE EFFETTIVE IN CAMPO.</p>${groups.map(([status,title])=>{const group=ids.filter(id=>vuResponseFor(m.id,id)===status).map(id=>players.find(p=>p.id===id)).filter(Boolean).sort(sortPlayers);return `<div class="vu-confirm-group"><h4>${title} · ${group.length}</h4>${group.map(p=>`<div class="vu-confirm-player"><strong>${esc(upper(fullName(p)))}</strong><small>${esc(upper(cats.find(c=>c.id===p.category_id)?.name||''))} · ${esc(vuResponseLabel(status))}</small>${vuCallupCorrectionButton(m,p,status)}</div>`).join('')||'<p class="muted">NESSUN CALCIATORE</p>'}</div>`}).join('')}<button type="button" class="btn alt sm" data-refresh-callup="${esc(m.id)}">↻ AGGIORNA RISPOSTE</button></section>`;
 }
-function vuWireCallupRefresh(host){host?.querySelectorAll('[data-refresh-callup]').forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{await vuLoadCallupResponses();const m=matches.find(x=>x.id===btn.dataset.refreshCallup);if(m){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host)}}finally{btn.disabled=false}})}
+function vuCanCorrectCallup(m){
+ return m?.status==='published'&&(me?.role==='admin'||(me?.role==='coach'&&access.some(a=>a.category_id===m.category_id)));
+}
+function vuCallupCorrectionButton(m,p,status){
+ if(!vuResponsesLoaded||status==='none'||!vuCanCorrectCallup(m))return '';
+ const next=status==='present'?'absent':'present';
+ return `<button type="button" class="btn alt sm" style="align-self:flex-start;min-height:44px" data-correct-callup="${esc(m.id)}" data-response-player="${esc(p.id)}" data-next-response="${next}" aria-label="${esc('Segna '+fullName(p)+' come '+(next==='present'?'presente':'assente'))}">${next==='present'?'Segna presente':'Segna assente'}</button>`;
+}
+function vuWireCallupRefresh(host){
+ const paint=m=>{
+  if(!host?.isConnected||!host.querySelector(`[data-refresh-callup="${CSS.escape(m.id)}"]`))return;
+  host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);
+  document.querySelectorAll('[data-callup-summary]').forEach(el=>{
+   if(el.dataset.callupSummary===m.id&&!host.contains(el)){
+    el.outerHTML=vuCallupSummary(m);
+   }
+  });
+ };
+ const lock=(value)=>host.querySelectorAll('[data-refresh-callup],[data-correct-callup]').forEach(b=>b.disabled=value);
+ host?.querySelectorAll('[data-refresh-callup]').forEach(btn=>btn.onclick=async()=>{
+  lock(true);try{
+   const m=matches.find(x=>x.id===btn.dataset.refreshCallup);
+   if(await vuLoadCallupResponses()){if(m)paint(m)}else toast('Impossibile aggiornare le risposte. Riprova.');
+  }finally{lock(false)}
+ });
+ host?.querySelectorAll('[data-correct-callup]').forEach(btn=>btn.onclick=async()=>{
+  const {correctCallup:matchId,responsePlayer:playerId,nextResponse:response}=btn.dataset;
+  const m=matches.find(x=>x.id===matchId);
+  const old=vuCallupResponses.find(r=>r.match_id===matchId&&r.player_id===playerId);
+  if(!vuCanCorrectCallup(m)||!m.player_ids?.includes(playerId)||!old?.responded_at||old.response===response||!['present','absent'].includes(response))return;
+  lock(true);
+  try{
+   const {data,error}=await sb.rpc('vu_staff_correct_callup',{p_match_id:matchId,p_player_id:playerId,p_response:response,p_expected_at:old.responded_at});
+   if(error)throw error;
+   if(data?.[0]?.response!==response||!data[0].responded_at)throw Error('Salvataggio non verificato');
+   vuCallupResponses=vuCallupResponses.filter(r=>r.match_id!==matchId||r.player_id!==playerId);
+   vuCallupResponses.push({match_id:matchId,player_id:playerId,...data[0]});
+   paint(m);toast(response==='present'?'Presenza aggiornata':'Assenza aggiornata');
+  }catch(e){
+   if(e?.code==='40001'){
+    if(await vuRefreshSingleResponse(matchId,playerId))paint(m);
+    toast('La risposta era già cambiata. Controlla lo stato e riprova.');
+   }else toast('Impossibile modificare la risposta. Riprova.');
+  }finally{lock(false)}
+ });
+}
 async function vuOpenParentCallup(m,playerId){
  if(me?.role!=='parent'||!m||!m.player_ids?.includes(playerId)||!players.some(p=>p.id===playerId))return toast('Convocazione non disponibile per questo bambino');
  if(!await vuRefreshSingleResponse(m.id,playerId))return;
