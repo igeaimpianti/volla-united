@@ -821,56 +821,14 @@ const detailOf=id=>playerDetails.find(d=>d.player_id===id)||{};
 const playerFigc=p=>String(detailOf(p?.id).figc_number||'').trim();
 const playerFigcCard=p=>String(detailOf(p?.id).figc_card_number||'').trim();
 async function loadPlayerDetails(){const r=await sb.from('player_details').select('*');if(r.error){console.warn('Dettagli giocatori:',r.error);playerDetails=[];toast('Configura la tabella player_details su Supabase');return}playerDetails=r.data||[]}
-const vuRosterThumbnailPilotCategory='168dc57d-308f-48d0-85ba-9086c06e1809'; // 2019 only
-let vuRosterThumbnailObserver;
 function vuRosterPhoto(id){
  const url=photoOf(id);
- const photo=playerPhotos.find(x=>x.player_id===id);
- const usePreview=currentCat===vuRosterThumbnailPilotCategory&&photo?.updated_at&&photo.roster_preview_at===photo.updated_at;
- const attrs=' class="vu-roster-photo" alt="" width="34" height="34" loading="lazy" decoding="async"';
- if(usePreview)return '<img'+attrs+' data-vu-roster-preview="'+esc(id)+'">';
- return url?'<img'+attrs+' src="'+esc(url)+'">':'';
+ return url?'<img class="vu-roster-photo" src="'+esc(url)+'" alt="" width="34" height="34" loading="lazy" decoding="async">':'';
 }
 function vuBindRosterPhotos(root){
- vuRosterThumbnailObserver?.disconnect();
- const loadPreview=async img=>{
-  if(!img.isConnected||currentCat!==vuRosterThumbnailPilotCategory)return;
-  const id=img.dataset.vuRosterPreview;
-  const photo=playerPhotos.find(x=>x.player_id===id);
-  const updated=photo?.updated_at;
-  let src='';
-  if(updated&&photo.roster_preview_at===updated){
-   try{
-    const {data,error}=await sb.from('player_photos').select('roster_preview')
-     .eq('player_id',id).eq('updated_at',updated).eq('roster_preview_at',updated).maybeSingle();
-    const preview=data?.roster_preview;
-    if(!error&&typeof preview==='string'&&preview.length<=32768&&/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(preview))src=preview;
-   }catch{}
-  }
-  if(!img.isConnected||currentCat!==vuRosterThumbnailPilotCategory||
-      playerPhotos.find(x=>x.player_id===id)?.updated_at!==updated)return;
-  if(src||photoOf(id))img.src=src||photoOf(id);
-  else img.remove();
- };
- const pending=root.querySelectorAll('.vu-roster-photo[data-vu-roster-preview]');
- if(pending.length&&typeof IntersectionObserver==='function'){
-  vuRosterThumbnailObserver=new IntersectionObserver((entries,observer)=>{
-   for(const entry of entries)if(entry.isIntersecting){
-    observer.unobserve(entry.target);
-    void loadPreview(entry.target);
-   }
-  },{rootMargin:'48px'});
- }
  root.querySelectorAll('.vu-roster-photo').forEach(img=>{
-  img.addEventListener('error',()=>{
-   const fallback=img.dataset.vuRosterPreview&&photoOf(img.dataset.vuRosterPreview);
-   if(fallback&&img.getAttribute('src')!==fallback)img.src=fallback;
-   else img.remove();
-  });
-  if(img.dataset.vuRosterPreview){
-   if(typeof IntersectionObserver==='function')vuRosterThumbnailObserver.observe(img);
-   else void loadPreview(img);
-  }else if(img.complete&&!img.naturalWidth)img.remove();
+  img.addEventListener('error',()=>img.remove(),{once:true});
+  if(img.complete&&!img.naturalWidth)img.remove();
  });
 }
 const roster=()=>`<style>
