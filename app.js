@@ -2091,7 +2091,7 @@ function vuBindCrestCardPanel(){
 }
 const vuPhotoUrlCache=new Map();
 async function loadFamilyData(){
-  const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path,roster_preview_at,crest_source_updated_at,crest_source_path');
+  const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path,roster_preview_at,crest_source_updated_at,crest_source_path,download_use_official_card');
   vuRosterApprovalsReady=false;vuRosterApprovals=new Set();
   if(me?.role==='admin'){
     const pub=await sb.from('vu_roster_photo_approvals').select('player_id');
@@ -2488,27 +2488,34 @@ function vuCanDownloadPlayerPhoto(p){
  if(me.role==='parent')return players.some(x=>x.id===p.id);
  return me.role==='admin'||(me.role==='coach'&&permitted().includes(p.category_id));
 }
+function vuPlayerPhotoDownloadPath(record){
+ if(!record?.storage_path)return '';
+ return record.download_use_official_card===true?vuCrestDisplayPath(record):record.storage_path;
+}
 function vuPhotoDownloadButton(p){
  if(!vuCanDownloadPlayerPhoto(p))return '';
+ const record=playerPhotos.find(x=>x.player_id===p.id);
+ const label=record&&vuPlayerPhotoDownloadPath(record)!==record.storage_path?'Scarica foto ufficiale':'Scarica foto originale';
  const category=String(cats.find(c=>c.id===p.category_id)?.name||'').trim().toUpperCase();
  const caricature=/^(2016|2017|2018|2019|2020|2021|2022)([^0-9]|$)/.test(category)
   ? `<button hidden type="button" class="vu-photo-download vu-caricature-download" data-download-player-caricature="${esc(p.id)}" aria-label="Scarica caricatura di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> SCARICA CARICATURA</button>` : '';
- return `<div class="vu-photo-download-wrap"><button type="button" class="vu-photo-download" data-download-player-photo="${esc(p.id)}" aria-label="Scarica foto originale di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> SCARICA FOTO ORIGINALE</button>${caricature}</div>`;
+ return `<div class="vu-photo-download-wrap"><button type="button" class="vu-photo-download" data-download-player-photo="${esc(p.id)}" aria-label="${label} di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> ${label.toUpperCase()}</button>${caricature}</div>`;
 }
 async function vuDownloadPlayerPhoto(playerId,button){
  const p=players.find(x=>x.id===playerId);
  if(!vuCanDownloadPlayerPhoto(p))return toast('Non autorizzato a scaricare questa foto');
  const record=playerPhotos.find(x=>x.player_id===playerId);
- if(!record?.storage_path)return toast('Foto originale non disponibile');
+ const path=vuPlayerPhotoDownloadPath(record);
+ if(!path)return toast('Foto non disponibile');
  if(button.disabled)return;
  button.disabled=true;
  const old=button.innerHTML;
  button.textContent='⏳ PREPARAZIONE FOTO...';
  try{
-  const {data:blob,error}=await sb.storage.from('volla-player-photos').download(record.storage_path);
+  const {data:blob,error}=await sb.storage.from('volla-player-photos').download(path);
   if(error)throw error;
   if(!blob)throw Error('File non disponibile');
-  const ext=(record.storage_path.split('.').pop()||'jpg').toLowerCase();
+  const ext=(path.split('.').pop()||'jpg').toLowerCase();
   const safeExt=['jpg','jpeg','png','webp'].includes(ext)?ext:'jpg';
   const name=`VOLLA_UNITED_${upper(p.last_name||'CALCIATORE').replace(/[^A-Z0-9]+/g,'_')}_${upper(p.first_name||'').replace(/[^A-Z0-9]+/g,'_')}.${safeExt}`;
   const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -2526,7 +2533,7 @@ async function vuDownloadPlayerPhoto(playerId,button){
     const panel=document.createElement('div');
     panel.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#000b;display:grid;place-items:center;padding:20px';
     const box=document.createElement('div');box.style.cssText='background:#21151f;color:white;padding:24px;border-radius:16px;max-width:360px';
-    const info=document.createElement('p');info.textContent='Foto originale pronta. Tocca Salva foto e scegli Salva immagine.';
+    const info=document.createElement('p');info.textContent='Foto pronta. Tocca Salva foto e scegli Salva immagine.';
     const save=document.createElement('button');save.className='btn';save.textContent='Salva foto';
     const cancel=document.createElement('button');cancel.className='btn alt';cancel.textContent='Annulla';
     save.onclick=async()=>{try{await share();panel.remove()}catch(e){if(e.name!=='AbortError'){download();panel.remove()}}};
