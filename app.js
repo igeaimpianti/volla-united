@@ -2517,7 +2517,7 @@ function vuPhotoDownloadButton(p){
  const record=playerPhotos.find(x=>x.player_id===p.id);
  const label=record&&vuPlayerPhotoDownloadPath(record)!==record.storage_path?'Scarica foto ufficiale':'Scarica foto originale';
  const category=String(cats.find(c=>c.id===p.category_id)?.name||'').trim().toUpperCase();
- const caricature=/^(2016|2017|2018|2019|2020|2021|2022)([^0-9]|$)/.test(category)
+ const caricature=(category==='2013 REGIONALI'||/^(2016|2017|2018|2019|2020|2021|2022)([^0-9]|$)/.test(category))
   ? `<button hidden type="button" class="vu-photo-download vu-caricature-download" data-download-player-caricature="${esc(p.id)}" aria-label="Scarica caricatura di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> SCARICA CARICATURA</button>` : '';
  return `<div class="vu-photo-download-wrap"><button type="button" class="vu-photo-download" data-download-player-photo="${esc(p.id)}" aria-label="${label} di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> ${label.toUpperCase()}</button>${caricature}</div>`;
 }
