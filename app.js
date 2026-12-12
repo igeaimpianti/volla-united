@@ -43,44 +43,57 @@ let vuResponseSaving=false;
 const VU_VAPID_PUBLIC_KEY='BDEBTIz1Y5JOw4sv_XCTIz15de3yXzV8u7h92j47jktL2iBK_qM_b11fHqCZ3P8FO8zjBm9Jzg2i_y0aw8Na14I';
 function vuDecodeVapid(s){const pad='='.repeat((4-s.length%4)%4);const raw=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
 let vuPushActive=false;
-let vuDeviceSubscribed=false;
-let vuRegisteredPushDevices=0;
+const vuPushBlockedHelp='Notifiche bloccate su questo dispositivo. Su iPhone controlla Impostazioni → Notifiche → Volla United Academy. Se non compare, prova a riaggiungere l’app alla schermata Home da Safari.';
+const vuPushUnsupportedHelp='Su iPhone aggiungi Volla United Academy alla schermata Home da Safari, poi aprila dall’icona e tocca Attiva notifiche. Le notifiche web richiedono iOS 16.4 o successivo.';
+function vuPushDeviceState(){
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return 'unsupported';
+ if(Notification.permission==='denied')return 'blocked';
+ return Notification.permission==='granted'&&vuPushActive?'active':'available';
+}
 async function vuCheckPush(){
  vuPushActive=false;
- vuDeviceSubscribed=false;
- vuRegisteredPushDevices=0;
- if(!['parent','coach','admin'].includes(me?.role)||!sb)return;
+ const userId=me?.id;
+ if(!['parent','coach','admin'].includes(me?.role)||!userId||!sb||vuPushDeviceState()!=='available'||Notification.permission!=='granted')return;
  try{
-  const {data,error}=await sb.from('push_subscriptions').select('endpoint').eq('user_id',me.id);
-  if(error)throw error;
-  vuRegisteredPushDevices=data?.length||0;
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)||Notification.permission!=='granted')return;
   const reg=await navigator.serviceWorker.ready;
   const sub=await reg.pushManager.getSubscription();
-  if(!sub)return;
-  vuDeviceSubscribed=true;
-  vuPushActive=!!data?.some(x=>x.endpoint===sub.endpoint);
+  if(!sub||me?.id!==userId)return;
+  const {data,error}=await sb.from('push_subscriptions').select('endpoint').eq('user_id',userId).eq('endpoint',sub.endpoint).limit(1);
+  if(error)throw error;
+  if(me?.id===userId)vuPushActive=!!data?.some(x=>x.endpoint===sub.endpoint);
  }catch(e){console.warn('Verifica iscrizione push:',e)}
 }
 async function vuEnablePush(){
+ const state=vuPushDeviceState();
+ if(state==='active')return toast('Notifiche già attive su questo dispositivo');
+ if(state==='blocked')return toast(vuPushBlockedHelp);
+ if(state==='unsupported')return toast(vuPushUnsupportedHelp);
+ const userId=me?.id;
+ if(!userId)return;
  const button=document.querySelector('#vu-enable-push');if(button)button.disabled=true;
  try{
-  if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw Error('Notifiche push non supportate su questo dispositivo. Su iPhone installa la PWA nella schermata Home.');
-  const permission=await Notification.requestPermission();
-  if(permission!=='granted')throw Error('Permesso notifiche non concesso. Controlla le impostazioni del dispositivo.');
+  const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+  if(permission==='denied'){render();return toast(vuPushBlockedHelp);}
+  if(permission!=='granted')return toast('Notifiche non attivate. Puoi riprovare quando vuoi.');
   const registration=await navigator.serviceWorker.ready;
-  const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vuDecodeVapid(VU_VAPID_PUBLIC_KEY)});
+  if(me?.id!==userId)return;
+  const subscription=(await registration.pushManager.getSubscription())||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vuDecodeVapid(VU_VAPID_PUBLIC_KEY)});
+  if(me?.id!==userId)return;
   const json=subscription.toJSON();
-  const {error}=await sb.from('push_subscriptions').upsert({user_id:me.id,endpoint:json.endpoint,p256dh:json.keys.p256dh,auth_key:json.keys.auth,updated_at:new Date().toISOString()},{onConflict:'endpoint'});
+  const {error}=await sb.from('push_subscriptions').upsert({user_id:userId,endpoint:json.endpoint,p256dh:json.keys.p256dh,auth_key:json.keys.auth,updated_at:new Date().toISOString()},{onConflict:'endpoint'});
   if(error)throw error;
+  if(me?.id!==userId)return;
   vuPushActive=true;
-  vuDeviceSubscribed=true;
-  vuRegisteredPushDevices=Math.max(vuRegisteredPushDevices,1);
-  toast('🔔 Notifiche push attivate su questo dispositivo');
   render();
+  toast('🔔 Notifiche push attivate su questo dispositivo');
  }catch(err){console.error('Web Push:',err);toast(err.message||'Impossibile attivare le notifiche')}finally{if(button?.isConnected)button.disabled=false}
 }
-const vuPushActivation=()=>vuDeviceSubscribed||vuRegisteredPushDevices>0?'':`<section class="panel"><h3>🔔 Avvisi sul telefono</h3><p class="muted">Per ricevere le notifiche su questo iPhone, apri Volla United dalla schermata Home e consenti le notifiche nelle impostazioni del dispositivo.</p><button type="button" class="btn" id="vu-enable-push">🔔 Attiva notifiche</button></section>`;
+function vuPushActivation(){
+ const state=vuPushDeviceState();
+ if(state==='active')return '';
+ const help=state==='blocked'?vuPushBlockedHelp:state==='unsupported'?vuPushUnsupportedHelp:'Attiva le notifiche delle convocazioni e degli avvisi su questo dispositivo.';
+ return `<section class="panel"><h3>🔔 Avvisi sul telefono</h3><p class="muted">${help}</p>${state==='available'?'<button type="button" class="btn" id="vu-enable-push">🔔 Attiva notifiche</button>':''}</section>`;
+}
 function vuRequestedMatch(){return new URLSearchParams(location.search).get('vu_match')}
 function vuRequestedNotification(){return new URLSearchParams(location.search).get('notification')}
 function vuClearPushUrl(){const u=new URL(location.href);u.searchParams.delete('notification');u.searchParams.delete('vu_match');u.searchParams.delete('vu_player');u.searchParams.delete('notifications');window.history.replaceState(null,'',u.pathname+u.search+u.hash)}
@@ -529,8 +542,15 @@ async function vuRegisterPasskey(){
 }
 function vuBindDeviceOptions(){
   const menu=$('.vu-account-menu');
-  if(menu && window.PublicKeyCredential && sb.auth.registerPasskey){
+  if(!menu)return;
+  if(window.PublicKeyCredential && sb.auth.registerPasskey){
     vuExtraButton(menu,'Attiva Face ID / impronta',vuRegisterPasskey);
+  }
+  if(me?.role==='parent'){
+    const state=vuPushDeviceState();
+    const label=state==='active'?'Notifiche attive su questo dispositivo':
+      state==='blocked'?'Attiva notifiche · bloccate su questo dispositivo':'Attiva notifiche';
+    vuExtraButton(menu,label,vuEnablePush);
   }
 }
 const vuPasskeyOffers=new Set();
