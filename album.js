@@ -1,5 +1,5 @@
 import {toData} from './mvp-ui.js?v=7';
-import {mvpSvg} from './mvp-card.js?v=3';
+import {mvpSvg} from './mvp-card.js?v=4';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -15,8 +15,9 @@ export function collect(p,matches,scorers,today,category){
   .sort((a,b)=>(a.match_date+(a.kick_off_time||'23:59')).localeCompare(b.match_date+(b.kick_off_time||'23:59')));
  const played=eligible.filter(m=>m.status==='completed'&&m.played_ids?.includes(p.id));
  const cards=[],add=(title,mark,group,m,detail,theme='red')=>cards.push({title,mark,group,theme,date:m?.match_date,detail:detail||m?.opponent||m?.tournament_name||'Volla United'});
- const year=season(today),shirt=p.jersey_number==null?'VU':String(p.jersey_number)||'VU';
- add('Card ufficiale',shirt,'Profilo',null,[category,p.primary_role].filter(Boolean).join(' · '));
+ const year=season(today),shirt=String(p.jersey_number??'').trim();
+ add('Card ufficiale','VU','Profilo',null,[category,p.primary_role].filter(Boolean).join(' · '));
+ if(/^\d{1,3}$/.test(shirt)) cards[0].shirtNumber=shirt;
  if(eligible.length)add('Prima convocazione','01','Traguardi',eligible[0]);
  const goals=new Set(scorers.filter(s=>s.player_id===p.id&&Number(s.goals)>0).map(s=>s.match_id));
  const first=played.find(m=>goals.has(m.id));
