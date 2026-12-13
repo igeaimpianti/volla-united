@@ -40,12 +40,13 @@ export async function makeMvpCard(data, portraitSource, photoSource) {
 }
 
 const dialogCss = `dialog.vu-mvp-dialog{box-sizing:border-box;width:min(460px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 26px);padding:0;margin:auto;overscroll-behavior:contain;color:#f8edf1;background:#151217;border:1px solid #6f4a39;border-radius:22px;box-shadow:0 25px 90px #000b;font-family:inherit}
+dialog.vu-mvp-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 dialog.vu-mvp-dialog::backdrop{background:#08070bce;backdrop-filter:blur(6px)}
-.vu-mvp-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px 12px;border-bottom:1px solid #ffffff13;background:linear-gradient(112deg,#302018,#1d151b 54%,#171318)}
+.vu-mvp-head{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px 12px;border-bottom:1px solid #ffffff13;background:linear-gradient(112deg,#302018,#1d151b 54%,#171318)}
 .vu-mvp-kicker{display:block;color:#e3b478;letter-spacing:.14em;font-size:10px;font-weight:800;margin:0 0 3px}
 .vu-mvp-heading{display:block;color:#fcf5f0;font-weight:800;font-size:19px;line-height:1.15}
 .vu-mvp-dialog .vu-mvp-close{flex:0 0 42px;height:42px;width:42px;display:grid;place-items:center;background:#fff0;color:#f2e7e4;border:1px solid #ffffff26;border-radius:50%;font-size:25px;line-height:1;cursor:pointer}
-.vu-mvp-body{padding:10px 12px 14px}
+.vu-mvp-body{min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding:10px 12px 14px}
 .vu-mvp-stage{display:grid;place-items:center;margin:0;min-height:110px;padding:3px;background:radial-gradient(ellipse at 50% 24%,#442129 0%,#1d151b 60%,#141117 100%);border:1px solid #ffffff13;border-radius:14px;overflow:hidden}
 .vu-mvp-stage img{width:auto;height:auto;max-width:100%;max-height:min(480px,48dvh);object-fit:contain;display:block;border-radius:10px}
 .vu-mvp-stage img[hidden]{display:none}

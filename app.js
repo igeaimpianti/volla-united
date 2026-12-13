@@ -1,4 +1,4 @@
-import {mountMvpHistory} from './mvp-ui.js?v=3';
+import {mountMvpHistory} from './mvp-ui.js?v=4';
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 import {bindCaricatureDownload} from './caricature-download.js?v=2';
