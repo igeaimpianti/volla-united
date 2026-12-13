@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const source=await readFile(new URL('../album.js',import.meta.url),'utf8');
+const {collect,shutout}=await import('data:text/javascript;charset=utf-8,'+encodeURIComponent(source.slice(source.indexOf('export const shutout'),source.indexOf('const img='))));
+const p={id:'a',primary_role:'Portiere',birth_date:'2017-12-13'};
+const m={id:1,match_date:'2026-10-10',status:'completed',player_ids:['a'],played_ids:['a']};
+const titles=(matches,scorers=[],today='2026-12-12')=>collect(p,matches,scorers,today,'2017').cards.map(c=>c.title);
+test('Convocazioni, presenze e gol sono personali',()=>{
+ assert.deepEqual(titles([{...m,status:'draft'},{...m,player_ids:['b']}]),['Card ufficiale']);
+ assert.deepEqual(titles([{...m,played_ids:[]}],[{match_id:1,player_id:'a',goals:1}]),['Card ufficiale','Prima convocazione']);
+ const list=Array.from({length:50},(_,id)=>({...m,id}));
+ const goals=[{match_id:1,player_id:'a',goals:1}];
+ assert.deepEqual(titles(list,goals),['Card ufficiale','Prima convocazione','Primo gol','10 presenze','25 presenze','50 presenze']);
+ assert.ok(!titles(list.slice(0,9),[{...goals[0],player_id:'b'}]).includes('Primo gol'));
+});
+test('Porta inviolata con punteggio verificabile e tempi FIGC',()=>{
+ for(const ga of [null,undefined,'',2])assert.equal(shutout({...m,goals_against:ga}),false);
+ assert.ok(shutout({...m,figc_periods:[[1,0],[0,0],[3,0]]}));
+ assert.ok(!shutout({...m,figc_periods:[[1,0],[2,1]],goals_against:0}));
+ assert.ok(titles([{...m,goals_against:0}]).includes('Prima porta inviolata'));
+});
+test('Torneo con fascia e compleanno alla data corretta',()=>{
+ const tournament={...m,match_type:'TORNEO',tournament_position:1,tournament_band:'Oro',goals_against:0};
+ assert.deepEqual(titles([tournament]),['Card ufficiale','Prima convocazione','Primo posto · Oro']);
+ assert.ok(titles([],[],'2026-12-13').includes('Buon compleanno!'));
+ assert.ok(!titles([],[],'2027-09-01').includes('Buon compleanno!'));
+});

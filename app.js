@@ -1,4 +1,5 @@
-import {mountMvpHistory} from './mvp-ui.js?v=5';
+import {mountMvpHistory} from './mvp-ui.js?v=6';
+import {mountAlbum,shutout} from './album.js?v=1';
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 import {bindCaricatureDownload} from './caricature-download.js?v=2';
@@ -564,6 +565,7 @@ function vuEnhance(){
  });
  document.querySelectorAll('[data-jump]').forEach(btn=>btn.onclick=()=>{
   const target=document.querySelector(btn.dataset.jump);
+  if(target?.matches('.vu-album'))target.open=true;
   target?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  });
 }
@@ -600,7 +602,7 @@ function vuUpdateRoster(){
  vuBindRosterPhotos($('#matchform'));
 }
 function vuFamilyShortcuts(p){
- const links=[['.vu-family-callups','Convocazioni'],['.vu-season','Stagione'],['[data-mvp-player]','MVP']];
+ const links=[['.vu-album','Album'],['.vu-family-callups','Convocazioni'],['.vu-season','Stagione'],['[data-mvp-player]','MVP']];
  if(vuCanDownloadPlayerPhoto(p))links.push(['.vu-photo-download-wrap','Download']);
  return `<nav class="vu-shortcuts" aria-label="Profilo del figlio">${links.map(([selector,label])=>`<button type="button" data-jump="${selector}">${label}</button>`).join('')}</nav>`;
 }
@@ -1937,7 +1939,9 @@ function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-pa
  const p=players.find(x=>x.id===host.dataset.mvpPlayer),viewer=me?.id;
  if(!p||!viewer)return;
  const openMatchId=vuRequestedMvp?.player===p.id&&vuRequestedMvp?.viewer===viewer?vuRequestedMvp.match:null;if(openMatchId)vuRequestedMvp=null;
- mountMvpHistory(host,{sb,p,openMatchId,badgeHost:document.getElementById('vu-weekly-mvp-'+p.id),photoSource:photoOf(p.id),keeper: /^(p|por|portiere|gk)$/i.test(String(p.primary_role||'').trim()),authorized:()=>me?.id===viewer&&players.some(x=>x.id===p.id),scoreFor:r=>(Array.isArray(r.figc_periods)&&r.figc_periods.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–'),dateFor:dateIt,toast});
+ const album=page==='family'&&me.role==='parent'&&activeChild===p.id?$('#content .vu-album'):null;
+ if(album)mountAlbum(album,{p,matches,scorers:matchScorers,today:vuRomeToday(),category:cats.find(c=>c.id===p.category_id)?.name||'',sb,photo:photoOf(p.id),authorized:()=>me?.id===viewer&&me.role==='parent'&&activeChild===p.id&&players.some(x=>x.id===p.id),scoreFor:r=>(r.figc_periods?.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–')});
+ mountMvpHistory(host,{sb,p,album,openMatchId,badgeHost:document.getElementById('vu-weekly-mvp-'+p.id),photoSource:photoOf(p.id),keeper: /^(p|por|portiere|gk)$/i.test(String(p.primary_role||'').trim()),authorized:()=>me?.id===viewer&&players.some(x=>x.id===p.id),scoreFor:r=>(Array.isArray(r.figc_periods)&&r.figc_periods.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–'),dateFor:dateIt,toast});
  });if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='family'||page==='profile')document.querySelectorAll('[data-download-player-caricature]').forEach(button=>{const player=players.find(p=>p.id===button.dataset.downloadPlayerCaricature), viewer=me?.id;void bindCaricatureDownload(button,{sb,player,toast,authorized:()=>!!viewer&&me?.id===viewer&&vuCanDownloadPlayerPhoto(player)});});if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);if(!await vuAsk(`${ids.length} convocati · ${dateIt(m.match_date)}\n${m.opponent||m.tournament_name||m.match_type}\n${m.status==='published'?'Visibile ai genitori':m.status==='scheduled'?'Pubblicazione programmata':'Bozza privata'}`,m.status==='published'?'Pubblica':'Salva'))return;delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
 await load();render();if(tournamentSaveError)toast(tournamentSaveError);
 const savedMatch=matches.find(x=>x.id===matchId);
@@ -2572,7 +2576,7 @@ function vuSeasonSummary(p){
  const topScorer=vuCategoryGoalAward(p);
  // Clean sheet di squadra: nessun gol subito nella partita giocata.
  // Per i tornei con solo piazzamento non esiste un risultato difensivo verificabile.
- const cleanSheets=played.filter(m=>!isTournament(m)&&Number(m.goals_against)===0).length;
+ const cleanSheets=played.filter(m=>shutout(m)).length;
  const tournaments=played.filter(isTournament);
  return `<section class="panel vu-season"><h3>🏆 Riepilogo stagione ${startYear}/${startYear+1}</h3>
  ${topScorer?`<p style="font-weight:800;color:#ffcf65">🥇 Capocannoniere della categoria${topScorer==='tied'?' (a pari merito)':''}</p>`:''}
@@ -2720,6 +2724,14 @@ function vuFamilyCard(p,{category,role,qualification,identity,fiscal,birth,year,
   <div class="vp-stats">${[[played.length,'Partite'],[isKeeper?cleanSheets:goals,isKeeper?'Porte inviolate':'Gol'],[rate,'Presenze allenamenti']].map(([n,l])=>`<div><strong>${esc(n)}</strong><span>${l}</span></div>`).join('')}</div>
  </article>
  ${vuFamilyShortcuts(p)}
+ <details class="vu-album">
+  <summary><span><small>VOLLA UNITED · PLAYER COLLECTION</small>Il mio album</span><b class="va-count"></b></summary>
+  <div class="va-body"><strong class="va-progress"></strong><progress aria-label="Traguardo presenze"></progress>
+   <p>Le prime volte e le presenze si basano sullo storico disponibile. Ogni torneo giocato vale una presenza.</p>
+   <div class="va-filters"></div><div class="va-grid"></div>
+   <button class="va-more" type="button" hidden>Mostra altre card</button>
+  </div>
+ </details>
  ${callups}
  ${vuPhotoDownloadButton(p)}
  <details class="vp-info"><summary>Dati personali</summary><dl>${fields.filter(([,v])=>v).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></details>
@@ -2738,7 +2750,7 @@ function vuLuxuryHero(p,playedCount,goalsCount,attendancePct,trainingPresent=0,f
  const year=new Date().getMonth()>=8?new Date().getFullYear():new Date().getFullYear()-1;
  const completed=matches.filter(m=>m.status==='completed'&&m.match_date>=`${year}-09-01`&&m.match_date<=`${year+1}-08-31`);
  const top=vuCategoryGoalAward(p);
- const cleanSheets=completed.filter(m=>m.played_ids?.includes(p.id)&&!isTournament(m)&&Number(m.goals_against)===0).length;
+ const cleanSheets=completed.filter(m=>m.played_ids?.includes(p.id)&&shutout(m)).length;
  const roleTitles={'Portiere':'GUARDIANO ROSSONERO','Difensore':'PILASTRO DELLA DIFESA','Centrocampista':'MOTORE DEL CENTROCAMPO','Attaccante':'ATTACCANTE ROSSONERO','Jolly':'JOLLY ROSSONERO'};
  const titles=[[roleTitles[p.primary_role]||'CUORE ROSSONERO','TITOLO DEL RUOLO · VOLLA UNITED ACADEMY']];
  if(top)titles.push(['CAPOCANNONIERE '+category,top==='tied'?'PRIMO A PARI MERITO PER GOL NELLA CATEGORIA':'MAGGIOR NUMERO DI GOL NELLA CATEGORIA']);

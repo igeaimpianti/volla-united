@@ -66,7 +66,7 @@ dialog.vu-mvp-dialog::backdrop{background:#08070bce;backdrop-filter:blur(6px)}
 @media(max-height:700px){.vu-mvp-stage img{max-height:40dvh}}
 
 `;
-export function mountMvpHistory(host,{sb,p,photoSource,keeper,authorized,scoreFor,dateFor,toast,openMatchId=null,badgeHost=null}){
+export function mountMvpHistory(host,{sb,p,photoSource,keeper,authorized,scoreFor,dateFor,toast,openMatchId=null,badgeHost=null,album=null}){
  const status=host.querySelector('[data-mvp-status]'), list=host.querySelector('[data-mvp-list]');
  const usable=()=>host.isConnected&&authorized();
  const errorText='I premi non sono disponibili. Riprova.';
@@ -134,6 +134,7 @@ Volla United Academy`;
   try{
    const {data,error}=await sb.rpc('vu_mvp_for_player',{p_player_id:p.id});
    if(!usable())return;if(error)throw error;
+   if(album?.isConnected)album.dispatchEvent(new CustomEvent('album-awards',{detail:data||[]}));
    if(!data?.length){status.textContent='Nessun MVP ancora assegnato.';if(openMatchId)toast('Questa card MVP non è più disponibile.');return;}
    status.textContent=`${data.length} ${data.length===1?'premio':'premi'} · Tocca una partita per aprire la card`;
    const active=data.find(row=>Date.parse(row.week_ends_at)>Date.now());
