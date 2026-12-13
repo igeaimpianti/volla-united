@@ -646,3 +646,18 @@ main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#
 .va-modal canvas[hidden]{display:none}
 .va-modal>.va-photo-preview{display:block;width:min(100%,calc((100dvh - 175px)*.8));height:auto;margin:auto;border-radius:8px;-webkit-touch-callout:default}
 .va-modal .va-action-photos span{min-width:0;text-wrap:balance;line-height:1.15}
+
+/* Album: sealed rossonero cover for a newly earned card. */
+.va-seal{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;justify-items:center;align-items:center;isolation:isolate;width:100%;aspect-ratio:4/5;padding:7% 7% 8%;gap:5%;overflow:hidden;border:1px solid #b98652;border-radius:10px;color:#ffe1a0;text-align:center;background:radial-gradient(ellipse at 50% 49%,#b11e32 0,#661025 38%,#26101a 76%,#15131a 100%);box-shadow:0 6px 12px #0005,inset 0 0 20px #0005}
+.va-seal::before,.va-seal::after{content:'';position:absolute;pointer-events:none;z-index:-1}
+.va-seal::before{inset:5%;border:1px solid #f3cb755c;border-radius:7px;background:repeating-linear-gradient(130deg,transparent 0 9px,#ffd4840a 10px 11px,transparent 12px 25px)}
+.va-seal::after{left:18%;right:18%;top:23%;aspect-ratio:1;border:1px solid #f8c46b50;border-radius:50%;box-shadow:0 0 0 8px #f8c46b0b,0 0 16px #f0a04526}
+.va-seal img{display:block;width:34%;max-height:100%;object-fit:contain;filter:drop-shadow(0 3px 8px #16000e)}
+.va-seal-new{font:900 clamp(9px,2.4vw,14px)/1 system-ui;letter-spacing:.18em;color:#3b150d;background:linear-gradient(#fff0b5,#dca14d);padding:5px 8px;border-radius:20px;box-shadow:0 2px 6px #0007}
+.va-seal-brand{font:800 clamp(7px,1.8vw,11px)/1.1 system-ui;letter-spacing:.14em;color:#ffe6b4}
+.va-seal-cta{font:800 clamp(9px,2.3vw,13px)/1.1 system-ui;color:#fff4db}
+.va-is-sealed:focus-visible .va-seal{outline:2px solid #ffdc94;outline-offset:3px}
+@media (prefers-reduced-motion:no-preference){
+ .va-reveal-now{animation:va-unseal .46s cubic-bezier(.16,.76,.16,1) both}
+ @keyframes va-unseal{from{transform:perspective(700px) rotateY(-27deg) scale(.93);filter:brightness(.7);opacity:.5}52%{filter:brightness(1.16)}to{transform:none;filter:none;opacity:1}}
+}

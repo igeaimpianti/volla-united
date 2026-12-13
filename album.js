@@ -14,7 +14,7 @@ export function collect(p,matches,scorers,today,category){
  const eligible=matches.filter(m=>m.match_date&&['published','completed'].includes(m.status)&&m.player_ids?.includes(p.id))
   .sort((a,b)=>(a.match_date+(a.kick_off_time||'23:59')).localeCompare(b.match_date+(b.kick_off_time||'23:59')));
  const played=eligible.filter(m=>m.status==='completed'&&m.played_ids?.includes(p.id));
- const cards=[],add=(title,mark,group,m,detail,theme='red')=>cards.push({title,mark,group,theme,date:m?.match_date,detail:detail||m?.opponent||m?.tournament_name||'Volla United'});
+ const cards=[],add=(title,mark,group,m,detail,theme='red')=>cards.push({title,mark,group,theme,date:m?.match_date,eventId:m?.id,detail:detail||m?.opponent||m?.tournament_name||'Volla United'});
  const year=season(today),shirt=String(p.jersey_number??'').trim();
  add('Card ufficiale','VU','Profilo',null,[category,p.primary_role].filter(Boolean).join(' · '));
  if(/^\d{1,3}$/.test(shirt)) cards[0].shirtNumber=shirt;
@@ -45,17 +45,46 @@ const img=src=>new Promise((resolve,reject)=>{
 const applePhotosDevice=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||
  (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
-export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,authorized,scoreFor}){
+export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,authorized,scoreFor,viewerId}){
  const ok=()=>host.isConnected&&authorized();
  const {cards,played,year}=collect(p,matches,scorers,today,category);
  let group='Tutte',limit=8,assets,caricature,version=0;
+ const visitKey=viewerId&&p.id?'vu:album:v1:'+viewerId+':'+p.id:'';
+ let firstVisit=true;
+ const seals=new Map(),sessionSeen=new Set();
+ if(visitKey)try{
+  const saved=JSON.parse(localStorage.getItem(visitKey));
+  if(Array.isArray(saved)){firstVisit=false;for(const [k,v] of saved.slice(-240))if(typeof k==='string'&&(v===0||v===1))seals.set(k,v);}
+ }catch{}
+ const eventKey=c=>c.date?JSON.stringify([c.title,c.date,c.eventId||'']):'';
+ function rememberCards(){
+  if(!visitKey)return;
+  let changed=false;
+  for(const c of cards){
+   const key=eventKey(c);if(!key||seals.has(key))continue;
+   const added=c.mvp?.awarded_at?String(c.mvp.awarded_at).slice(0,10):c.date;
+   const age=(Date.parse(today)-Date.parse(added))/86400000;
+   seals.set(key,!firstVisit||(age>=0&&age<7)?1:0);changed=true;
+  }
+  if(changed)saveSeals();
+ }
+ function saveSeals(){
+  try{
+   // A concurrent tab may already have opened a card; never re-seal it.
+   const stored=JSON.parse(localStorage.getItem(visitKey));
+   if(Array.isArray(stored))for(const [k,v] of stored.slice(-240))if(v===0)seals.set(k,0);
+   localStorage.setItem(visitKey,JSON.stringify([...seals.entries()].slice(-240)));
+  }catch{}
+ }
+ const isSealed=c=>seals.get(eventKey(c))===1&&!sessionSeen.has(eventKey(c));
+ const crestUrl=new URL('./mvp-crest.png',import.meta.url).href;
  const grid=host.querySelector('.va-grid'),filters=host.querySelector('.va-filters'),more=host.querySelector('.va-more');
  const next=[10,25,50].find(n=>played<n);
  host.querySelector('.va-progress').textContent=next?played+' / '+next+' presenze · prossimo traguardo':played+' presenze · traguardo delle 50 raggiunto';
  const meter=host.querySelector('progress');meter.max=next||played;meter.value=played;
  function media(){
   return assets??=Promise.all([
-   toData(new URL('./mvp-crest.png',import.meta.url).href),
+   toData(crestUrl),
    (async()=>{
     try{
      if(!ok())return '';
@@ -113,7 +142,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    canvas.getContext('2d').drawImage(image,0,0,width,canvas.height);
   }finally{URL.revokeObjectURL(src)}
  }
- async function open(c){
+ async function open(c,reveal,unseal){
   if(!ok())return;
   const d=node('dialog',null,'va-modal'),canvas=node('canvas'),buttons=node('div',null,'va-actions'),status=node('p','Preparazione della card…','va-status');
   const icons={close:'<path d="m6 6 12 12M18 6 6 18"/>',save:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>',share:'<path d="M12 15V3m-5 5 5-5 5 5M6 12H4v9h16v-9h-2"/>'};
@@ -125,6 +154,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   const usePhotos=applePhotosDevice();
   const close=action('close','Chiudi'),save=action('save','Scarica'),share=action('share','Condividi');
   if(usePhotos)save.classList.add('va-action-photos');
+  if(reveal)d.classList.add('va-revealed');
   d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);
   canvas.tabIndex=-1;canvas.setAttribute('autofocus','');canvas.style.outline='none';
   share.disabled=save.disabled=true;status.setAttribute('role','status');buttons.append(close,save,share);
@@ -137,6 +167,10 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
    if(!blob||!ok()||!d.open)throw Error();
    url=URL.createObjectURL(blob);status.textContent='';status.hidden=true;
+   if(reveal){
+    const key=eventKey(c);sessionSeen.add(key);seals.set(key,0);saveSeals();
+    canvas.classList.add('va-reveal-now');unseal?.();
+   }
    save.disabled=false;
    const filename=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';
    const payload={files:[new File([blob],filename,{type:'image/png'})]};
@@ -180,24 +214,41 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   if(!ok())return;
   host.querySelector('.va-count').textContent=cards.length+' card';
   if(!host.open)return;
+  rememberCards();
   const token=++version;
   filters.replaceChildren();grid.replaceChildren();
   for(const g of new Set(['Tutte',...cards.map(c=>c.group)])){
    const b=node('button',g);b.type='button';b.setAttribute('aria-pressed',String(group===g));
    b.onclick=()=>{group=g;limit=8;refresh()};filters.append(b);
   }
-  const visible=cards.filter(c=>group==='Tutte'||c.group===group);
+  const eligible=cards.filter(c=>group==='Tutte'||c.group===group);
+  const visible=[...eligible.filter(isSealed),...eligible.filter(c=>!isSealed(c))];
   more.hidden=limit>=visible.length;
   for(const c of visible.slice(0,limit)){
-   const b=node('button',null,'va-thumb'),preview=node('canvas');b.type='button';
-   preview.setAttribute('aria-hidden','true');b.append(preview,node('strong',c.title),node('small',c.date?date(c.date):yearLabel(year)));
-   grid.append(b);b.onclick=()=>open(c);
-   draw(preview,c,320).catch(()=>{if(token===version)preview.replaceWith(node('span',c.title,'va-cover'))});
+   const button=node('button',null,'va-thumb');button.type='button';
+   function paint(sealed){
+    button.classList.toggle('va-is-sealed',sealed);
+    button.replaceChildren();
+    if(sealed){
+     const cover=node('span',null,'va-seal'),crest=node('img');
+     crest.alt='';crest.src=crestUrl;
+     cover.append(node('span','NUOVA','va-seal-new'),crest,node('span','PLAYER COLLECTION','va-seal-brand'),node('span','Tocca per scoprire','va-seal-cta'));
+     button.setAttribute('aria-label','Nuova card, tocca per scoprire');
+     button.append(cover,node('strong','Card da scoprire'),node('small','Volla United Academy'));
+    }else{
+     button.removeAttribute('aria-label');
+     const preview=node('canvas');preview.setAttribute('aria-hidden','true');
+     button.append(preview,node('strong',c.title),node('small',c.date?date(c.date):yearLabel(year)));
+     draw(preview,c,320).catch(()=>{if(token===version)preview.replaceWith(node('span',c.title,'va-cover'))});
+    }
+   }
+   grid.append(button);paint(isSealed(c));
+   button.onclick=()=>open(c,isSealed(c),()=>{if(button.isConnected)paint(false)});
   }
  }
  host.ontoggle=refresh;more.onclick=()=>{limit+=8;refresh()};
  host.addEventListener('album-awards',e=>{
-  for(const row of e.detail)cards.push({title:'MVP',mark:'MVP',group:'MVP',theme:'gold',date:row.match_date,detail:row.opponent||'Volla United',mvp:row});
+  for(const row of e.detail)cards.push({title:'MVP',mark:'MVP',group:'MVP',theme:'gold',date:row.match_date,eventId:row.match_id,detail:row.opponent||'Volla United',mvp:row});
   refresh();
  },{once:true});
  if(photo){
