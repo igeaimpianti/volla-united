@@ -1,4 +1,4 @@
-import {mountMvpHistory} from './mvp-ui.js?v=1';
+import {mountMvpHistory} from './mvp-ui.js?v=3';
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 import {bindCaricatureDownload} from './caricature-download.js?v=2';
@@ -95,6 +95,7 @@ function vuPushActivation(){
  const help=state==='blocked'?vuPushBlockedHelp:state==='unsupported'?vuPushUnsupportedHelp:'Attiva le notifiche delle convocazioni e degli avvisi su questo dispositivo.';
  return `<section class="panel"><h3>🔔 Avvisi sul telefono</h3><p class="muted">${help}</p>${state==='available'?'<button type="button" class="btn" id="vu-enable-push">🔔 Attiva notifiche</button>':''}</section>`;
 }
+let vuRequestedMvp=null;
 function vuRequestedMatch(){return new URLSearchParams(location.search).get('vu_match')}
 function vuRequestedNotification(){return new URLSearchParams(location.search).get('notification')}
 function vuClearPushUrl(){const u=new URL(location.href);u.searchParams.delete('notification');u.searchParams.delete('vu_match');u.searchParams.delete('vu_player');u.searchParams.delete('notifications');window.history.replaceState(null,'',u.pathname+u.search+u.hash)}
@@ -103,7 +104,12 @@ async function vuOpenRequestedMatch(){
  const noticeId=vuRequestedNotification(),matchId=vuRequestedMatch(),openInbox=new URLSearchParams(location.search).has('notifications');
  if(!noticeId&&!matchId&&!openInbox)return;
  page='notifications';render();
- const notice=noticeId?vuNotifications.find(n=>n.id===noticeId):null;
+ let notice=noticeId?vuNotifications.find(n=>n.id===noticeId):null;
+ if(!notice&&noticeId&&/^[a-f0-9-]{36}$/i.test(noticeId)){
+  const viewer=me.id;
+  const {data}=await sb.from('notifications').select(vuNotificationFields).eq('id',noticeId).eq('recipient_id',viewer).maybeSingle();
+  if(data&&viewer===me?.id){notice=data;vuNotifications.push(notice);}
+ }
  const match=matchId?matches.find(m=>m.id===matchId):null;
  const playerId=new URLSearchParams(location.search).get('vu_player');
  const eligibleMatch=match&&(me.role==='parent'
@@ -324,10 +330,11 @@ const selectedCategory=()=>cats.find(c=>c.id===currentCat);
 const categoryOptions=(ids=permitted())=>cats.filter(c=>ids.includes(c.id)).map(c=>`<option value="${esc(c.id)}" ${currentCat===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
 const vuUnread=()=>vuNotifications.filter(n=>!n.read_at).length;
 const vuBell=()=>['parent','coach','admin'].includes(me?.role)?`<button type="button" class="vu-bell" data-action="open-notifications" aria-label="Notifiche, ${vuUnread()} non lette" title="Notifiche">🔔${vuUnread()?`<span class="vu-bell-count">${vuUnread()>99?'99+':vuUnread()}</span>`:''}</button>`:'';
+const vuNotificationFields='id,title,body,match_id,player_request_id,mvp_player_id,created_at,read_at';
 async function vuLoadNotifications(){
  vuNotifications=[];vuNotificationError='';
  if(!['parent','coach','admin'].includes(me?.role))return;
- const {data,error}=await sb.from('notifications').select('id,title,body,match_id,player_request_id,created_at,read_at').eq('recipient_id',me.id).order('created_at',{ascending:false}).limit(100);
+ const {data,error}=await sb.from('notifications').select(vuNotificationFields).eq('recipient_id',me.id).order('created_at',{ascending:false}).limit(100);
  if(error){vuNotificationError='Notifiche non disponibili: verifica lo script SQL su Supabase.';console.warn('Notifiche:',error);return}
  vuNotifications=data||[];
 }
@@ -462,6 +469,11 @@ function vuNotificationsPage(){
 async function vuOpenNotification(id,playerId=null){
  const n=vuNotifications.find(x=>x.id===id);if(!n)return;
  if(!n.read_at){const {error}=await sb.from('notifications').update({read_at:new Date().toISOString()}).eq('id',id).eq('recipient_id',me.id);if(error)console.warn('Aggiornamento lettura notifica:',error);else n.read_at=new Date().toISOString()}
+ if(n.mvp_player_id&&me?.role==='parent'){
+  const p=players.find(x=>x.id===n.mvp_player_id);
+  if(!p||!n.match_id){page='notifications';render();return toast('Card MVP non disponibile per questo account');}
+  vuRequestedMvp={player:p.id,match:n.match_id,viewer:me.id};activeChild=p.id;page='family';render();return;
+ }
  page='notifications';render();
  if(n.match_id)vuShowNotificationMatch(matches.find(x=>x.id===n.match_id),n,playerId);
 }
@@ -1729,7 +1741,8 @@ async function exportRosterPdf(mode="download"){
 function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindPrivateCrops();vuBindCrestCardPanel();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(page==='allenamento'&&vuFormDirty&&!confirm('Abbandonare le modifiche alla seduta?'))return;vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-mvp-player]').forEach(host=>{
  const p=players.find(x=>x.id===host.dataset.mvpPlayer),viewer=me?.id;
  if(!p||!viewer)return;
- mountMvpHistory(host,{sb,p,photoSource:photoOf(p.id),keeper: /^(p|por|portiere|gk)$/i.test(String(p.primary_role||'').trim()),authorized:()=>me?.id===viewer&&players.some(x=>x.id===p.id),scoreFor:r=>(Array.isArray(r.figc_periods)&&r.figc_periods.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–'),dateFor:dateIt,toast});
+ const openMatchId=vuRequestedMvp?.player===p.id&&vuRequestedMvp?.viewer===viewer?vuRequestedMvp.match:null;if(openMatchId)vuRequestedMvp=null;
+ mountMvpHistory(host,{sb,p,openMatchId,photoSource:photoOf(p.id),keeper: /^(p|por|portiere|gk)$/i.test(String(p.primary_role||'').trim()),authorized:()=>me?.id===viewer&&players.some(x=>x.id===p.id),scoreFor:r=>(Array.isArray(r.figc_periods)&&r.figc_periods.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–'),dateFor:dateIt,toast});
  });if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='family'||page==='profile')document.querySelectorAll('[data-download-player-caricature]').forEach(button=>{const player=players.find(p=>p.id===button.dataset.downloadPlayerCaricature), viewer=me?.id;void bindCaricatureDownload(button,{sb,player,toast,authorized:()=>!!viewer&&me?.id===viewer&&vuCanDownloadPlayerPhoto(player)});});if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
 await load();render();if(tournamentSaveError)toast(tournamentSaveError);
 const savedMatch=matches.find(x=>x.id===matchId);
