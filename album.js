@@ -1,5 +1,5 @@
 import {toData} from './mvp-ui.js?v=7';
-import {mvpSvg} from './mvp-card.js?v=4';
+import {mvpSvg} from './mvp-card.js?v=5';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -98,7 +98,10 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  async function draw(canvas,c,width){
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
-  const svg=mvpSvg({firstName:p.first_name,lastName:p.last_name,keeper:keeper(p),
+  const albumMark=c.mvp?'MVP':c.mark==='VU'||c.shirtNumber?'':c.mark;
+  const markLabel=c.mvp?'PREMIO':c.title==='Buon compleanno!'?'ANNI':c.group==='Tornei'?'TORNEO':c.title.includes('presenze')?'PRESENZE':'TRAGUARDO';
+  const svg=mvpSvg({
+   albumMark,markLabel,firstName:p.first_name,lastName:p.last_name,keeper:keeper(p),
    photo:c.cartoon?cartoon:person,fullPortrait:true,crest,opponent:c.mvp?.opponent,
    score:c.mvp?scoreFor(c.mvp):'',dateLabel:date(c.date)||'PLAYER COLLECTION',
    collection:c.mvp?null:{...c,season:yearLabel(c.date?season(c.date):year)}});
@@ -123,8 +126,9 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   const close=action('close','Chiudi'),save=action('save','Scarica'),share=action('share','Condividi');
   if(usePhotos)save.classList.add('va-action-photos');
   d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);
+  canvas.tabIndex=-1;canvas.setAttribute('autofocus','');canvas.style.outline='none';
   share.disabled=save.disabled=true;status.setAttribute('role','status');buttons.append(close,save,share);
-  d.append(canvas,status,buttons);host.append(d);d.showModal();close.onclick=()=>d.close();
+  d.append(canvas,status,buttons);host.append(d);d.showModal();canvas.focus({preventScroll:true});close.onclick=()=>d.close();
   let url;
   d.onclose=()=>{if(url)URL.revokeObjectURL(url);d.remove()};
   try{

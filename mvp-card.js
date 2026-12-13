@@ -2,7 +2,7 @@ const e = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const fit = (s,max,n,min) => Math.max(min, Math.min(n,Math.floor(max / Math.max(1,[...String(s)].length))));
 const inlineImage = src => /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(src||'')?src:'';
 
-export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false,photo,crest,demo=false,collection=null,fullPortrait=false}) {
+export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false,photo,crest,demo=false,collection=null,fullPortrait=false,albumMark='',markLabel=''}) {
   const shot=inlineImage(photo), mark=inlineImage(crest);
   const title=String(lastName||'').trim().toLocaleUpperCase('it-IT').slice(0,55);
   const first=String(firstName||'').trim().toLocaleUpperCase('it-IT').slice(0,55);
@@ -10,6 +10,9 @@ export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false
   const item=collection;
   const shirt=String(item?.shirtNumber??'');
   const hasShirt=fullPortrait && /^\d{1,3}$/.test(shirt);
+  const milestone=fullPortrait?String(albumMark??'').trim().slice(0,4):'';
+  const sideMark=hasShirt?shirt:milestone;
+  const sideLabel=hasShirt?'MAGLIA':String(markLabel||'TRAGUARDO').slice(0,12);
  const frame=fullPortrait?'x="217" y="221" width="646" height="680" preserveAspectRatio="xMidYMax meet"':'x="227" y="342" width="626" height="816" preserveAspectRatio="xMidYMin meet"';
   const badge=String(item?.title||'').toLocaleUpperCase('it-IT');
   const label=String(item?.detail||'').toLocaleUpperCase('it-IT');
@@ -33,7 +36,7 @@ export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false
   <g fill="none" stroke="url(#gold)" opacity=".46"><circle cx="540" cy="650" r="410" stroke-width="3"/><circle cx="540" cy="650" r="424" stroke-width="10" stroke-dasharray="2 13"/></g>
   <g fill="url(#gold)">${[0,1,2].map(i=>`<path transform="translate(103 ${510+i*125}) scale(.6)" d="M0 -46L11 -14 46 -14 18 7 28 41 0 21 -28 41 -18 7 -46 -14 -11 -14Z"/><path transform="translate(977 ${510+i*125}) scale(.6)" d="M0 -46L11 -14 46 -14 18 7 28 41 0 21 -28 41 -18 7 -46 -14 -11 -14Z"/>`).join('')}</g>`:''}
   ${sparks}
-  ${hasShirt?'':`<text x="540" text-anchor="middle" fill="#121013" fill-opacity=".29" stroke="#fdd185" stroke-opacity=".62" stroke-width="2" font-family="DejaVu Sans, sans-serif" font-weight="900" font-style="italic" font-size="${item?218:300}" letter-spacing="${item?-9:-13}" y="${item?340:376}">${e(String(item?.mark||"MVP").slice(0,4))}</text>`}
+  ${sideMark?'':`<text x="540" text-anchor="middle" fill="#121013" fill-opacity=".29" stroke="#fdd185" stroke-opacity=".62" stroke-width="2" font-family="DejaVu Sans, sans-serif" font-weight="900" font-style="italic" font-size="${item?218:300}" letter-spacing="${item?-9:-13}" y="${item?340:376}">${e(String(item?.mark||"MVP").slice(0,4))}</text>`}
   <path d="M61 94H416m248 0H1019" stroke="#e1af68" stroke-opacity=".57"/>
   <path d="M62 88l6 6-6 6-6-6zm956 0l6 6-6 6-6-6z" fill="#ffd290"/>
   ${mark?`<image x="505" y="29" width="70" height="100" href="${mark}" xlink:href="${mark}"/>`:''}
@@ -42,7 +45,7 @@ export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false
   ${fullPortrait?`<rect y="743" width="1080" height="${item?607:432}" fill="url(#shade)"/>`: ''}
   ${shot?`<image ${frame} href="${shot}" xlink:href="${shot}"/>`:`<path d="M540 416l119 70v138c0 90-68 166-119 191-51-25-119-101-119-191V486z" fill="none" stroke="#ffce87" stroke-width="5"/><path d="M540 487l24 56 60 7-45 41 13 59-52-30-52 30 13-59-45-41 60-7z" fill="url(#gold)"/>`}
   ${fullPortrait?'':`<rect y="743" width="1080" height="${item?607:432}" fill="url(#shade)"/>`}
-  ${hasShirt?`<g aria-label="Numero di maglia ${e(shirt)}"><rect x="872" y="215" width="146" height="130" rx="18" fill="#180d14" fill-opacity=".92" stroke="url(#gold)" stroke-width="2"/><text x="945" y="249" text-anchor="middle" fill="#f3d9b8" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="15" letter-spacing="3">MAGLIA</text><text x="945" y="318" text-anchor="middle" fill="#ffe2ad" font-family="DejaVu Sans,sans-serif" font-weight="900" font-size="${shirt.length===3?52:70}">${e(shirt)}</text></g>`:''}
+  ${sideMark?`<g aria-label="${hasShirt?"Numero di maglia":e(sideLabel)} ${e(sideMark)}"><rect x="872" y="215" width="146" height="130" rx="18" fill="#180d14" fill-opacity=".92" stroke="url(#gold)" stroke-width="2"/><text x="945" y="249" text-anchor="middle" fill="#f3d9b8" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="15" letter-spacing="3">${e(sideLabel)}</text><text x="945" y="318" text-anchor="middle" fill="#ffe2ad" font-family="DejaVu Sans,sans-serif" font-weight="900" font-size="${sideMark.length>=4?42:sideMark.length===3?52:70}">${e(sideMark)}</text></g>`:''}
   ${item?`<path d="M151 908H929L903 975H177Z" fill="url(#gold)"/><text x="540" y="953" text-anchor="middle" font-family="DejaVu Sans,sans-serif" fill="#23130f" font-weight="900" font-size="${fit(badge,870,35,12)}" letter-spacing="1.5">${e(badge)}</text>`: `  <path d="M298 922h484l-19 48H317z" fill="url(#gold)"/><text x="540" y="954" text-anchor="middle" font-family="DejaVu Sans, sans-serif" fill="#261b15" font-weight="bold" font-size="21" letter-spacing="3.5">MVP DELLA PARTITA</text>`}
   <text x="540" y="1024" text-anchor="middle" fill="${accents[0]}" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="${fit(first,600,29,17)}" letter-spacing="7">${e(first)}</text>
   <text x="540" y="1112" text-anchor="middle" fill="#fff1df" font-family="DejaVu Sans,sans-serif" font-weight="900" font-style="italic" font-size="${fit(title,1250,95,24)}">${e(title)}</text>
