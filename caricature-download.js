@@ -62,7 +62,7 @@ export async function bindCaricatureDownload(button, {sb, player, authorized, to
    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
    const mobile = ios || /Android/i.test(navigator.userAgent);
    const container = button.closest('.vu-photo-download-wrap');
-   if (!mobile || !container || typeof HTMLDialogElement === 'undefined') { save(); return; }
+   if ((!mobile && !navigator.share) || !container || typeof HTMLDialogElement === 'undefined') { save(); return; }
 
    const dialog = document.createElement('dialog');
    dialog.className = 'vu-caricature-save';
@@ -74,7 +74,7 @@ export async function bindCaricatureDownload(button, {sb, player, authorized, to
    const confirm = document.createElement('button');
    confirm.type = 'button';
    confirm.className = 'btn';
-   confirm.textContent = 'Salva foto';
+   confirm.textContent = 'Condividi';
    const cancel = document.createElement('button');
    cancel.type = 'button';
    cancel.className = 'btn alt';
@@ -92,7 +92,9 @@ export async function bindCaricatureDownload(button, {sb, player, authorized, to
      confirm.textContent = 'Scarica foto';
     }
    };
-   if (canShare) title.textContent = ios ? 'Tocca “Salva foto”, poi “Salva immagine” per aggiungerla a Foto.' : 'Tocca “Salva foto” e scegli dove salvarla.';
+   const direct=document.createElement('button');
+   direct.type='button';direct.className='btn alt';direct.textContent='Scarica JPG';direct.onclick=save;
+   if (canShare) title.textContent='Scegli WhatsApp o un social dal menu del dispositivo.';
    else fallback();
    confirm.addEventListener('click', async () => {
     if (confirm.hidden || !authorized() || !button.isConnected || !dialog.isConnected) return;
@@ -121,7 +123,7 @@ export async function bindCaricatureDownload(button, {sb, player, authorized, to
     if (restoreFocus && button.isConnected && authorized()) button.focus();
    };
    dialog.addEventListener('close', () => dispose(true), {once:true});
-   dialog.append(title, preview, confirm, cancel);
+   dialog.append(title, preview, confirm, ...(canShare?[direct]:[]), cancel);
    container.append(dialog);
    try { dialog.showModal(); observer.observe(document.body,{childList:true,subtree:true}); }
    catch { dispose(false); save(); }

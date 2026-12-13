@@ -615,3 +615,11 @@ main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#
  .vu-pass+.vu-shortcuts button:nth-child(2){grid-column:span 2}
  .vu-pass+.vu-shortcuts:not(:has(:nth-child(5))) button:last-child{grid-column:span 2}
 }
+#content:has(.vu-pass)>.vu-photo-download-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;padding:12px 0}
+#content .vu-share-original,.va-modal .va-share{background:#09644d;color:#fff;border:1px solid #45a68d}
+.va-modal .va-share{flex-basis:100%}
+.va-modal canvas{width:min(100%,calc((100dvh - 230px)*.8));min-width:110px}
+.vu-caricature-save .btn{margin-bottom:6px}
+.vu-dock:has(#dock-album) button{font-size:clamp(11px,3vw,13px)}
+.shell:has(.vu-album[open]) #dock-album{color:#ffda8f}
+@media print{.va-modal[open] canvas{width:80mm!important;min-width:0!important}}

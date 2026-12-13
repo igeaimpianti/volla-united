@@ -83,7 +83,8 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  async function open(c){
   if(!ok())return;
   const d=node('dialog',null,'va-modal'),canvas=node('canvas'),close=node('button','Chiudi'),save=node('button','Scarica HD'),print=node('button','Stampa'),buttons=node('div'),status=node('p','Preparazione della card…');
-  d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);buttons.append(close,save,print);
+  d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);const share=node('button','Condividi · WhatsApp e social','va-share');
+  share.disabled=true;status.setAttribute('role','status');buttons.append(close,save,print,share);
   d.append(canvas,status,buttons);host.append(d);d.showModal();close.onclick=()=>d.close();
   save.disabled=print.disabled=true;let url;
   d.onclose=()=>{if(url)URL.revokeObjectURL(url);d.remove()};
@@ -94,6 +95,16 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    if(!blob||!ok()||!d.open)throw Error();
    url=URL.createObjectURL(blob);status.textContent='8 × 10 cm · PNG ad alta risoluzione';
    save.disabled=print.disabled=false;
+   const payload={files:[new File([blob],'Volla-United-Card.png',{type:'image/png'})]};
+   const manual=()=>{status.textContent='Usa Scarica HD e allega la card su WhatsApp o sul tuo social.'};
+   share.disabled=false;
+   share.onclick=async()=>{
+    if(!ok()||!d.open)return;
+    try{
+     if(!navigator.share||!navigator.canShare?.(payload))return manual();
+     share.disabled=true;await navigator.share(payload);
+    }catch(err){if(err.name!=='AbortError')manual()}finally{share.disabled=false}
+   };
    save.onclick=()=>{if(!ok())return;const a=node('a');a.href=url;a.download=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';d.append(a);a.click();a.remove()};
    print.onclick=()=>{if(ok())window.print()};
   }catch{status.textContent='Card non disponibile. Chiudi e riprova.'}

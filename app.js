@@ -1,8 +1,8 @@
 import {mountMvpHistory} from './mvp-ui.js?v=7';
-import {mountAlbum,shutout} from './album.js?v=2';
+import {mountAlbum,shutout} from './album.js?v=3';
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
-import {bindCaricatureDownload} from './caricature-download.js?v=2';
+import {bindCaricatureDownload} from './caricature-download.js?v=3';
 import {getCalendarFixtures,calendarPage,bindCalendarPage,bindCalendarEdits,weekendDashboard,isCalendarUser,resetCalendarHome} from './calendari.js';
 import {mountTrainingPro} from './training-pro-studio.js?v=20261210-equipment';
 import {canUseTraining,mountTraining} from './allenamento.js?v=20261201-training-pro-v15';
@@ -331,7 +331,7 @@ const selectedCategory=()=>cats.find(c=>c.id===currentCat);
 const categoryOptions=(ids=permitted())=>cats.filter(c=>ids.includes(c.id)).map(c=>`<option value="${esc(c.id)}" ${currentCat===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
 const vuUnread=()=>vuNotifications.filter(n=>!n.read_at).length;
 const vuBell=()=>['parent','coach','admin'].includes(me?.role)?`<button type="button" class="vu-bell" data-action="open-notifications" aria-label="Notifiche, ${vuUnread()} non lette" title="Notifiche">${vuLineIcon("notifications")}${vuUnread()?`<span class="vu-bell-count">${vuUnread()>99?'99+':vuUnread()}</span>`:''}</button>`:'';
-const vuNotificationFields='id,title,body,match_id,player_request_id,mvp_player_id,created_at,read_at';
+const vuNotificationFields='id,title,body,match_id,player_request_id,mvp_player_id,album_player_id,created_at,read_at';
 async function vuLoadNotifications(){
  vuNotifications=[];vuNotificationError='';
  if(!['parent','coach','admin'].includes(me?.role))return;
@@ -470,6 +470,10 @@ function vuNotificationsPage(){
 async function vuOpenNotification(id,playerId=null){
  const n=vuNotifications.find(x=>x.id===id);if(!n)return;
  if(!n.read_at){const {error}=await sb.from('notifications').update({read_at:new Date().toISOString()}).eq('id',id).eq('recipient_id',me.id);if(error)console.warn('Aggiornamento lettura notifica:',error);else n.read_at=new Date().toISOString()}
+ if(n.album_player_id&&me?.role==='parent'){
+  if(!players.some(p=>p.id===n.album_player_id))return toast('Profilo non disponibile per questo account');
+  activeChild=n.album_player_id;vuGoAlbum();return;
+ }
  if(n.mvp_player_id&&me?.role==='parent'){
   const p=players.find(x=>x.id===n.mvp_player_id);
   if(!p||!n.match_id){page='notifications';render();return toast('Card MVP non disponibile per questo account');}
@@ -504,6 +508,7 @@ const vuCalendarOptions=()=>[vuCalendarFixtures,vuCoachCalendarCategories(),vuCa
 const vuCoachSettings=()=>`<section class="panel"><h2>⚙️ IMPOSTAZIONI</h2><div class="actions"><button type="button" class="btn alt" data-page="profile">🪪 Profili calciatori</button></div></section>`;
 function vuLineIcon(name){
  const paths={
+ album:'M5 3H20V21H5Q2 21 2 18V6Q2 3 5 3ZM3 17H20M8 3V17M11 8H17M11 12H15',
  home:'M3 10 12 3 21 10V21H15V14H9V21H3Z',
  notifications:'M5 10A7 7 0 0 1 19 10V15L21 18H3L5 15ZM10 21Q12 23 14 21',
  allenamento:'M2 5H22V19H2ZM12 5V19M2 9H5V15H2M22 9H19V15H22M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
@@ -520,10 +525,17 @@ function vuLineIcon(name){
  };
  return `<svg class="vu-line" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.settings}"/></svg>`;
 }
+function vuGoAlbum(){
+ if(me?.role!=='parent')return;
+ if(page!=='family'||!$('.vu-album')||$('.vu-album').dataset.child!==activeChild){page='family';render()}
+ const album=$('.vu-album');
+ if(!album)return toast('Seleziona un profilo per aprire l’album');
+ album.open=true;album.scrollIntoView({block:'start'});
+}
 function vuDock(){
  if(isCalendarUser(me.role)||['trainingpro','allenamento'].includes(page))return '';
- const items=me.role==='parent'?[['family','Famiglia','home'],['notifications','Notifiche','notifications']]:[['home','Home'],['players','Calciatori'],['matches','Convocazioni'],['attendance','Presenze']];
- return `<nav class="vu-dock" aria-label="Navigazione rapida">${items.map(([id,label,icon])=>`<button type="button" data-page="${id}" ${page===id?'aria-current="page"':''}>${vuLineIcon(icon||id)}${label}</button>`).join('')}<button type="button" id="dock-menu">${vuLineIcon('settings')}Menu</button></nav>`;
+ const items=me.role==='parent'?[['family','Famiglia','home'],['album','Album'],['notifications','Notifiche','notifications']]:[['home','Home'],['players','Calciatori'],['matches','Convocazioni'],['attendance','Presenze']];
+ return `<nav class="vu-dock" aria-label="Navigazione rapida">${items.map(([id,label,icon])=>`<button type="button" ${id==='album'?'id="dock-album"':'data-page="'+id+'"'} ${page===id?'aria-current="page"':''}>${vuLineIcon(icon||id)}${label}</button>`).join('')}<button type="button" id="dock-menu">${vuLineIcon('settings')}Menu</button></nav>`;
 }
 function vuAsk(message,action='Conferma'){
  if(!window.HTMLDialogElement?.prototype.showModal)return Promise.resolve(window.confirm(message));
@@ -549,6 +561,7 @@ function vuClock(m){
 }
 let vuTicker;
 function vuEnhance(){
+ document.querySelectorAll('[data-share-photo]').forEach(btn=>btn.onclick=()=>vuDownloadPlayerPhoto(btn.dataset.sharePhoto,btn,true));
  clearInterval(vuTicker);
  const clock=$('.vu-clock');
  if(clock){
@@ -559,6 +572,7 @@ function vuEnhance(){
   };
   vuTicker=setInterval(tick,1000);tick();
  }
+ $('#dock-album')?.addEventListener('click',vuGoAlbum);
  $('#dock-menu')?.addEventListener('click',()=>{
   const menu=$('.vu-account');menu.open=true;
   menu.querySelector('summary').focus({preventScroll:true});window.scrollTo(0,0);
@@ -2724,7 +2738,7 @@ function vuFamilyCard(p,{category,role,qualification,identity,fiscal,birth,year,
   <div class="vp-stats">${[[played.length,'Partite'],[isKeeper?cleanSheets:goals,isKeeper?'Porte inviolate':'Gol'],[rate,'Presenze allenamenti']].map(([n,l])=>`<div><strong>${esc(n)}</strong><span>${l}</span></div>`).join('')}</div>
  </article>
  ${vuFamilyShortcuts(p)}
- <details class="vu-album">
+ <details class="vu-album" data-child="${esc(p.id)}">
   <summary><span><small>VOLLA UNITED · PLAYER COLLECTION</small>Il mio album</span><b class="va-count"></b></summary>
   <div class="va-body"><strong class="va-progress"></strong><progress aria-label="Traguardo presenze"></progress>
    <p>Le prime volte e le presenze si basano sullo storico disponibile. Ogni torneo giocato vale una presenza.</p>
@@ -2786,10 +2800,12 @@ function vuPhotoDownloadButton(p){
  const label=record&&vuPlayerPhotoDownloadPath(record)!==record.storage_path?'Scarica foto ufficiale':'Scarica foto originale';
  const category=String(cats.find(c=>c.id===p.category_id)?.name||'').trim().toUpperCase();
  const caricature=(category==='2013 REGIONALI'||/^(2016|2017|2018|2019|2020|2021|2022)([^0-9]|$)/.test(category))
-  ? `<button hidden type="button" class="vu-photo-download vu-caricature-download" data-download-player-caricature="${esc(p.id)}" aria-label="Scarica caricatura di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> SCARICA CARICATURA</button>` : '';
- return `<div class="vu-photo-download-wrap"><button type="button" class="vu-photo-download" data-download-player-photo="${esc(p.id)}" aria-label="${label} di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> ${label.toUpperCase()}</button>${caricature}</div>`;
+  ? `<button hidden type="button" class="vu-photo-download vu-caricature-download" data-download-player-caricature="${esc(p.id)}" aria-label="Scarica caricatura di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> CARICATURA · SALVA O CONDIVIDI</button>` : '';
+ return `<div class="vu-photo-download-wrap"><button type="button" class="vu-photo-download" data-download-player-photo="${esc(p.id)}" aria-label="${label} di ${esc(fullName(p))}"><span aria-hidden="true">↓</span> ${label.toUpperCase()}</button>${me.role==='parent'?`<button type="button" class="vu-photo-download vu-share-original" data-share-photo="${esc(p.id)}">CONDIVIDI FOTO</button>`:''}${caricature}</div>`;
 }
-async function vuDownloadPlayerPhoto(playerId,button){
+async function vuDownloadPlayerPhoto(playerId,button,sharing=false){
+ const viewer=me?.id;
+ const valid=()=>button.isConnected&&viewer===me?.id&&vuCanDownloadPlayerPhoto(p)&&(!sharing||(me?.role==='parent'&&activeChild===playerId));
  const p=players.find(x=>x.id===playerId);
  if(!vuCanDownloadPlayerPhoto(p))return toast('Non autorizzato a scaricare questa foto');
  const record=playerPhotos.find(x=>x.player_id===playerId);
@@ -2801,6 +2817,7 @@ async function vuDownloadPlayerPhoto(playerId,button){
  button.textContent='⏳ PREPARAZIONE FOTO...';
  try{
   const {data:blob,error}=await sb.storage.from('volla-player-photos').download(path);
+  if(!valid())return;
   if(error)throw error;
   if(!blob)throw Error('File non disponibile');
   const ext=(path.split('.').pop()||'jpg').toLowerCase();
@@ -2813,6 +2830,29 @@ async function vuDownloadPlayerPhoto(playerId,button){
    a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),60000);
   };
+  if(sharing){
+   const image=new Image(),url=URL.createObjectURL(file);
+   try{
+    image.src=url;await image.decode();
+    const scale=Math.min(1,2700/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.round(image.naturalWidth*scale);canvas.height=Math.round(image.naturalHeight*scale);
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const jpg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.95));
+    if(!valid())return;
+    if(!jpg)throw Error('Immagine non disponibile');
+    const payload={files:[new File([jpg],'Volla-United.jpg',{type:'image/jpeg'})]};
+    const panel=document.createElement('dialog');panel.className='vu-ask';
+    panel.innerHTML='<strong>CONDIVIDI FOTO</strong><p aria-live="polite">Scegli WhatsApp o un social dal menu del dispositivo.</p><button class="btn" type="button">Condividi</button> <button class="btn alt" type="button">Chiudi</button>';
+    const [send,close]=panel.querySelectorAll('button');
+    const fallback=()=>{panel.querySelector('p').textContent='Scarica la foto e allegala in WhatsApp o nel social che preferisci.';send.textContent='Scarica foto';send.onclick=()=>{if(valid())download();panel.close()}};
+    close.onclick=()=>panel.close();panel.onclose=()=>panel.remove();
+    send.onclick=async()=>{if(!valid())return;try{await navigator.share(payload);panel.close()}catch(err){if(err.name!=='AbortError')fallback()}};
+    if(!navigator.share||!navigator.canShare?.(payload))fallback();
+    button.parentElement.append(panel);panel.showModal();
+   }finally{URL.revokeObjectURL(url)}
+   return;
+  }
   if(mobile&&navigator.share&&navigator.canShare?.({files:[file]})){
    const share=()=>navigator.share({files:[file]});
    try{await share();}catch(err){
