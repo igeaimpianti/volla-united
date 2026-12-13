@@ -1,5 +1,5 @@
 import {mountMvpHistory} from './mvp-ui.js?v=7';
-import {mountAlbum,shutout} from './album.js?v=13';
+import {mountAlbum,shutout} from './album.js?v=14';
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 import {bindCaricatureDownload} from './caricature-download.js?v=3';

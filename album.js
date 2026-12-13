@@ -124,7 +124,38 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    }catch{return '';}
   })();
  }
+ const teamMedia=new Map();
+ let teamChecking=false;
+ function teamPhoto(hd){
+  if(!teamMedia.has(hd))teamMedia.set(hd,(async()=>{
+   try{
+    if(!ok())return '';
+    const {data,error}=await sb.rpc('vu_app_team_group_photo',{p_player:p.id,p_hd:hd});
+    if(!ok()||error||!webp(data)||data.length>950000)return '';
+    return data;
+   }catch{return '';}
+  })());
+  return teamMedia.get(hd);
+ }
+ function loadTeamPhoto(){
+  if(teamChecking)return;
+  teamChecking=true;
+  void teamPhoto(false).then(data=>{
+   if(!data||!ok())return;
+   cards.splice(1,0,{title:'Foto di gruppo',group:'Squadra',team:true});
+   refresh();
+  });
+ }
  async function draw(canvas,c,width){
+  if(c.team){
+   const data=await teamPhoto(width>700);
+   if(!ok()||!canvas.isConnected)return;
+   if(!data)throw Error('Foto di gruppo non disponibile');
+   const image=await img(data);
+   if(!ok()||!canvas.isConnected)return;
+   canvas.width=Math.min(width,image.width);canvas.height=Math.round(canvas.width*image.height/image.width);
+   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);return;
+  }
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
   const albumMark=c.mvp?'MVP':c.mark==='VU'||c.shirtNumber?'':c.mark;
@@ -237,7 +268,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
      const key=eventKey(c);sessionSeen.add(key);seals.set(key,0);saveSeals();
      canvas.classList.add('va-reveal-now');unseal?.(c);
     }
-    const filename=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';
+    const filename=(c.team?['Volla-United',category,'Foto-di-gruppo']:[p.last_name,p.first_name,c.title,c.date||year]).join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';
     const payload={files:[new File([blob],filename,{type:'image/png'})]};
     const tell=message=>{if(current()){status.hidden=false;status.textContent=message}};
     const manual=()=>tell(usePhotos?'Salva la card in Foto, poi allegala su WhatsApp o sul tuo social.':'Scarica la card, poi allegala su WhatsApp o sul tuo social.');
@@ -282,6 +313,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   host.querySelector('.va-count').textContent=cards.length+' card';
   if(!host.open)return;
   rememberCards();
+  loadTeamPhoto();
   const token=++version;
   filters.replaceChildren();grid.replaceChildren();
   for(const g of new Set(['Tutte',...cards.map(c=>c.group)])){
@@ -302,7 +334,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
      button.append(sealedCover(),node('strong','Card da scoprire'),node('small','Volla United Academy'));
     }else{
      button.removeAttribute('aria-label');
-     const preview=node('canvas');preview.setAttribute('aria-hidden','true');
+     const preview=node('canvas',null,c.team?'va-team-thumb':null);preview.setAttribute('aria-hidden','true');
      button.append(preview,node('strong',c.title),node('small',c.date?date(c.date):yearLabel(year)));
      draw(preview,c,320).catch(()=>{if(token===version)preview.replaceWith(node('span',c.title,'va-cover'))});
     }
