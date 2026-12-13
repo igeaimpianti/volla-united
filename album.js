@@ -53,11 +53,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  function media(){
   return assets??=Promise.all([
    toData(new URL('./mvp-crest.png',import.meta.url).href),
-   (async()=>{
-    const portrait=host.closest('#content').querySelector('.vu-app-lift-shaft img');
-    if(portrait?.naturalWidth)try{return await toData(portrait.src,true)}catch{}
-    return photo?toData(photo).catch(()=> ''):'';
-   })()
+   photo?toData(photo).catch(()=> ''):''
   ]);
  }
  async function draw(canvas,c,width){
@@ -135,10 +131,14 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   for(const row of e.detail)cards.push({title:'MVP',mark:'MVP',group:'MVP',theme:'gold',date:row.match_date,detail:row.opponent||'Volla United',mvp:row});
   refresh();
  },{once:true});
- const cartoon=host.closest('#content').querySelector('[data-download-player-caricature]');
- if(cartoon){
-  const ready=()=>{if(cartoon.hidden||!ok())return;observer.disconnect();cards.splice(1,0,{title:'Caricatura',mark:'VU',detail:category,group:'Profilo',theme:'gold',cartoon:true});refresh()};
-  const observer=new MutationObserver(ready);observer.observe(cartoon,{attributes:true,attributeFilter:['hidden']});ready();
+ if(photo){
+  void (async()=>{
+   try{
+    const {data,error}=await sb.rpc('vu_app_player_caricature_ready',{p_player:p.id});
+    if(error||data!==true||!ok())return;
+    cards.splice(1,0,{title:'Caricatura',mark:'VU',detail:category,group:'Profilo',theme:'gold',cartoon:true});refresh();
+   }catch{}
+  })();
  }
  refresh();
 }

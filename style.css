@@ -623,3 +623,7 @@ main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#
 .vu-dock:has(#dock-album) button{font-size:clamp(11px,3vw,13px)}
 .shell:has(.vu-album[open]) #dock-album{color:#ffda8f}
 @media print{.va-modal[open] canvas{width:80mm!important;min-width:0!important}}
+.vu-family-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px;margin:12px 0}
+.vu-family-files .btn{display:grid;place-items:center;text-align:center;padding:11px 6px;font-size:13px;text-decoration:none}
+.vu-family-files [hidden]{display:none}
+#content:has(>.vu-album[open])>.vu-pass,#content:has(>.vu-album[open])>.vu-family-files{display:none}

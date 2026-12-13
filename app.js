@@ -1,5 +1,5 @@
 import {mountMvpHistory} from './mvp-ui.js?v=7';
-import {mountAlbum,shutout} from './album.js?v=3';
+import {mountAlbum,shutout} from './album.js?v=4';
 import {mountImport} from './import-calciatori.js?v=1';
 import {SUPABASE_URL,SUPABASE_ANON_KEY} from './config.js';
 import {bindCaricatureDownload} from './caricature-download.js?v=3';
@@ -90,12 +90,7 @@ async function vuEnablePush(){
   toast('🔔 Notifiche push attivate su questo dispositivo');
  }catch(err){console.error('Web Push:',err);toast(err.message||'Impossibile attivare le notifiche')}finally{if(button?.isConnected)button.disabled=false}
 }
-function vuPushActivation(){
- const state=vuPushDeviceState();
- if(state==='active')return '';
- const help=state==='blocked'?vuPushBlockedHelp:state==='unsupported'?vuPushUnsupportedHelp:'Attiva le notifiche delle convocazioni e degli avvisi su questo dispositivo.';
- return `<section class="panel"><h3>🔔 Avvisi sul telefono</h3><p class="muted">${help}</p>${state==='available'?'<button type="button" class="btn" id="vu-enable-push">🔔 Attiva notifiche</button>':''}</section>`;
-}
+
 let vuRequestedMvp=null;
 function vuRequestedMatch(){return new URLSearchParams(location.search).get('vu_match')}
 function vuRequestedNotification(){return new URLSearchParams(location.search).get('notification')}
@@ -465,7 +460,7 @@ function vuShareBirthday(id){
  shareWhatsApp(`🎂⚽ Tanti auguri ${name}! 🎉❤️🖤\nTutta la Volla United Academy ti augura un fantastico compleanno! ⚽🏆`);
 }
 function vuNotificationsPage(){
- return `${vuPushActivation()}<section class="panel"><h2>🔔 Notifiche</h2>${vuNotificationError?`<p class="muted">${esc(vuNotificationError)}</p>`:''}<div class="actions"><button class="btn alt sm" type="button" data-action="read-all-notifications">Segna tutte come lette</button></div>${vuNotifications.map(n=>`<button type="button" class="vu-notification ${n.read_at?'':'vu-notification-new'}" data-notification="${esc(n.id)}"><strong>${esc(n.title)}</strong><span>${esc(n.body||'')}</span><small>${esc(new Date(n.created_at).toLocaleString('it-IT'))}${n.read_at?'':' · Da leggere'}</small></button>${vuBirthdayShareButton(n)}`).join('')||'<p class="muted">Non hai notifiche.</p>'}</section><div id="notification-match-detail"></div>`;
+ return `<section class="panel"><h2>🔔 Notifiche</h2>${vuNotificationError?`<p class="muted">${esc(vuNotificationError)}</p>`:''}<div class="actions"><button class="btn alt sm" type="button" data-action="read-all-notifications">Segna tutte come lette</button></div>${vuNotifications.map(n=>`<button type="button" class="vu-notification ${n.read_at?'':'vu-notification-new'}" data-notification="${esc(n.id)}"><strong>${esc(n.title)}</strong><span>${esc(n.body||'')}</span><small>${esc(new Date(n.created_at).toLocaleString('it-IT'))}${n.read_at?'':' · Da leggere'}</small></button>${vuBirthdayShareButton(n)}`).join('')||'<p class="muted">Non hai notifiche.</p>'}</section><div id="notification-match-detail"></div>`;
 }
 async function vuOpenNotification(id,playerId=null){
  const n=vuNotifications.find(x=>x.id===id);if(!n)return;
@@ -615,11 +610,6 @@ function vuUpdateRoster(){
  $('#vu-selected-total').textContent=selected.length;
  vuBindRosterPhotos($('#matchform'));
 }
-function vuFamilyShortcuts(p){
- const links=[['.vu-album','Album'],['.vu-family-callups','Convocazioni'],['.vu-season','Stagione'],['[data-mvp-player]','MVP']];
- if(vuCanDownloadPlayerPhoto(p))links.push(['.vu-photo-download-wrap','Download']);
- return `<nav class="vu-shortcuts" aria-label="Profilo del figlio">${links.map(([selector,label])=>`<button type="button" data-jump="${selector}">${label}</button>`).join('')}</nav>`;
-}
 function vuAttendTools(){
  const boxes=[...document.querySelectorAll('[data-attend]')];
  const rows=boxes.map(box=>{
@@ -717,10 +707,10 @@ function vuBindDeviceOptions(){
   if(window.PublicKeyCredential && sb.auth.registerPasskey){
     vuExtraButton(menu,'Attiva Face ID / impronta',vuRegisterPasskey);
   }
-  if(me?.role==='parent'){
+  if(['admin','coach','parent'].includes(me?.role)){
     const state=vuPushDeviceState();
-    const label=state==='active'?'Notifiche attive su questo dispositivo':
-      state==='blocked'?'Attiva notifiche · bloccate su questo dispositivo':'Attiva notifiche';
+    if(state==='active')return;
+    const label=state==='blocked'?'Attiva notifiche · bloccate su questo dispositivo':'Attiva notifiche';
     vuExtraButton(menu,label,vuEnablePush);
   }
 }
@@ -2710,6 +2700,8 @@ async function vuMountProfileLift(host){
   shaft.append(portrait,light);
   host.replaceChildren(deck,shaft);
   host.classList.add('vu-app-lift-ready');
+  const link=host.closest('.vu-pass')?.nextElementSibling?.querySelector('[data-portrait-file]');
+  if(link){link.href=source;link.download='Ritratto-'+fullName(p)+'.webp';link.hidden=false}
  }catch{ /* Keep the private profile photo if there is no usable portrait. */ }
  finally{clearTimeout(timeout)}
 }
@@ -2737,7 +2729,7 @@ function vuFamilyCard(p,{category,role,qualification,identity,fiscal,birth,year,
   </div>
   <div class="vp-stats">${[[played.length,'Partite'],[isKeeper?cleanSheets:goals,isKeeper?'Porte inviolate':'Gol'],[rate,'Presenze allenamenti']].map(([n,l])=>`<div><strong>${esc(n)}</strong><span>${l}</span></div>`).join('')}</div>
  </article>
- ${vuFamilyShortcuts(p)}
+ ${photo?`<div class="vu-family-files"><button type="button" class="btn alt" data-download-player-photo="${esc(p.id)}">Scarica foto originale</button><a hidden class="btn alt" data-portrait-file>Scarica ritratto</a></div>`:''}
  <details class="vu-album" data-child="${esc(p.id)}">
   <summary><span><small>VOLLA UNITED · PLAYER COLLECTION</small>Il mio album</span><b class="va-count"></b></summary>
   <div class="va-body"><strong class="va-progress"></strong><progress aria-label="Traguardo presenze"></progress>
@@ -2747,10 +2739,9 @@ function vuFamilyCard(p,{category,role,qualification,identity,fiscal,birth,year,
   </div>
  </details>
  ${callups}
- ${vuPhotoDownloadButton(p)}
  <details class="vp-info"><summary>Dati personali</summary><dl>${fields.filter(([,v])=>v).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></details>
  <section class="vp-awards"><h3>Riconoscimenti</h3><div hidden id="vu-weekly-mvp-${esc(p.id)}"></div>${titles.map(([name,reason])=>`<div><b>${esc(name)}</b><small>${esc(reason)}</small></div>`).join('')}</section>
- ${vuPushActivation()}`;
+ `;
 }
 function vuLuxuryHero(p,playedCount,goalsCount,attendancePct,trainingPresent=0,familyCallups=null){
  const category=upper(cats.find(c=>c.id===p.category_id)?.name||'');
@@ -2809,7 +2800,7 @@ async function vuDownloadPlayerPhoto(playerId,button,sharing=false){
  const p=players.find(x=>x.id===playerId);
  if(!vuCanDownloadPlayerPhoto(p))return toast('Non autorizzato a scaricare questa foto');
  const record=playerPhotos.find(x=>x.player_id===playerId);
- const path=vuPlayerPhotoDownloadPath(record);
+ const path=button.closest('.vu-family-files')?record?.storage_path:vuPlayerPhotoDownloadPath(record);
  if(!path)return toast('Foto non disponibile');
  if(button.disabled)return;
  button.disabled=true;
@@ -2853,7 +2844,7 @@ async function vuDownloadPlayerPhoto(playerId,button,sharing=false){
    }finally{URL.revokeObjectURL(url)}
    return;
   }
-  if(mobile&&navigator.share&&navigator.canShare?.({files:[file]})){
+  if(!button.closest('.vu-family-files')&&mobile&&navigator.share&&navigator.canShare?.({files:[file]})){
    const share=()=>navigator.share({files:[file]});
    try{await share();}catch(err){
     if(err.name==='AbortError')return;
