@@ -1,4 +1,5 @@
-import {makeMvpCard} from './mvp-ui.js?v=6';
+import {toData} from './mvp-ui.js?v=7';
+import {mvpSvg} from './mvp-card.js?v=2';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -41,39 +42,6 @@ const img=src=>new Promise((resolve,reject)=>{
  const i=new Image();i.crossOrigin='anonymous';i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Immagine non disponibile'));i.src=src;
 });
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
-function paint(canvas,p,c,crest,photo,year,width){
- canvas.width=width;canvas.height=width*1.25;
- const ctx=canvas.getContext('2d');ctx.scale(width/1080,width/1080);
- const [base,accent]=({gold:['#93551b','#ffda86'],red:['#c50632','#ff6582'],green:['#006355','#63f2bc']})[c.theme||'red'];
- const bg=ctx.createRadialGradient(803,480,20,600,500,875);
- bg.addColorStop(0,base);bg.addColorStop(.9,'#0d1019');ctx.fillStyle=bg;ctx.fillRect(0,0,1080,1350);
- ctx.save();ctx.transform(1,0,-.38,1,0,0);
- for(let i=0;i<1650;i+=165){ctx.fillStyle='#0002';ctx.fillRect(i,0,84,1350);ctx.fillStyle='#ffffff0f';ctx.fillRect(i,0,3,1350)}
- ctx.restore();
- ctx.strokeStyle=accent;ctx.lineWidth=4;ctx.strokeRect(22,22,1036,1306);
- function line(str,x,y,size,max,color='white',align='left',display=true){
-  ctx.textAlign=align;ctx.fillStyle=color;ctx.font=display?'900 '+size+'px AcademyDisplay, sans-serif':'bold '+size+'px Arial, sans-serif';
-  ctx.fillText(String(str).toUpperCase(),x,y,max);
- }
- ctx.drawImage(crest,62,53,92,136);
- line('Volla United',178,115,58,450);line('A C A D E M Y',181,159,27,415,accent,'left',false);
- line(yearLabel(c.date?season(c.date):year),1010,124,39,300,'white','right',false);
- ctx.save();ctx.translate(730,525);ctx.rotate(-.27);ctx.strokeStyle='#ffffff35';ctx.lineWidth=3;
- for(const r of [300,320,350]){ctx.beginPath();ctx.ellipse(0,0,r,r*1.26,0,0,2*Math.PI);ctx.stroke()}ctx.restore();
- line(c.mark,60,510,330,320,'#fff5ea');
- line(c.group,72,583,32,280,accent,'left',false);
- if(photo){
-  const k=Math.min(620/photo.width,740/photo.height),w=photo.width*k,h=photo.height*k;
-  ctx.drawImage(photo,705-w/2,946-h,w,h);
- }else line((p.first_name||'').slice(0,1)+(p.last_name||'').slice(0,1),725,690,300,480,'white','center');
- const shade=ctx.createLinearGradient(0,725,0,986);shade.addColorStop(0,'#090b1100');shade.addColorStop(1,'#090b11');
- ctx.fillStyle=shade;ctx.fillRect(25,725,1030,599);
- line(p.first_name,69,879,54,930);line(p.last_name,64,1006,139,948);
- ctx.fillStyle=accent;ctx.fillRect(70,1048,938,5);
- line(c.title,68,1161,99,945,accent);
- line(c.detail,70,1226,36,935,'white','left',false);
- line(c.date?date(c.date):'Volla United Academy',70,1280,29,830,'#ccd0dc','left',false);
-}
 export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,authorized,scoreFor}){
  const ok=()=>host.isConnected&&authorized();
  const {cards,played,year}=collect(p,matches,scorers,today,category);
@@ -83,26 +51,34 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  host.querySelector('.va-progress').textContent=next?played+' / '+next+' presenze · prossimo traguardo':played+' presenze · traguardo delle 50 raggiunto';
  const meter=host.querySelector('progress');meter.max=next||played;meter.value=played;
  function media(){
-  return assets??=Promise.all([img('logo.png'),document.fonts.load('900 42px AcademyDisplay'),(async()=>{
-   try{return photo?await img(photo):null}catch{return null}
-  })()]);
+  return assets??=Promise.all([
+   toData(new URL('./mvp-crest.png',import.meta.url).href),
+   (async()=>{
+    const portrait=host.closest('#content').querySelector('.vu-app-lift-shaft img');
+    if(portrait?.naturalWidth)try{return await toData(portrait.src,true)}catch{}
+    return photo?toData(photo).catch(()=> ''):'';
+   })()
+  ]);
  }
  async function draw(canvas,c,width){
-  const [crest,,fallback]=await media();
-  const portrait=host.closest('#content')?.querySelector('.vu-app-lift-shaft img');
-  const person=portrait?.naturalWidth?portrait:fallback;
+  const [crest,person]=await media();
   if(!ok()||!canvas.isConnected)return;
-  if(c.mvp&&width>400){
-   const src=URL.createObjectURL(await makeMvpCard({firstName:p.first_name,lastName:p.last_name,keeper:keeper(p),dateLabel:date(c.date),opponent:c.mvp.opponent,score:scoreFor(c.mvp)},person?.src?.startsWith('data:')?person.src:'',photo));
-   try{const image=await img(src);canvas.width=image.width;canvas.height=image.height;canvas.getContext('2d').drawImage(image,0,0)}finally{URL.revokeObjectURL(src)}
-  }else{
-   if(c.cartoon&&!caricature){
-    const {data,error}=await sb.rpc('vu_app_player_caricature',{p_player:p.id});
-    if(!ok()||error||typeof data!=='string'||data.length>1000000||!/^data:image\/webp;base64,[a-z0-9+/]+=*$/i.test(data))throw Error();
-    caricature=await img(data);
-   }
-   paint(canvas,p,c,crest,c.cartoon?caricature:person,year,width);
+  if(c.cartoon&&!caricature){
+   const {data,error}=await sb.rpc('vu_app_player_caricature',{p_player:p.id});
+   if(!ok()||error||typeof data!=='string'||data.length>1000000||!/^data:image\/webp;base64,[a-z0-9+/]+=*$/i.test(data))throw Error();
+   caricature=await toData(data);
   }
+  const svg=mvpSvg({firstName:p.first_name,lastName:p.last_name,keeper:keeper(p),
+   photo:c.cartoon?caricature:person,crest,opponent:c.mvp?.opponent,
+   score:c.mvp?scoreFor(c.mvp):'',dateLabel:date(c.date)||'PLAYER COLLECTION',
+   collection:c.mvp?null:{...c,season:yearLabel(c.date?season(c.date):year)}});
+  const src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
+  try{
+   const image=await img(src);
+   if(!ok()||!canvas.isConnected)return;
+   canvas.width=width;canvas.height=width*1.25;
+   canvas.getContext('2d').drawImage(image,0,0,width,canvas.height);
+  }finally{URL.revokeObjectURL(src)}
  }
  async function open(c){
   if(!ok())return;
@@ -155,4 +131,3 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  }
  refresh();
 }
-

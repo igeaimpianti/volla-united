@@ -1,11 +1,11 @@
-import {mvpSvg} from './mvp-card.js?v=1';
+import {mvpSvg} from './mvp-card.js?v=2';
 
 const load = src => new Promise((ok,no)=>{
  const img=new Image();
  img.onload=()=>ok(img);img.onerror=()=>no(Error('Immagine non disponibile'));
  if(/^https?:/.test(src))img.crossOrigin='anonymous';img.src=src;
 });
-const toData = async (src,portrait=false) => {
+export const toData = async (src,portrait=false) => {
  if(!src)return '';
  const img=await load(src),c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:portrait});
  if(!x)throw Error('Grafica non disponibile');
