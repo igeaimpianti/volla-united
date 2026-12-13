@@ -641,3 +641,8 @@ main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#
 .va-modal .va-action:focus-visible{outline:2px solid #f4cb85;outline-offset:2px}
 .va-modal .va-action:active:not(:disabled){filter:brightness(.88)}
 @media(max-width:350px){.va-modal .va-actions .va-action{gap:4px}.va-modal .va-action svg{width:14px;height:14px}}
+
+/* iOS Photos fallback: a real image enables the system's touch-and-hold menu. */
+.va-modal canvas[hidden]{display:none}
+.va-modal>.va-photo-preview{display:block;width:min(100%,calc((100dvh - 175px)*.8));height:auto;margin:auto;border-radius:8px;-webkit-touch-callout:default}
+.va-modal .va-action-photos span{min-width:0;text-wrap:balance;line-height:1.15}

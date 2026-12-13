@@ -42,6 +42,8 @@ export function collect(p,matches,scorers,today,category){
 const img=src=>new Promise((resolve,reject)=>{
  const i=new Image();i.crossOrigin='anonymous';i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Immagine non disponibile'));i.src=src;
 });
+const applePhotosDevice=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||
+ (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
 export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,authorized,scoreFor}){
  const ok=()=>host.isConnected&&authorized();
@@ -117,7 +119,9 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[id]+'</svg>';
    b.append(node('span',label));return b;
   };
+  const usePhotos=applePhotosDevice();
   const close=action('close','Chiudi'),save=action('save','Scarica'),share=action('share','Condividi');
+  if(usePhotos)save.classList.add('va-action-photos');
   d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);
   share.disabled=save.disabled=true;status.setAttribute('role','status');buttons.append(close,save,share);
   d.append(canvas,status,buttons);host.append(d);d.showModal();close.onclick=()=>d.close();
@@ -130,8 +134,18 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    if(!blob||!ok()||!d.open)throw Error();
    url=URL.createObjectURL(blob);status.textContent='';status.hidden=true;
    save.disabled=false;
-   const payload={files:[new File([blob],'Volla-United-Card.png',{type:'image/png'})]};
-   const manual=()=>{status.hidden=false;status.textContent='Scarica la card, poi allegala su WhatsApp o sul tuo social.'};
+   const filename=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';
+   const payload={files:[new File([blob],filename,{type:'image/png'})]};
+   const tell=message=>{status.hidden=false;status.textContent=message};
+   const manual=()=>tell(usePhotos?'Salva la card in Foto, poi allegala su WhatsApp o sul tuo social.':'Scarica la card, poi allegala su WhatsApp o sul tuo social.');
+   const photoPreview=()=>{
+    if(!ok()||!d.open)return;
+    if(!d.querySelector('.va-photo-preview')){
+     const preview=node('img',null,'va-photo-preview');preview.alt=c.title;preview.src=url;
+     canvas.hidden=true;canvas.after(preview);
+    }
+    tell('Tieni premuta la card e scegli “Salva immagine” o “Aggiungi a Foto”.');
+   };
    share.disabled=false;
    share.onclick=async()=>{
     if(!ok()||!d.open)return;
@@ -140,7 +154,22 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
      share.disabled=true;await navigator.share(payload);
     }catch(err){if(err.name!=='AbortError')manual()}finally{share.disabled=false}
    };
-   save.onclick=()=>{if(!ok())return;const a=node('a');a.href=url;a.download=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';d.append(a);a.click();a.remove()};
+   save.onclick=()=>{
+    if(!ok()||!d.open)return;
+    if(usePhotos){
+     try{
+      if(!navigator.share||!navigator.canShare?.(payload)){photoPreview();return;}
+      tell('Nel menu di iPhone, tocca “Salva immagine”.');
+      // Keep the native share call inside the tap; Safari requires user activation.
+      navigator.share(payload).catch(err=>{
+       if(err.name==='AbortError'){status.hidden=true;return;}
+       photoPreview();
+      });
+     }catch{photoPreview();}
+     return;
+    }
+    const a=node('a');a.href=url;a.download=filename;d.append(a);a.click();a.remove();
+   };
   }catch{status.textContent='Card non disponibile. Chiudi e riprova.'}
  }
  function refresh(){
