@@ -164,14 +164,14 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   if(usePhotos)save.classList.add('va-action-photos');
   stage.tabIndex=-1;stage.setAttribute('autofocus','');status.setAttribute('role','status');
   buttons.append(close,save,share);d.append(nav,stage,status,buttons);host.append(d);d.showModal();stage.focus({preventScroll:true});
-  let index=start,serial=0,url,touch,ignoreClickUntil=0;
+  let index=start,serial=0,url,touch,ignoreClickUntil=0,shown=null;
   function revoke(){if(url){URL.revokeObjectURL(url);url=null}}
   d.onclose=()=>{serial++;revoke();d.remove()};
   close.onclick=()=>d.close();
   function move(delta){
    const target=index+delta;
    if(!ok()||target<0||target>=items.length)return;
-   index=target;void render(false);
+   index=target;void render(false,delta);
   }
   prev.onclick=()=>move(-1);next.onclick=()=>move(1);
   d.addEventListener('keydown',ev=>{
@@ -193,25 +193,42 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   stage.addEventListener('click',ev=>{
    if(performance.now()<ignoreClickUntil&&ev.detail){ev.preventDefault();ev.stopImmediatePropagation();}
   },true);
-  async function render(reveal){
+  function show(layer,direction){
+   const before=shown;
+   shown=layer;layer.hidden=false;
+   if(!before)return;
+   if(!direction||matchMedia('(prefers-reduced-motion: reduce)').matches||!layer.animate){before.remove();return;}
+   const timing={duration:255,easing:'cubic-bezier(.22,.74,.27,1)'};
+   layer.animate([{transform:'translateX('+direction*100+'%)'},{transform:'translateX(0)'}],timing);
+   const exit=before.animate([{transform:'translateX(0)'},{transform:'translateX('+direction*-100+'%)'}],timing);
+   exit.finished.then(()=>before.remove(),()=>before.remove());
+  }
+  async function render(reveal,direction=0){
    const c=items[index],id=++serial,current=()=>ok()&&d.open&&id===serial;
-   revoke();stage.replaceChildren();d.scrollTop=0;status.hidden=true;status.textContent='';
+   revoke();status.hidden=true;status.textContent='';
+   for(const old of [...stage.children])if(old!==shown)old.remove();
+   if(shown){
+    for(const animation of shown.getAnimations?.()||[])animation.cancel();
+    shown.inert=true;shown.setAttribute('aria-hidden','true');
+   }
+   const layer=node('div',null,'va-gallery-layer');layer.hidden=true;stage.append(layer);
    prev.disabled=index===0;next.disabled=index===items.length-1;count.textContent=(index+1)+' / '+items.length;
    save.onclick=share.onclick=null;save.disabled=share.disabled=true;
    const sealed=isSealed(c)&&!reveal;
-   save.hidden=share.hidden=sealed;buttons.classList.toggle('va-gallery-locked',sealed);
+
    d.setAttribute('aria-label',sealed?'Nuova card da scoprire':c.title);
    if(sealed){
     const button=node('button',null,'va-gallery-sealed');button.type='button';
     button.setAttribute('aria-label','Nuova card, tocca per scoprire');button.append(sealedCover());
     button.onclick=()=>{stage.focus({preventScroll:true});void render(true)};
-    stage.append(button);return;
+    layer.append(button);show(layer,direction);return;
    }
-   const canvas=node('canvas');canvas.setAttribute('aria-label',c.title);stage.append(canvas);
-   status.textContent='Preparazione della card…';status.hidden=false;
+   const canvas=node('canvas');canvas.setAttribute('aria-label',c.title);layer.append(canvas);
+   if(!shown){status.textContent='Preparazione della card…';status.hidden=false;}
    try{
     await draw(canvas,c,2160);
     if(!current())return;
+    show(layer,direction);
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
     if(!current())return;
     if(!blob)throw Error();
@@ -256,7 +273,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
      }
      const a=node('a');a.href=url;a.download=filename;d.append(a);a.click();a.remove();
     };
-   }catch{if(current())status.textContent='Card non disponibile. Prova a riaprirla.'}
+   }catch{if(current()){status.hidden=false;status.textContent='Card non disponibile. Prova a riaprirla.';}}
   }
   void render(isSealed(items[start]));
  }
