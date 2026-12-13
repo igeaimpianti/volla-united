@@ -437,3 +437,69 @@ main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#
  .shell .vu-header .vu-brand>span{display:none}
  .shell .vu-header .vu-account{max-width:calc(100% - 112px)!important}
 }
+
+/* Accesso rapido e registro */
+.vu-dock{display:none}
+.vu-shortcuts,.vu-att-tools,.vu-countbar,.vu-ask form>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vu-shortcuts{margin:14px 0}
+.vu-shortcuts button,.vu-countbar button{border:1px solid #ffffff24;background:#292d36;color:white;border-radius:12px;padding:10px 13px;font:inherit;font-weight:700;font-size:13px;min-height:44px;cursor:pointer}
+.vu-clock{font:800 clamp(16px,4vw,23px)/1.4 system-ui;font-variant-numeric:tabular-nums;padding-bottom:12px;color:#ffbec9}
+.vu-notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px;align-items:start}
+.vu-notes details{border:1px solid #373a43;border-radius:13px;background:#1a1d24}
+.vu-notes summary{font-size:13px;padding:14px 12px;cursor:pointer;line-height:1.55;font-weight:700}
+.vu-notes b{float:right;color:#ff99ab}
+.vu-notes ul{list-style:none;padding:0 12px;margin:0 0 10px;overflow:auto;max-height:230px}
+.vu-notes li{line-height:1.45;font-size:13px;padding:9px 0;border-top:1px solid #ffffff14;overflow-wrap:anywhere}
+.vu-notes button{margin-top:5px}
+.vu-att-tools input{flex:1 1 155px;min-width:0;font-size:16px}
+.vu-att-tools button{flex:1 0 auto}
+#content #vu-att-live-summary,.vu-countbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:#221d26;border:1px solid #633348;border-radius:12px;margin:10px 0;padding:10px 12px;box-shadow:0 5px 14px #0003;line-height:1.45}
+.vu-countbar{justify-content:space-between;font-size:14px;font-weight:750}
+.vu-countbar b{color:#ff93a8;font-size:18px}
+.vu-countbar button{padding:7px 9px}
+#vu-review{margin:16px 0;padding:16px;border:1px solid #3b404b;border-radius:14px;scroll-margin-top:110px}
+#vu-selected-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+#vu-selected-summary strong{font-size:14px;color:#ffa2b0}
+#vu-selected-summary p{margin:5px 0 0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#matchform .vu-pick{display:flex;align-items:center;gap:9px;min-width:0}
+#matchform .vu-pick label{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+#matchform .vu-pick input{flex:none}
+#matchform .vu-pick .vu-roster-photo{width:37px;height:40px;border-radius:10px;object-fit:cover;object-position:50% 24%}
+#content #matchform .vu-pick[data-ready=yes] label small{color:#73e5b3}
+#content #matchform .vu-pick[data-ready=no] label small{color:#ffbd75}
+#content #matchform .vu-pick[data-ready=override] label small{color:#a7cdff}
+#matchform [data-training-info]{padding:6px;min-width:40px;min-height:42px}
+#content .vu-att-name span{min-width:0;overflow-wrap:anywhere}
+#content .vu-att-name{gap:8px;flex-wrap:wrap}
+#content .vu-att-name span{flex:1 1 90px}
+.vu-state{margin-left:auto;font-size:12px}
+.vu-att-row[data-state=Presente] .vu-state{color:#72e6b4}
+.vu-att-row[data-state=Assente] .vu-state{color:#ff9eac}
+.vu-att-row[data-state=Giustificato] .vu-state{color:#ffca81}
+#content .vu-att-row[hidden],#matchform .vu-pick[hidden]{display:none!important}
+#content .vu-family-next{background:linear-gradient(120deg,#411729,#211922);border:1px solid #92394f;border-radius:14px;padding:14px}
+.vu-club,.vu-family-callups,.vu-season,[data-mvp-player],.vu-photo-download-wrap{scroll-margin:20px}
+.vu-ask{background:#1b1e26;color:white;border:1px solid #ffffff30;border-radius:20px;padding:22px;width:min(410px,92vw);box-shadow:0 24px 80px #0008}
+.vu-ask::backdrop{background:#05070ad9}
+.vu-ask strong{font-size:12px;letter-spacing:.14em;color:#ff8399}
+.vu-ask p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
+.vu-ask form>div{justify-content:flex-end}
+.vu-loading{min-height:95svh;display:grid;place-content:center;justify-items:center;gap:12px}
+.vu-loading:after{content:'';height:4px;width:160px;background:linear-gradient(90deg,#47172b,#ff304e,#47172b);background-size:200%;border-radius:8px}
+@media screen and (max-width:900px){
+ .shell:has(.vu-dock){padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))!important}
+ .vu-dock{position:fixed;inset:auto 0 0;z-index:45;display:flex;background:#13161bf7;box-shadow:0 -8px 26px #0003;border-top:1px solid #363943;padding:4px env(safe-area-inset-right,0px) calc(5px + env(safe-area-inset-bottom,0px)) env(safe-area-inset-left,0px)}
+ .vu-dock button{flex:1;min-width:0;padding:7px 1px;display:grid;justify-items:center;align-content:center;gap:5px;background:none;border:0;color:#c0c5d0;font:650 clamp(10px,2.7vw,13px)/1.2 system-ui;cursor:pointer;border-radius:10px}
+ .vu-dock button[aria-current]{background:#e11b391c;color:#ff8498}
+ .vu-dock button[data-page=matches]{flex:1.32}
+ body:has(.vu-dock) #toast{bottom:calc(85px + env(safe-area-inset-bottom,0px));z-index:55}
+ html:has(.vu-dock){scroll-padding-block:92px 100px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .vu-loading:after{animation:vuLoad 1.3s linear infinite}
+ @keyframes vuLoad{to{background-position:200%}}
+ .vu-ask[open],#content>.vu-dash,#content>.vu-club,.vu-family-next{animation:vuShow .2s ease-out}
+ @keyframes vuShow{from{opacity:.35}to{opacity:1}}
+ :is(.vu-dock,.vu-shortcuts,.vu-countbar) button:active,.btn:active{transform:scale(.97)}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}
