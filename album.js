@@ -64,16 +64,40 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    })()
   ]);
  }
+ const webp=s=>typeof s==='string'&&/^data:image\/webp;base64,[a-z0-9+/]+=*$/i.test(s);
+ function cartoonPortrait(){
+  return caricature??=(async()=>{
+   try{
+    if(!ok())return '';
+    const {data,error}=await sb.rpc('vu_app_album_caricature',{p_player:p.id});
+    if(!ok()||error||!webp(data?.image)||data.image.length>1000000||!webp(data?.matte)||data.matte.length>85000)return '';
+    const [image,mask]=await Promise.all([img(data.image),img(data.matte)]);
+    if(!ok()||image.width*image.height>2200000)return '';
+    const surface=node('canvas');surface.width=image.width;surface.height=image.height;
+    const ctx=surface.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(mask,0,0,surface.width,surface.height);
+    const matte=ctx.getImageData(0,0,surface.width,surface.height).data;
+    ctx.clearRect(0,0,surface.width,surface.height);ctx.drawImage(image,0,0);
+    const pixels=ctx.getImageData(0,0,surface.width,surface.height);
+    let l=surface.width,t=surface.height,r=-1,b=-1;
+    for(let i=0;i<matte.length;i+=4){
+     const a=matte[i];pixels.data[i+3]=a;
+     if(a>24){const k=i/4,x=k%surface.width,y=Math.floor(k/surface.width);l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);b=Math.max(b,y);}
+    }
+    if(r<=l||b<=t)return '';
+    ctx.putImageData(pixels,0,0);
+    l=Math.max(0,l-7);t=Math.max(0,t-7);r=Math.min(surface.width-1,r+7);b=Math.min(surface.height-1,b+7);
+    const cropped=node('canvas');cropped.width=r-l+1;cropped.height=b-t+1;
+    cropped.getContext('2d').drawImage(surface,l,t,cropped.width,cropped.height,0,0,cropped.width,cropped.height);
+    return cropped.toDataURL('image/png');
+   }catch{return '';}
+  })();
+ }
  async function draw(canvas,c,width){
-  const [crest,person]=await media();
+  const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
-  if(c.cartoon&&!caricature){
-   const {data,error}=await sb.rpc('vu_app_player_caricature',{p_player:p.id});
-   if(!ok()||error||typeof data!=='string'||data.length>1000000||!/^data:image\/webp;base64,[a-z0-9+/]+=*$/i.test(data))throw Error();
-   caricature=await toData(data);
-  }
   const svg=mvpSvg({firstName:p.first_name,lastName:p.last_name,keeper:keeper(p),
-   photo:c.cartoon?caricature:person,fullPortrait:!c.cartoon,crest,opponent:c.mvp?.opponent,
+   photo:c.cartoon?cartoon:person,fullPortrait:true,crest,opponent:c.mvp?.opponent,
    score:c.mvp?scoreFor(c.mvp):'',dateLabel:date(c.date)||'PLAYER COLLECTION',
    collection:c.mvp?null:{...c,season:yearLabel(c.date?season(c.date):year)}});
   const src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
@@ -86,21 +110,28 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  }
  async function open(c){
   if(!ok())return;
-  const d=node('dialog',null,'va-modal'),canvas=node('canvas'),close=node('button','Chiudi'),save=node('button','Scarica HD'),print=node('button','Stampa'),buttons=node('div'),status=node('p','Preparazione della card…');
-  d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);const share=node('button','Condividi · WhatsApp e social','va-share');
-  share.disabled=true;status.setAttribute('role','status');buttons.append(close,save,print,share);
+  const d=node('dialog',null,'va-modal'),canvas=node('canvas'),buttons=node('div',null,'va-actions'),status=node('p','Preparazione della card…','va-status');
+  const icons={close:'<path d="m6 6 12 12M18 6 6 18"/>',save:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>',share:'<path d="M12 15V3m-5 5 5-5 5 5M6 12H4v9h16v-9h-2"/>'};
+  const action=(id,label)=>{
+   const b=node('button',null,'va-action va-action-'+id);b.type='button';
+   b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[id]+'</svg>';
+   b.append(node('span',label));return b;
+  };
+  const close=action('close','Chiudi'),save=action('save','Scarica'),share=action('share','Condividi');
+  d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);
+  share.disabled=save.disabled=true;status.setAttribute('role','status');buttons.append(close,save,share);
   d.append(canvas,status,buttons);host.append(d);d.showModal();close.onclick=()=>d.close();
-  save.disabled=print.disabled=true;let url;
+  let url;
   d.onclose=()=>{if(url)URL.revokeObjectURL(url);d.remove()};
   try{
    await draw(canvas,c,2160);
    if(!ok()||!d.open)return;
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
    if(!blob||!ok()||!d.open)throw Error();
-   url=URL.createObjectURL(blob);status.textContent='8 × 10 cm · PNG ad alta risoluzione';
-   save.disabled=print.disabled=false;
+   url=URL.createObjectURL(blob);status.textContent='';status.hidden=true;
+   save.disabled=false;
    const payload={files:[new File([blob],'Volla-United-Card.png',{type:'image/png'})]};
-   const manual=()=>{status.textContent='Usa Scarica HD e allega la card su WhatsApp o sul tuo social.'};
+   const manual=()=>{status.hidden=false;status.textContent='Scarica la card, poi allegala su WhatsApp o sul tuo social.'};
    share.disabled=false;
    share.onclick=async()=>{
     if(!ok()||!d.open)return;
@@ -110,7 +141,6 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
     }catch(err){if(err.name!=='AbortError')manual()}finally{share.disabled=false}
    };
    save.onclick=()=>{if(!ok())return;const a=node('a');a.href=url;a.download=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';d.append(a);a.click();a.remove()};
-   print.onclick=()=>{if(ok())window.print()};
   }catch{status.textContent='Card non disponibile. Chiudi e riprova.'}
  }
  function refresh(){
@@ -129,9 +159,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    const b=node('button',null,'va-thumb'),preview=node('canvas');b.type='button';
    preview.setAttribute('aria-hidden','true');b.append(preview,node('strong',c.title),node('small',c.date?date(c.date):yearLabel(year)));
    grid.append(b);b.onclick=()=>open(c);
-   if(c.cartoon&&!caricature){
-    preview.remove();b.prepend(node('span','Apri caricatura','va-cover'));
-   }else draw(preview,c,320).catch(()=>{if(token===version)preview.replaceWith(node('span',c.title,'va-cover'))});
+   draw(preview,c,320).catch(()=>{if(token===version)preview.replaceWith(node('span',c.title,'va-cover'))});
   }
  }
  host.ontoggle=refresh;more.onclick=()=>{limit+=8;refresh()};
