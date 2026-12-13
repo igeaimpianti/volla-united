@@ -287,8 +287,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-pro .vut-video-options .vut-controls{padding-top:8px}
 .vut-pro .vut-stage{display:grid;grid-template-columns:154px minmax(0,1fr);background:#13151a}
 .vut-pro .vut-stage-header,.vut-pro .vut-hint,.vut-pro .vut-inspector,.vut-pro .vut-field-options{grid-column:1/-1}
-.vut-pro .vut-board{grid-column:2;grid-row:5;align-self:start;border:0}
-.vut-pro .vut-palette{grid-column:1;grid-row:5;display:grid;grid-template-columns:1fr;align-content:start;max-height:clamp(300px,52vw,620px);overflow:auto;padding:7px;gap:4px}
+.vut-pro .vut-board{grid-column:2;grid-row:6;align-self:start;border:0}
+.vut-pro .vut-palette{grid-column:1;grid-row:6;display:grid;grid-template-columns:1fr;align-content:start;max-height:clamp(300px,52vw,620px);overflow:auto;padding:7px;gap:4px}
 .vut-pro .vut-palette button{display:flex;justify-content:flex-start;padding:4px 8px;min-height:34px;font-size:12px}
 .vut-pro .vut-palette svg{width:18px;height:18px}
 .vut-pro .vut-tools-title{color:#b4b6c2;font-size:11px;padding:5px 8px}
@@ -321,7 +321,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 <style>
 .vut-replay{box-sizing:border-box;border:0;padding:0;margin:0;width:100vw;max-width:none;height:100dvh;max-height:none;background:#0a1a14;color:#f6faf8;font:inherit;font-family:system-ui,-apple-system,sans-serif}
 .vut-replay::backdrop{background:#0a1a14}
-.vut-replay[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.vut-replay[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden}
 .vut-replay header,.vut-replay footer{display:flex;align-items:center;gap:12px;background:#111917;padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
 .vut-replay header{padding-top:max(8px,env(safe-area-inset-top));justify-content:space-between}
 .vut-replay header strong{font-size:clamp(14px,4vw,18px);line-height:1.15}
@@ -331,6 +331,12 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 .vut-replay canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .vut-replay button{background:#263b33;color:#fff;border:1px solid #63917b;border-radius:9px;font:inherit;font-weight:650;min-height:44px;padding:0 12px;white-space:nowrap;cursor:pointer}
 .vut-replay input{min-width:0;max-width:100%;margin:0;accent-color:#e2bf58}
+.vut-pro .vut-models{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#121c1b}
+.vut-models select{min-width:0;flex:1 1 200px;max-width:100%}
+.vut-pro .vut-models button,.vut-pro .vut-models select{min-height:44px;font-size:13px;border-radius:10px}
+.vut-pro .vut-models button[data-action=use-model],.vut-pro button[aria-pressed=true][data-action=chain],.vut-replay button[aria-pressed=true]{background:#b92340;color:white;border-color:#ef5774}
+.vut-replay .vut-director{display:flex;align-items:center;justify-content:center;gap:8px;padding:6px;background:#111917}
+.vut-replay .vut-director button{font-size:13px;padding:0 10px}
 .vut-replay output{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
   <section class="vut vut-pro" aria-label="Training Pro">
@@ -382,6 +388,15 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       <div class="vut-exercises" aria-label="Esercizi della seduta" data-exercises></div>
     </div>
     <div class="vut-card vut-stage">
+      <div class="vut-controls vut-models">
+        <select data-model aria-label="Modello di esercizio">
+          <option value="triangle">U7–U8 · Passa e smarcati</option>
+          <option value="finish">U8–U11 · Uno-due e tiro</option>
+          <option value="small">U9–U13 · 3 contro 3</option>
+        </select>
+        <button type="button" data-action="use-model">+ Usa modello</button>
+        <button type="button" data-action="chain" aria-pressed="false">Passaggi in serie</button>
+      </div>
       <div class="vut-stage-header">
         <div class="vut-controls" aria-label="Vista del campo">
           <button data-action="2d" type="button" aria-pressed="true">${icon('field')} 2D</button>
@@ -552,6 +567,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   <dialog class="vut-replay" data-replay aria-label="Anteprima Training Pro">
     <header><div><small>Training Pro · Anteprima</small><strong data-replay-title></strong></div><button type="button" data-replay-close>Chiudi</button></header>
     <div class="vut-replay-layer" aria-hidden="true"><canvas data-replay-pitch></canvas><canvas data-replay-actors></canvas></div>
+    <div class="vut-director">
+      <button type="button" data-focus aria-pressed="true">Zoom azione</button>
+      <button type="button" data-repeat aria-pressed="false">↻ Ripeti</button>
+      <button type="button" data-rate aria-label="Cambia velocità">1×</button>
+    </div>
     <footer><button type="button" data-replay-play>Riproduci</button><input type="range" min="0" max="0" value="0" aria-label="Posizione nell’anteprima" data-replay-time><output data-replay-clock></output></footer>
   </dialog>`;
 
@@ -667,6 +687,21 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
   const replayPlay = find('[data-replay-play]');
   const replaySlider = find('[data-replay-time]');
   const replayClock = find('[data-replay-clock]');
+  const focusButton=find('[data-focus]'), repeatButton=find('[data-repeat]'), rateButton=find('[data-rate]');
+  const enabled=button=>button.getAttribute('aria-pressed')==='true';
+  repeatButton.onclick=()=>repeatButton.setAttribute('aria-pressed',String(!enabled(repeatButton)));
+  rateButton.onclick=()=>{
+    if(!replayState) return;
+    const rates=[.5,.75,1,1.25,1.5,2];
+    replayState.rate=rates[(rates.indexOf(replayState.rate)+1)%rates.length];
+    rateButton.textContent=String(replayState.rate).replace('.',',')+'×';
+  };
+  focusButton.onclick=()=>{
+    if(!replayState) return;
+    focusButton.setAttribute('aria-pressed',String(!enabled(focusButton)));
+    replayState.reframe();
+    paintReplay(true);
+  };
   let replayFrame = null, replayState = null;
   function paintReplay(force=false) {
     const {plan,elapsed,camera,projection} = replayState;
@@ -699,6 +734,11 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       state.elapsed=Math.min(state.plan.duration,state.elapsed+delta*state.rate);
       paintReplay();
       if(state.elapsed<state.plan.duration) replayFrame=requestAnimationFrame(tick);
+      else if(enabled(repeatButton)){
+        state.elapsed=0;
+        paintReplay(true);
+        replayFrame=requestAnimationFrame(tick);
+      }
       else {stopReplayLoop();replayPlay.textContent='Rivedi';}
     }
     replayFrame=requestAnimationFrame(tick);
@@ -718,9 +758,18 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     const projection = demoPortrait ? {width:replayBoard.width,height:Math.round(replayBoard.height*1.56)} : replayBoard;
     const camera = demoPortrait ? {zoom:1,x:0,y:-43}
       : pitchCamera(projection,settings.crop,(x,y) => projectPoint(projection,false,0,x,y));
-    drawField(replayBoard,entry.objects.filter(o=>!o.end),false,0,-1,null,camera,1,null,plan.hiddenObjects,[],true,null,null,projection,false,settings);
+    const actionView=actionCamera(replayBoard,entry.objects,plan);
+    function reframe(){
+      const focus=enabled(focusButton);
+      replayState.camera=focus?actionView:camera;
+      replayState.projection=focus?replayBoard:projection;
+      drawField(replayBoard,entry.objects.filter(o=>!o.end),false,0,-1,null,replayState.camera,1,null,plan.hiddenObjects,[],true,null,null,replayState.projection,false,settings);
+    }
     replayState = {plan,camera,projection,rate,elapsed:Math.min(start,plan.duration),running:false,lastUi:-Infinity};
     find('[data-replay-title]').textContent = entry.title || (isDemo ? 'Circuito coordinazione e tiro' : 'Esercizio');
+    replayState.reframe=reframe;
+    reframe();
+    rateButton.textContent=String(rate).replace('.',',')+'×';
     replaySlider.max = Math.ceil(plan.duration);
     replayPlay.textContent='Riproduci';
     replay.showModal();
@@ -1056,6 +1105,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
 
   function initializePreview(plan) {
     if (!plan.duration) return false;
+    if(chaining) { setTool('select'); paint(true); }
     const phases = playbackPhases(plan,exercise().objects);
     playback = {frame:null,hiddenObjects:plan.hiddenObjects,plan,phases,elapsed:0,running:false};
     showPhaseStrip(phases);
@@ -1225,10 +1275,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       const {step} = tracked;
       const {x,y,segment,progress} = step.kind === 'conduzione' && dribblePosition
         ? dribblePosition : tracked;
-      const [px,py] = at(x,y);
+      const [px,ground] = at(x,y);
+      // A consistent visual offset keeps possession legible without bending a straight pass.
+      const offset=(cinema && step.kind!=='conduzione') ? 26*unit*((step.actor?1-progress:0)+(step.receiver?progress:0)) : 0;
+      const py=ground+offset;
       if (cinema && step.kind !== 'conduzione' && elapsed>step.start && elapsed<step.end) {
         const previous = pointAlongRoute(step.route,Math.max(0,progress-95/step.duration));
         const tail = at(previous.x,previous.y);
+        tail[1]+=offset;
         if(Math.hypot(px-tail[0],py-tail[1])>1){
           const trace=context.createLinearGradient(...tail,px,py);
           trace.addColorStop(0,'#ffe87600');trace.addColorStop(1,'#ffe876dd');
@@ -1240,8 +1294,14 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
         const [ax,ay] = at(...segment.a);
         const [bx,by] = at(...segment.b);
         const length = Math.hypot(bx-ax,by-ay) || 1;
-        const lead = Math.min(1,progress*9,(1-progress)*9)*18*unit;
-        ball(context,px+(bx-ax)/length*lead,py+(by-ay)/length*lead,unit);
+        const blend=Math.min(1,progress*9,(1-progress)*9);
+        const lead=blend*18*unit;
+        if(cinema && step.actor){
+          const heading=Math.atan2(by-ay,bx-ax);
+          const turn=Math.atan2(Math.sin(heading-Math.PI/2),Math.cos(heading-Math.PI/2));
+          const angle=Math.PI/2+turn*blend*blend*(3-2*blend);
+          ball(context,px+26*unit*Math.cos(angle),py+26*unit*Math.sin(angle),unit);
+        } else ball(context,px+(bx-ax)/length*lead,py+(by-ay)/length*lead,unit);
       } else ball(context,px,py,unit);
     }
     if (plan.phases && !cinema) {
@@ -1334,13 +1394,13 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     }
   }
 
-  function paint() {
+  function paint(selectionOnly = false) {
     updateActionEditor();
     const objects = exercise().objects;
     const entry = objects[selected];
     const rotation = selectionRotation(entry);
     queueBoard();
-    updatePreview();
+    if (!selectionOnly) updatePreview();
     canvas.dataset.mode = tool;
     action('remove-object').disabled = busy || !entry;
     action('rotate-object').disabled = action('object-left').disabled = busy || rotation === null;
@@ -1450,7 +1510,8 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     find('[data-selection]').textContent = entry
       ? equipment[entry.type] + (entry.number ? ' ' + entry.number : '') + (sequenceIndex >= 0 ? ' · Sequenza ' + (sequenceIndex+1) : '')
       : 'Nessun elemento selezionato';
-    find('[data-hint]').textContent = tool === 'multi' ? group.size ? 'Trascina un attrezzo selezionato per spostare il gruppo, oppure usa i comandi qui sopra.' : 'Tocca gli attrezzi che vuoi sistemare insieme.'
+    find('[data-hint]').textContent = chaining ? (routeStart?'Tocca il prossimo destinatario. Premi di nuovo Passaggi in serie per finire.':'Tocca chi parte, poi i compagni in ordine di passaggio.')
+      : tool === 'multi' ? group.size ? 'Trascina un attrezzo selezionato per spostare il gruppo, oppure usa i comandi qui sopra.' : 'Tocca gli attrezzi che vuoi sistemare insieme.'
       : tool === 'pan' ? 'Trascina per spostare l’inquadratura.'
       : tool === 'pressing' ? 'Tocca il calciatore che deve fare pressing.'
       : tool === 'zone' ? (zoneShape.value === 'free'
@@ -1466,7 +1527,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       : 'Tocca più punti sul campo per aggiungere: ' + equipment[tool] + '.';
   }
 
+  let chaining=false;
   function setTool(next) {
+    chaining=false;
+    action('chain').setAttribute('aria-pressed','false');
     group.clear();
     tool = next;
     if (tool === 'multi') selected = -1;
@@ -1726,7 +1790,10 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     if (!entry.end) snapshot();
     const placed = objects.push(entry)-1;
     if (entry.end && exercise().progression?.active) exercise().progression.active = false;
-    if (entry.end) {
+    if(chaining && entry.type==='pass'){
+      routeStart=[...entry.end];
+      routeActor=entry.receiverId ? objects.find(o=>o.id===entry.receiverId) : null;
+    } else if (entry.end) {
       selected = placed;
       setTool('select');
     }
@@ -1854,7 +1921,9 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       original:tool === 'select' && selected >= 0 && !isZone(exercise().objects[selected]) ? structuredClone(exercise().objects[selected]) : null
     };
     if (isPlaceableTool(tool) && (alignObjects || snapToGrid)) previewPlacement(point);
-    paint();
+    // Only selection changes the inspector on pointer down. Commit other tools on release.
+    if (tool === 'select') paint(true);
+    else queueBoard();
   };
 
   canvas.onpointermove = event => {
@@ -1923,7 +1992,7 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
       if (routeStart) place(screenPoint(event));
     } else if (complete && !busy && active?.id === event.pointerId && (!active.moved || (isPlaceableTool(tool) && (alignObjects || snapToGrid))) && tool !== 'select' && tool !== 'pan') {
       place(screenPoint(event));
-    } else if (!pointers.size) paint();
+    } else if (!pointers.size) paint(!active?.moved);
   }
 
   function finishPointer(event) { endPointer(event,true); }
@@ -2324,6 +2393,29 @@ export async function mountTrainingPro(host, client, profile, onDirty) {
     if (button.closest('.vut-menu')) button.closest('details').open = false;
     if (['remove-object','rotate-object','object-left','undo'].includes(button.dataset.action)) stopPreview();
     switch (button.dataset.action) {
+      case 'use-model': {
+        const blank=JSON.stringify(exercise())===JSON.stringify(newExercise()) && !undo.length;
+        if(!blank && session.exercises.length>=30) {
+          status.textContent='Massimo 30 esercizi per seduta.';
+          return;
+        }
+        const model=quickExercise(find('[data-model]').value);
+        const target=blank?index:session.exercises.length;
+        session.exercises[target]=model;
+        markDirty();
+        openExercise(target);
+        canvas.scrollIntoView({block:'center'});
+        break;
+      }
+      case 'chain': {
+        stopPreview();
+        const active=!chaining;
+        setTool(active?'pass':'select');
+        chaining=active;
+        button.setAttribute('aria-pressed',String(active));
+        paint();
+        break;
+      }
       case 'test-pressing': {
         stopPreview();
         const player = exercise().objects[selected];
@@ -3143,6 +3235,60 @@ function drawProgressionArrows(context,plan,elapsed,at,unit) {
   context.restore();
 }
 
+function quickExercise(kind) {
+  const objects=[];
+  const player=(number,x,y,bib='red')=>({type:'player',number,x,y,bib,id:crypto.randomUUID()});
+  const run=(p,end,afterPass)=>({type:'run',actorId:p.id,x:p.x,y:p.y,end,afterPass,movement:'run',speed:.65});
+  const pass=(p,q,end=[q.x,q.y])=>({type:'pass',actorId:p.id,receiverId:q.id,x:p.x,y:p.y,end,speed:.65});
+  const disc=(x,y)=>({type:'disc',x,y,color:'orange'});
+  const model={...newExercise(),objects,pitchLines:'training',pitchCrop:'middle'};
+  if(kind==='triangle'){
+    const a=player(1,32,32,'yellow'),b=player(2,56,18,'yellow'),c=player(3,62,46,'yellow');
+    objects.push(a,b,c,disc(28,32),disc(56,14),disc(66,46),
+      pass(a,b),run(a,[48,32],1),pass(b,c),pass(c,a,[48,32]));
+    model.title='U7–U8 · Passa e smarcati';
+    model.notes='1 serve 2 e si propone al centro. 2 apre su 3, che trova 1 nello spazio.';
+  } else if(kind==='finish'){
+    const a=player(9,55,36,'purple'),b=player(7,72,17,'purple');
+    objects.push(a,b,player(1,97,32,'yellow'),disc(79,30),disc(79,39),
+      pass(a,b),{...run(a,[84,34],1),speed:1.5},pass(b,a,[84,34]),
+      {type:'shot',actorId:a.id,x:84,y:34,end:[100,29],speed:1});
+    Object.assign(model,{title:'U8–U11 · Uno-due e tiro',pitchLines:'match',pitchCrop:'right',
+      notes:'9 scarica sul 7 e attacca la porticina. 7 restituisce sulla corsa. Concludere di prima.'});
+  } else {
+    const a=player(4,38,26),b=player(8,43,41),c=player(9,57,36);
+    const d=player(3,48,29,'blue'),e=player(5,58,23,'blue'),f=player(6,56,43,'blue');
+    objects.push(a,b,c,d,e,f, ...[34,66].flatMap(x=>[20,28,36,44].map(y=>disc(x,y))),
+      run(d,[42,29],0),pass(a,b),run(f,[49,41],1),run(e,[59,29],1),pass(b,c),
+      {type:'dribble',actorId:c.id,x:57,y:36,end:[70,32],movement:'run',speed:.65});
+    model.title='U9–U13 · 3 contro 3';
+    model.notes='Attira la pressione, cambia lato e supera in conduzione la porta tra i due cinesini centrali.';
+  }
+  objects.push({type:'ball',x:objects[0].x+2.6,y:objects[0].y});
+  return model;
+}
+
+// Fit the complete action, including curved runs and goal mouths, in one stable shot.
+function actionCamera(surface,objects,plan) {
+  const points=objects.flatMap(o=>isZone(o)?zonePoints(o,objects):o.end?[]:[[o.x,o.y]]);
+  for(const step of [...plan.passes,...plan.runners.flatMap(r=>r.steps)]) {
+    for(const segment of step.route.segments) points.push(segment.a,segment.b);
+    if(step.kind==='tiro') {
+      const [x]=step.route.segments.at(-1).b;
+      if(x<3||x>97) points.push([x,26],[x,38]);
+    }
+  }
+  let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
+  for(const [x,y] of points){
+    const [u,v]=projectPoint(surface,false,0,x,y);
+    l=Math.min(l,u);r=Math.max(r,u);t=Math.min(t,v);b=Math.max(b,v);
+  }
+  const pad=actorUnit(surface)*100;
+  const zoom=clamp(Math.min(surface.width/(r-l+2*pad),surface.height/(b-t+2*pad)),1,2.4);
+  if(!Number.isFinite(zoom)||zoom===1) return {zoom:1,x:0,y:0};
+  return {zoom,x:(surface.width-(l+r)*zoom)/2,y:(surface.height-(t+b)*zoom)/2};
+}
+
 export function coordinationDemo() {
   const main={type:'player',id:'demo-runner',number:10,x:53,y:13,bib:'red'};
   const support={type:'player',id:'demo-support',number:8,x:54,y:49,bib:'blue'};
@@ -3180,7 +3326,7 @@ export function previewPlan(objects) {
   const actors = new Map(available.filter(player => player.id).map(player => [player.id,player]));
   const assignments = assignRunPlayers(runs.filter(arrow => !actors.has(arrow.actorId)),automaticRunners);
 
-  for (const arrow of runs.length || passArrows.some(arrow => arrow.type === "dribble") ? runs : [null]) {
+  for (const arrow of runs.length || passArrows.length ? runs : [null]) {
     const route = previewRoute(equipment,arrow);
     if (!route) continue;
     const [x,y] = route.segments[0].a;
@@ -3667,14 +3813,14 @@ function drawBall(ctx,x,y,scale = 1) {
 }
 
 function playerNumber(ctx,number) {
-  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.font = '800 16px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 3;
   ctx.strokeStyle = '#17222c';
-  ctx.strokeText(String(number),0,23);
+  ctx.strokeText(String(number),0,0);
   ctx.fillStyle = '#fff';
-  ctx.fillText(String(number),0,23);
+  ctx.fillText(String(number),0,0);
 }
 
 function jumpHalo(ctx,effort) {
@@ -3697,7 +3843,7 @@ function drawFootballer(ctx,x,y,scale,perspective,direction,bib,stride = 0,numbe
     gloss.addColorStop(1,bib==='red'?'#781126':'#18232b');
     ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);
     ctx.fillStyle=gloss;ctx.fill();ctx.strokeStyle='#f9fff9';ctx.lineWidth=1.25;ctx.stroke();ctx.beginPath();ctx.arc(0,0,13.4,0,Math.PI*2);ctx.strokeStyle='#ffffff38';ctx.lineWidth=.8;ctx.stroke();
-    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(11,0);ctx.lineTo(-3,-6);ctx.lineTo(0,0);ctx.lineTo(-3,6);ctx.closePath();ctx.fillStyle='#ffffff';ctx.fill();ctx.restore();
+    ctx.save();ctx.rotate(direction);ctx.beginPath();ctx.moveTo(21,0);ctx.lineTo(14,-4);ctx.lineTo(15,0);ctx.lineTo(14,4);ctx.closePath();ctx.fillStyle='#ffffff';ctx.fill();ctx.restore();
     if (number) playerNumber(ctx,number);
     if (movement === 'jumps' && effort > 0) jumpHalo(ctx,effort);
     ctx.restore();return;
