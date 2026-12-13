@@ -66,7 +66,7 @@ dialog.vu-mvp-dialog::backdrop{background:#08070bce;backdrop-filter:blur(6px)}
 @media(max-height:700px){.vu-mvp-stage img{max-height:40dvh}}
 
 `;
-export function mountMvpHistory(host,{sb,p,photoSource,keeper,authorized,scoreFor,dateFor,toast,openMatchId=null}){
+export function mountMvpHistory(host,{sb,p,photoSource,keeper,authorized,scoreFor,dateFor,toast,openMatchId=null,badgeHost=null}){
  const status=host.querySelector('[data-mvp-status]'), list=host.querySelector('[data-mvp-list]');
  const usable=()=>host.isConnected&&authorized();
  const errorText='I premi non sono disponibili. Riprova.';
@@ -136,14 +136,17 @@ Volla United Academy`;
    if(!usable())return;if(error)throw error;
    if(!data?.length){status.textContent='Nessun MVP ancora assegnato.';if(openMatchId)toast('Questa card MVP non è più disponibile.');return;}
    status.textContent=`${data.length} ${data.length===1?'premio':'premi'} · Tocca una partita per aprire la card`;
-   const expires=Math.max(0,...data.map(r=>Date.parse(r.week_ends_at)||0));
-   if(expires>Date.now()){
-    const badge=node('p','🏆 MVP della settimana');
-    badge.style.cssText='display:inline-flex;align-items:center;margin:0 0 8px;padding:8px 14px;border:1px solid #e8ad61;border-radius:20px;background:#39251c;color:#ffe1a0;font-weight:800';
-    status.before(badge);
-    setTimeout(()=>badge.remove(),Math.max(0,expires-Date.now()));
+   const active=data.find(row=>Date.parse(row.week_ends_at)>Date.now());
+   if(active){
+    const badge=node('button',null,'vu-club-award');
+    badge.type='button';
+    badge.style.cssText='display:block;width:100%;margin:9px 0 0;padding:13px;font:inherit;color:#ffe1a0;cursor:pointer;text-align:center;background:linear-gradient(110deg,#3b2818,#211821);border:1px solid #b78a54;border-radius:12px';
+    badge.append(node('strong','🏆 MVP della settimana'),node('div','Contro '+(active.opponent||'l’avversario')+' · Apri la card','vu-club-sub'));
+    badge.onclick=()=>void show(active,badge);
+    if(badgeHost?.isConnected){badgeHost.replaceChildren(badge);badgeHost.hidden=false;}
+    else status.before(badge);
+    setTimeout(()=>{if(badgeHost?.contains(badge))badgeHost.hidden=true;badge.remove();},Math.max(0,Date.parse(active.week_ends_at)-Date.now()));
    }
-
    let requested=null;
    for(const row of data){
     const btn=node('button',null,'btn alt');btn.type='button';
