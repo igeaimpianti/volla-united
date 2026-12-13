@@ -350,3 +350,90 @@ input:disabled,select:disabled,textarea:disabled{opacity:.65}
  .vu-groups .vu-picked{padding:4px 7px}
  .vu-squad .check label{font-size:13px}
 }
+
+/* Academy – accesso, navigazione e area operativa */
+body:before{display:none}
+.vu-line{display:block;flex:none;pointer-events:none}
+main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#e5183915 58% 64%,transparent 64% 66%,#e518390a 66% 80%,transparent 80%),radial-gradient(ellipse at 86% 12%,#611327,transparent 58%),#0c0e13}
+.login .loginbox{background:linear-gradient(165deg,#262831,#14161c 40%);border:1px solid #ffffff25;box-shadow:0 24px 70px #0007;padding:clamp(20px,5vw,36px);border-radius:24px}
+.login .loginbox>img{width:84px;height:110px;filter:drop-shadow(0 6px 12px #0005)}
+.login .loginbox h1{font-size:27px;font-weight:900;margin:15px 0 3px;letter-spacing:-.04em}
+.vu-academy{font-size:12px;letter-spacing:.42em;color:#ff6177;font-weight:850;padding-left:.42em}
+.loginbox .sub{margin:18px 0 0;text-transform:none;font-size:15px;color:#c5c9d2;letter-spacing:0}
+.loginbox .field input,.shell #matchform .field :is(input,textarea,select){background-color:#0f1117;border:1px solid #393e49;border-radius:11px;min-height:48px;color:white}
+.loginbox .btn,.shell #matchform button[type=submit].btn{background:linear-gradient(110deg,#e2183c,#b7082b);border:1px solid #ff647940;min-height:48px;border-radius:12px;box-shadow:0 5px 18px #bd0d2926;color:white}
+.shell .vu-header .vu-account-link .vu-line{width:19px;color:#ff788b}
+.shell .vu-header .vu-account-menu{background:#181b22;border:1px solid #393e49;border-radius:16px}
+.shell .vu-header .vu-bell{color:#fff}
+.shell .vu-header .vu-account-link.active{background:#97203a;color:white}
+.shell .vu-header .vu-account-link.active .vu-line{color:white}
+#content .vu-dash{gap:12px;grid-template-columns:minmax(0,1fr)}
+#content .vu-dash-hero{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:clamp(20px,3vw,36px);border:1px solid #ffffff20;background:linear-gradient(113deg,transparent 58%,#0002 58% 64%,transparent 64% 67%,#0003 67% 81%,transparent 81%),linear-gradient(108deg,#191c25 15%,#4a1225 57%,#d60d34);box-shadow:0 10px 24px #0002}
+#content .vu-dash-hero:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(113deg,transparent 0 5px,#ffffff08 5px 6px);mask-image:linear-gradient(90deg,transparent 30%,black);z-index:-1}
+#content .vu-dash-hero img{width:clamp(64px,9vw,108px);height:clamp(92px,12vw,144px);margin-right:3%;filter:drop-shadow(0 7px 10px #0006)}
+.vu-intro{min-width:0}
+#content .vu-dash-eyebrow{display:flex;align-items:center;gap:8px;color:#ffdce3;text-transform:uppercase;letter-spacing:.14em;font-size:11px}
+#content .vu-dash-eyebrow:before{content:"";width:20px;height:3px;background:#ff395a}
+#content .vu-dash-hero h1{font-size:clamp(25px,4vw,48px);font-weight:850;margin:10px 0;letter-spacing:-.04em;line-height:1.04;text-wrap:balance}
+#content .vu-dash-caption{font-size:clamp(13px,1.4vw,16px);color:#e1dce3;letter-spacing:0}
+#content .vu-dash-caption:first-letter{text-transform:uppercase}
+#content .vu-dash-heading{margin-top:16px}
+#content .vu-dash-heading h2{font-size:clamp(14px,1.5vw,17px);letter-spacing:.025em;line-height:1.3;border-left:4px solid #f0284a;padding-left:10px}
+#content .vu-dash-actions{gap:10px}
+#content .vu-dash-actions button,#content .vu-dash-panel,#content .vu-dash-stat,#content .vu-roster-clean details{background:linear-gradient(135deg,#20232b,#171a21);border:1px solid #323640;box-shadow:0 3px 8px #0001;border-radius:15px}
+#content .vu-dash-actions button{min-width:0;gap:12px;padding:15px;align-items:flex-start;justify-content:center;flex-direction:column;position:relative}
+#content .vu-dash-actions button:after{content:'↗';position:absolute;top:15px;right:15px;color:#a6abb6;font-size:16px}
+#content .vu-dash-actions span{display:grid;place-items:center;width:38px;height:38px;background:#ffffff0b;border-radius:11px;color:#f6f7fc}
+#content .vu-dash-actions :is([data-page=matches],[data-page=attendance]) span{background:#c61034;color:white}
+#content .vu-dash-actions b{font-size:14px;letter-spacing:-.015em;line-height:1.25;text-transform:none}
+#content .vu-dash-stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:5px}
+#content .vu-dash-stat span,#content .vu-dash-trio span{color:#cdd2dc;font-size:11px}
+#content .vu-dash-stat strong{font-size:clamp(29px,3vw,42px);letter-spacing:-.04em;margin-top:auto}
+#content .vu-dash-stat small{color:#ff8798;font-size:12px;margin:0}
+#content .vu-dash-feature{background:linear-gradient(110deg,#231923,#541027);border-color:#87344a}
+#content .vu-dash-link{background:#c01132;min-height:44px}
+#content .vu-dash :is(.vu-dash-result,.vu-dash-category){border-color:#ffffff18;gap:12px}
+#content .vu-dash :is(.vu-dash-result,.vu-dash-category) small,#content .vu-dash-empty,#content .vu-dash-footnote{color:#bcc2ce;line-height:1.5}
+#content .vu-dash-result>b{background:#333743;border-radius:8px;padding:7px 10px}
+#content .vu-roster-clean details[open]{border-color:#ae3a54}
+#content .vu-roster-clean summary .vu-roster-photo{width:42px;height:42px;flex-basis:42px}
+#matchform #vu-callup-players .check:has(:checked){background:#ed254316;border-radius:10px}
+#matchform #vu-callup-players .check small{font-size:11px;color:#bec3ce}
+#matchform #vu-callup-players .check:has(:disabled) small{color:#ffcb87}
+#matchform #vu-callup-players label{overflow-wrap:anywhere;cursor:pointer}
+#content>.panel,#matchform.panel{border-color:#343842;background:#191c23}
+@media(min-width:660px){
+ #content .vu-dash-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #content .vu-dash-stats:has(>:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:960px){
+ #content .vu-dash-actions:has(>:nth-child(10)),#content .vu-dash-actions:has(>:nth-child(5):last-child){grid-template-columns:repeat(5,minmax(0,1fr))}
+ #content .vu-dash-actions button{padding:18px}
+}
+@media(max-width:659px){
+ #content .vu-dash-actions button{padding:11px;gap:8px}
+ #content .vu-dash-actions button:after{top:12px;right:12px}
+ #content .vu-dash-actions b{font-size:13px}
+ #content .vu-dash-actions button:last-child:nth-child(odd){grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start}
+ #content .vu-dash-hero img{margin:0}
+ #content .vu-dash-heading{flex-wrap:wrap}
+}
+@media(hover:hover){
+ #content .vu-dash :is(.vu-dash-stat,.vu-dash-actions button):hover{background:#2b2e38;border-color:#e94964}
+}
+@media(prefers-reduced-motion:no-preference){
+ .vu-dash-actions button,.vu-dash-stat{transition:border-color .15s,transform .15s}
+ .vu-dash-actions button:active,.vu-dash-stat:active{transform:scale(.98)}
+}
+@media(max-width:650px){
+ .shell .vu-header .vu-brand{flex:1 1 0%!important;width:auto!important;gap:7px}
+ .shell .vu-header .vu-brand img{width:34px!important;height:44px!important}
+ .shell .vu-header .vu-brand strong{font-size:12px!important;white-space:nowrap}
+ .shell .vu-header .vu-brand small{font-size:8px;letter-spacing:.04em}
+ .shell .vu-header .vu-account{max-width:calc(100% - 205px)!important;order:4!important}
+ .shell .vu-header .vu-account summary{padding:12px 9px!important}
+}
+@media(max-width:355px){
+ .shell .vu-header .vu-brand>span{display:none}
+ .shell .vu-header .vu-account{max-width:calc(100% - 112px)!important}
+}
