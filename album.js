@@ -1,5 +1,5 @@
 import {toData} from './mvp-ui.js?v=7';
-import {mvpSvg} from './mvp-card.js?v=6';
+import {mvpSvg} from './mvp-card.js?v=20261213-team-album-cutout';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -124,23 +124,20 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    }catch{return '';}
   })();
  }
- const teamMedia=new Map();
- let teamChecking=false;
- function teamPhoto(hd){
-  if(!teamMedia.has(hd))teamMedia.set(hd,(async()=>{
+ let teamAsset,teamChecking=false;
+ function teamPhoto(){
+  return teamAsset??=(async()=>{
    try{
     if(!ok())return '';
-    const {data,error}=await sb.rpc('vu_app_team_group_photo',{p_player:p.id,p_hd:hd});
-    if(!ok()||error||!webp(data)||data.length>950000)return '';
-    return data;
+    const {data,error}=await sb.rpc('vu_app_team_group_cutout',{p_player:p.id});
+    return ok()&&!error&&webp(data)&&data.length<=950000?data:'';
    }catch{return '';}
-  })());
-  return teamMedia.get(hd);
+  })();
  }
  function loadTeamPhoto(){
   if(teamChecking)return;
   teamChecking=true;
-  void teamPhoto(false).then(data=>{
+  void teamPhoto().then(data=>{
    if(!data||!ok())return;
    cards.splice(1,0,{title:'Foto di gruppo',group:'Squadra',team:true});
    refresh();
@@ -148,13 +145,13 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  }
  async function draw(canvas,c,width){
   if(c.team){
-   const data=await teamPhoto(width>700);
+   const [data,crest]=await Promise.all([teamPhoto(),toData(crestUrl)]);
    if(!ok()||!canvas.isConnected)return;
    if(!data)throw Error('Foto di gruppo non disponibile');
-   const image=await img(data);
-   if(!ok()||!canvas.isConnected)return;
-   canvas.width=Math.min(width,image.width);canvas.height=Math.round(canvas.width*image.height/image.width);
-   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);return;
+   const svg=mvpSvg({lastName:category,firstName:'INSIEME IN CAMPO',photo:data,crest,
+    teamGroup:true,fullPortrait:true,dateLabel:'PLAYER COLLECTION',
+    collection:{title:c.title,group:c.group,season:yearLabel(year),detail:'VOLLA UNITED ACADEMY'}});
+   await paint(canvas,svg,width);return;
   }
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
@@ -165,6 +162,9 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    photo:c.cartoon?cartoon:person,fullPortrait:true,crest,opponent:c.mvp?.opponent,
    score:c.mvp?scoreFor(c.mvp):'',dateLabel:date(c.date)||'PLAYER COLLECTION',
    collection:c.mvp?null:{...c,season:yearLabel(c.date?season(c.date):year)}});
+  await paint(canvas,svg,width);
+ }
+ async function paint(canvas,svg,width){
   const src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
   try{
    const image=await img(src);
