@@ -142,73 +142,123 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    canvas.getContext('2d').drawImage(image,0,0,width,canvas.height);
   }finally{URL.revokeObjectURL(src)}
  }
- async function open(c,reveal,unseal){
-  if(!ok())return;
-  const d=node('dialog',null,'va-modal'),canvas=node('canvas'),buttons=node('div',null,'va-actions'),status=node('p','Preparazione della card…','va-status');
+ function sealedCover(){
+  const cover=node('span',null,'va-seal'),crest=node('img');
+  crest.alt='';crest.src=crestUrl;
+  cover.append(node('span','NUOVA','va-seal-new'),crest,node('span','PLAYER COLLECTION','va-seal-brand'),node('span','Tocca per scoprire','va-seal-cta'));
+  return cover;
+ }
+ function open(items,start,unseal){
+  if(!ok()||!items.length||host.querySelector('dialog[open]'))return;
+  const d=node('dialog',null,'va-modal'),stage=node('div',null,'va-gallery-stage'),buttons=node('div',null,'va-actions'),status=node('p',null,'va-status');
   const icons={close:'<path d="m6 6 12 12M18 6 6 18"/>',save:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>',share:'<path d="M12 15V3m-5 5 5-5 5 5M6 12H4v9h16v-9h-2"/>'};
   const action=(id,label)=>{
    const b=node('button',null,'va-action va-action-'+id);b.type='button';
    b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[id]+'</svg>';
    b.append(node('span',label));return b;
   };
-  const usePhotos=applePhotosDevice();
-  const close=action('close','Chiudi'),save=action('save','Scarica'),share=action('share','Condividi');
+  const nav=node('div',null,'va-gallery-nav'),prev=node('button','‹','va-gallery-arrow'),next=node('button','›','va-gallery-arrow'),count=node('span',null,'va-gallery-count');
+  prev.type=next.type='button';prev.setAttribute('aria-label','Card precedente');next.setAttribute('aria-label','Card successiva');
+  count.setAttribute('aria-live','polite');nav.hidden=items.length<2;nav.append(prev,count,next);
+  const close=action('close','Chiudi'),save=action('save','Scarica'),share=action('share','Condividi'),usePhotos=applePhotosDevice();
   if(usePhotos)save.classList.add('va-action-photos');
-  if(reveal)d.classList.add('va-revealed');
-  d.setAttribute('aria-label',c.title);canvas.setAttribute('aria-label',c.title);
-  canvas.tabIndex=-1;canvas.setAttribute('autofocus','');canvas.style.outline='none';
-  share.disabled=save.disabled=true;status.setAttribute('role','status');buttons.append(close,save,share);
-  d.append(canvas,status,buttons);host.append(d);d.showModal();canvas.focus({preventScroll:true});close.onclick=()=>d.close();
-  let url;
-  d.onclose=()=>{if(url)URL.revokeObjectURL(url);d.remove()};
-  try{
-   await draw(canvas,c,2160);
-   if(!ok()||!d.open)return;
-   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-   if(!blob||!ok()||!d.open)throw Error();
-   url=URL.createObjectURL(blob);status.textContent='';status.hidden=true;
-   if(reveal){
-    const key=eventKey(c);sessionSeen.add(key);seals.set(key,0);saveSeals();
-    canvas.classList.add('va-reveal-now');unseal?.();
+  stage.tabIndex=-1;stage.setAttribute('autofocus','');status.setAttribute('role','status');
+  buttons.append(close,save,share);d.append(nav,stage,status,buttons);host.append(d);d.showModal();stage.focus({preventScroll:true});
+  let index=start,serial=0,url,touch,ignoreClickUntil=0;
+  function revoke(){if(url){URL.revokeObjectURL(url);url=null}}
+  d.onclose=()=>{serial++;revoke();d.remove()};
+  close.onclick=()=>d.close();
+  function move(delta){
+   const target=index+delta;
+   if(!ok()||target<0||target>=items.length)return;
+   index=target;void render(false);
+  }
+  prev.onclick=()=>move(-1);next.onclick=()=>move(1);
+  d.addEventListener('keydown',ev=>{
+   if(ev.altKey||ev.metaKey||ev.ctrlKey||!['ArrowLeft','ArrowRight'].includes(ev.key))return;
+   ev.preventDefault();move(ev.key==='ArrowRight'?1:-1);
+  });
+  stage.addEventListener('touchstart',ev=>{
+   const t=ev.touches[0];
+   touch=ev.touches.length===1&&t.clientX>18&&t.clientX<innerWidth-18?{id:t.identifier,x:t.clientX,y:t.clientY,at:performance.now()}:null;
+  },{passive:true});
+  stage.addEventListener('touchcancel',()=>{touch=null},{passive:true});
+  stage.addEventListener('touchend',ev=>{
+   const start=touch;touch=null;if(!start||ev.touches.length)return;
+   const t=[...ev.changedTouches].find(v=>v.identifier===start.id);if(!t)return;
+   const dx=t.clientX-start.x,dy=t.clientY-start.y;
+   if(Math.abs(dx)<55||Math.abs(dx)<Math.abs(dy)*1.5||performance.now()-start.at>800)return;
+   ignoreClickUntil=performance.now()+340;move(dx<0?1:-1);
+  },{passive:true});
+  stage.addEventListener('click',ev=>{
+   if(performance.now()<ignoreClickUntil&&ev.detail){ev.preventDefault();ev.stopImmediatePropagation();}
+  },true);
+  async function render(reveal){
+   const c=items[index],id=++serial,current=()=>ok()&&d.open&&id===serial;
+   revoke();stage.replaceChildren();d.scrollTop=0;status.hidden=true;status.textContent='';
+   prev.disabled=index===0;next.disabled=index===items.length-1;count.textContent=(index+1)+' / '+items.length;
+   save.onclick=share.onclick=null;save.disabled=share.disabled=true;
+   const sealed=isSealed(c)&&!reveal;
+   save.hidden=share.hidden=sealed;buttons.classList.toggle('va-gallery-locked',sealed);
+   d.setAttribute('aria-label',sealed?'Nuova card da scoprire':c.title);
+   if(sealed){
+    const button=node('button',null,'va-gallery-sealed');button.type='button';
+    button.setAttribute('aria-label','Nuova card, tocca per scoprire');button.append(sealedCover());
+    button.onclick=()=>{stage.focus({preventScroll:true});void render(true)};
+    stage.append(button);return;
    }
-   save.disabled=false;
-   const filename=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';
-   const payload={files:[new File([blob],filename,{type:'image/png'})]};
-   const tell=message=>{status.hidden=false;status.textContent=message};
-   const manual=()=>tell(usePhotos?'Salva la card in Foto, poi allegala su WhatsApp o sul tuo social.':'Scarica la card, poi allegala su WhatsApp o sul tuo social.');
-   const photoPreview=()=>{
-    if(!ok()||!d.open)return;
-    if(!d.querySelector('.va-photo-preview')){
-     const preview=node('img',null,'va-photo-preview');preview.alt=c.title;preview.src=url;
-     canvas.hidden=true;canvas.after(preview);
+   const canvas=node('canvas');canvas.setAttribute('aria-label',c.title);stage.append(canvas);
+   status.textContent='Preparazione della card…';status.hidden=false;
+   try{
+    await draw(canvas,c,2160);
+    if(!current())return;
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!current())return;
+    if(!blob)throw Error();
+    url=URL.createObjectURL(blob);status.hidden=true;status.textContent='';
+    if(reveal&&isSealed(c)){
+     const key=eventKey(c);sessionSeen.add(key);seals.set(key,0);saveSeals();
+     canvas.classList.add('va-reveal-now');unseal?.(c);
     }
-    tell('Tieni premuta la card e scegli “Salva immagine” o “Aggiungi a Foto”.');
-   };
-   share.disabled=false;
-   share.onclick=async()=>{
-    if(!ok()||!d.open)return;
-    try{
-     if(!navigator.share||!navigator.canShare?.(payload))return manual();
-     share.disabled=true;await navigator.share(payload);
-    }catch(err){if(err.name!=='AbortError')manual()}finally{share.disabled=false}
-   };
-   save.onclick=()=>{
-    if(!ok()||!d.open)return;
-    if(usePhotos){
+    const filename=[p.last_name,p.first_name,c.title,c.date||year].join('-').replace(/[^\p{L}\p{N}-]+/gu,'-')+'.png';
+    const payload={files:[new File([blob],filename,{type:'image/png'})]};
+    const tell=message=>{if(current()){status.hidden=false;status.textContent=message}};
+    const manual=()=>tell(usePhotos?'Salva la card in Foto, poi allegala su WhatsApp o sul tuo social.':'Scarica la card, poi allegala su WhatsApp o sul tuo social.');
+    const photoPreview=()=>{
+     if(!current())return;
+     if(!stage.querySelector('.va-photo-preview')){
+      const preview=node('img',null,'va-photo-preview');preview.alt=c.title;preview.src=url;
+      canvas.hidden=true;canvas.after(preview);
+     }
+     tell('Tieni premuta la card e scegli “Salva immagine” o “Aggiungi a Foto”.');
+    };
+    save.disabled=share.disabled=false;
+    share.onclick=async()=>{
+     if(!current())return;
      try{
-      if(!navigator.share||!navigator.canShare?.(payload)){photoPreview();return;}
-      tell('Nel menu di iPhone, tocca “Salva immagine”.');
-      // Keep the native share call inside the tap; Safari requires user activation.
-      navigator.share(payload).catch(err=>{
-       if(err.name==='AbortError'){status.hidden=true;return;}
-       photoPreview();
-      });
-     }catch{photoPreview();}
-     return;
-    }
-    const a=node('a');a.href=url;a.download=filename;d.append(a);a.click();a.remove();
-   };
-  }catch{status.textContent='Card non disponibile. Chiudi e riprova.'}
+      if(!navigator.share||!navigator.canShare?.(payload))return manual();
+      share.disabled=true;await navigator.share(payload);
+     }catch(err){if(err.name!=='AbortError')manual()}finally{if(current())share.disabled=false}
+    };
+    save.onclick=()=>{
+     if(!current())return;
+     if(usePhotos){
+      try{
+       if(!navigator.share||!navigator.canShare?.(payload)){photoPreview();return;}
+       tell('Nel menu di iPhone, tocca “Salva immagine”.');
+       navigator.share(payload).catch(err=>{
+        if(!current())return;
+        if(err.name==='AbortError'){status.hidden=true;return;}
+        photoPreview();
+       });
+      }catch{photoPreview();}
+      return;
+     }
+     const a=node('a');a.href=url;a.download=filename;d.append(a);a.click();a.remove();
+    };
+   }catch{if(current())status.textContent='Card non disponibile. Prova a riaprirla.'}
+  }
+  void render(isSealed(items[start]));
  }
  function refresh(){
   if(!ok())return;
@@ -224,17 +274,15 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   const eligible=cards.filter(c=>group==='Tutte'||c.group===group);
   const visible=[...eligible.filter(isSealed),...eligible.filter(c=>!isSealed(c))];
   more.hidden=limit>=visible.length;
+  const painters=new Map();
   for(const c of visible.slice(0,limit)){
    const button=node('button',null,'va-thumb');button.type='button';
    function paint(sealed){
     button.classList.toggle('va-is-sealed',sealed);
     button.replaceChildren();
     if(sealed){
-     const cover=node('span',null,'va-seal'),crest=node('img');
-     crest.alt='';crest.src=crestUrl;
-     cover.append(node('span','NUOVA','va-seal-new'),crest,node('span','PLAYER COLLECTION','va-seal-brand'),node('span','Tocca per scoprire','va-seal-cta'));
      button.setAttribute('aria-label','Nuova card, tocca per scoprire');
-     button.append(cover,node('strong','Card da scoprire'),node('small','Volla United Academy'));
+     button.append(sealedCover(),node('strong','Card da scoprire'),node('small','Volla United Academy'));
     }else{
      button.removeAttribute('aria-label');
      const preview=node('canvas');preview.setAttribute('aria-hidden','true');
@@ -243,7 +291,8 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
     }
    }
    grid.append(button);paint(isSealed(c));
-   button.onclick=()=>open(c,isSealed(c),()=>{if(button.isConnected)paint(false)});
+   painters.set(c,()=>{if(button.isConnected)paint(false)});
+   button.onclick=()=>open(visible,visible.indexOf(c),revealed=>painters.get(revealed)?.());
   }
  }
  host.ontoggle=refresh;more.onclick=()=>{limit+=8;refresh()};
