@@ -1,5 +1,5 @@
 import {toData} from './mvp-ui.js?v=7';
-import {mvpSvg} from './mvp-card.js?v=2';
+import {mvpSvg} from './mvp-card.js?v=3';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -53,7 +53,14 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  function media(){
   return assets??=Promise.all([
    toData(new URL('./mvp-crest.png',import.meta.url).href),
-   photo?toData(photo).catch(()=> ''):''
+   (async()=>{
+    try{
+     if(!ok())return '';
+     const {data,error}=await sb.rpc('vu_app_player_portrait',{p_player:p.id});
+     if(!ok()||error||typeof data!=='string'||data.length>450000||!/^data:image\/webp;base64,[a-z0-9+/]+=*$/i.test(data))return '';
+     return await toData(data);
+    }catch{return '';}
+   })()
   ]);
  }
  async function draw(canvas,c,width){
@@ -65,7 +72,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    caricature=await toData(data);
   }
   const svg=mvpSvg({firstName:p.first_name,lastName:p.last_name,keeper:keeper(p),
-   photo:c.cartoon?caricature:person,crest,opponent:c.mvp?.opponent,
+   photo:c.cartoon?caricature:person,fullPortrait:!c.cartoon,crest,opponent:c.mvp?.opponent,
    score:c.mvp?scoreFor(c.mvp):'',dateLabel:date(c.date)||'PLAYER COLLECTION',
    collection:c.mvp?null:{...c,season:yearLabel(c.date?season(c.date):year)}});
   const src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));

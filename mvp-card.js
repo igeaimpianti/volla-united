@@ -2,12 +2,13 @@ const e = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const fit = (s,max,n,min) => Math.max(min, Math.min(n,Math.floor(max / Math.max(1,[...String(s)].length))));
 const inlineImage = src => /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(src||'')?src:'';
 
-export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false,photo,crest,demo=false,collection=null}) {
+export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false,photo,crest,demo=false,collection=null,fullPortrait=false}) {
   const shot=inlineImage(photo), mark=inlineImage(crest);
   const title=String(lastName||'').trim().toLocaleUpperCase('it-IT').slice(0,55);
   const first=String(firstName||'').trim().toLocaleUpperCase('it-IT').slice(0,55);
   const fixture=(String(opponent||'').trim().toLocaleUpperCase('it-IT')).slice(0,60);
   const item=collection;
+ const frame=fullPortrait?'x="217" y="221" width="646" height="680" preserveAspectRatio="xMidYMax meet"':'x="227" y="342" width="626" height="816" preserveAspectRatio="xMidYMin meet"';
   const badge=String(item?.title||'').toLocaleUpperCase('it-IT');
   const label=String(item?.detail||'').toLocaleUpperCase('it-IT');
   const accents=item?.cartoon?['#ffbdeb','#a436a2','#320c35']:item?.theme==='green'?['#9beed2','#217c63','#072925']:item?.theme==='gold'?['#ffe1a3','#b85b1b','#401d0c']:keeper?['#9beed2','#217c63','#072925']:['#ffc0a5','#c91b3a','#330915'];
@@ -36,8 +37,9 @@ export function mvpSvg({firstName,lastName,opponent,score,dateLabel,keeper=false
   ${mark?`<image x="505" y="29" width="70" height="100" href="${mark}" xlink:href="${mark}"/>`:''}
   <text x="540" y="159" text-anchor="middle" fill="#ffe2ad" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="bold" letter-spacing="6">VOLLA UNITED ACADEMY</text>
   <ellipse cx="540" cy="938" rx="374" ry="115" fill="none" stroke="#fac382" stroke-width="2" opacity=".34"/>
-  ${shot?`<image x="227" y="342" width="626" height="816" preserveAspectRatio="xMidYMin meet" href="${shot}" xlink:href="${shot}"/>`:`<path d="M540 416l119 70v138c0 90-68 166-119 191-51-25-119-101-119-191V486z" fill="none" stroke="#ffce87" stroke-width="5"/><path d="M540 487l24 56 60 7-45 41 13 59-52-30-52 30 13-59-45-41 60-7z" fill="url(#gold)"/>`}
-  <rect y="743" width="1080" height="${item?607:432}" fill="url(#shade)"/>
+  ${fullPortrait?`<rect y="743" width="1080" height="${item?607:432}" fill="url(#shade)"/>`: ''}
+  ${shot?`<image ${frame} href="${shot}" xlink:href="${shot}"/>`:`<path d="M540 416l119 70v138c0 90-68 166-119 191-51-25-119-101-119-191V486z" fill="none" stroke="#ffce87" stroke-width="5"/><path d="M540 487l24 56 60 7-45 41 13 59-52-30-52 30 13-59-45-41 60-7z" fill="url(#gold)"/>`}
+  ${fullPortrait?'':`<rect y="743" width="1080" height="${item?607:432}" fill="url(#shade)"/>`}
   ${item?`<path d="M151 908H929L903 975H177Z" fill="url(#gold)"/><text x="540" y="953" text-anchor="middle" font-family="DejaVu Sans,sans-serif" fill="#23130f" font-weight="900" font-size="${fit(badge,870,35,12)}" letter-spacing="1.5">${e(badge)}</text>`: `  <path d="M298 922h484l-19 48H317z" fill="url(#gold)"/><text x="540" y="954" text-anchor="middle" font-family="DejaVu Sans, sans-serif" fill="#261b15" font-weight="bold" font-size="21" letter-spacing="3.5">MVP DELLA PARTITA</text>`}
   <text x="540" y="1024" text-anchor="middle" fill="${accents[0]}" font-family="DejaVu Sans,sans-serif" font-weight="bold" font-size="${fit(first,600,29,17)}" letter-spacing="7">${e(first)}</text>
   <text x="540" y="1112" text-anchor="middle" fill="#fff1df" font-family="DejaVu Sans,sans-serif" font-weight="900" font-style="italic" font-size="${fit(title,1250,95,24)}">${e(title)}</text>
