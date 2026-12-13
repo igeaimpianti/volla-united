@@ -1,5 +1,5 @@
 import {toData} from './mvp-ui.js?v=7';
-import {mvpSvg} from './mvp-card.js?v=5';
+import {mvpSvg} from './mvp-card.js?v=6';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
