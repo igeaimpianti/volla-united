@@ -1082,7 +1082,7 @@ export function openBoard(host, db, profile, mark) {
     deviceControls();
     deviceNote('Controllo il dispositivo e preparo il modello…');
     try {
-      const worker=new Worker(new URL('./mister-board-device-worker.js?v=1',import.meta.url),{type:'module'});
+      const worker=new Worker(new URL('./mister-board-device-worker.js?v=2',import.meta.url),{type:'module'});
       localWorker=worker;
       localObserver=new MutationObserver(()=>{if(!wrap.isConnected)stopDevice('');});
       localObserver.observe(document.body,{childList:true,subtree:true});
@@ -1103,6 +1103,7 @@ export function openBoard(host, db, profile, mark) {
         if(data.kind==='error'){
           if(data.id==null)stopDevice(['gpu','no-webgpu','unsupported-device'].includes(data.code)?'Il browser non ha risorse WebGPU sufficienti. Usa la modalità normale.':'Non ho potuto caricare il modello. Riprova su Wi-Fi o usa la modalità normale.');
           else if(data.id===localRequest?.id){
+            if(data.code==='timeout')return stopDevice('Qwen ha impiegato troppo. Riprova con una frase corta o usa la modalità normale.');
             clearTimeout(localWatch);
             localRequest=null;
             localMode='ready';

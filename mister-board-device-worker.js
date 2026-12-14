@@ -99,17 +99,48 @@ async function hardware(scope) {
       adapter.limits.maxBufferSize < 256*1024*1024 ||
       adapter.limits.maxStorageBufferBindingSize < 128*1024*1024)throw fail('unsupported-device');
 }
+const artifactHash=url=>url===WASM?WASM_SRI:
+  typeof url==='string' && url.startsWith(MODEL) ? artifacts[url.slice(MODEL.length)] : null;
+const requestUrl=value=>typeof value==='string'?value:value?.url||value?.href;
+
+// WebLLM invokes native Cache.add(), which otherwise bypasses global fetch.
+// Route it through the same sterile GET/integrity policy and hide all unrelated
+// origin caches. A new versioned namespace avoids adopting older cache entries.
+export function privateModelCache(storage,verifiedFetch) {
+  const namespaces=new Set(['webllm/config','webllm/model','webllm/wasm']);
+  function allow(value) {
+    const url=requestUrl(value);
+    if(typeof artifactHash(url)!=='string')throw fail('downloads-unavailable');
+    return url;
+  }
+  return Object.freeze({async open(name){
+    if(!namespaces.has(name))throw fail('downloads-unavailable');
+    const cache=await storage.open('vu-training-model-pinned-v1/'+name);
+    return Object.freeze({
+      match:value=>cache.match(allow(value)),
+      delete:value=>cache.delete(allow(value)),
+      keys:async()=> (await cache.keys()).filter(value=>typeof artifactHash(requestUrl(value))==='string'),
+      add:async value=>{
+        const url=allow(value);
+        const response=await verifiedFetch(url,{signal:value?.signal});
+        await cache.put(url,response);
+      },
+    });
+  }});
+}
 async function browserEngine(scope,progress) {
   await hardware(scope);
   const network=scope.fetch.bind(scope);
+  if(typeof scope.caches?.open!=='function')throw fail('unsupported-device');
+  const storage=scope.caches;
   let downloads=true;
   // Freeze worker network immediately after startup. Do not retain prompts in
   // storage, and do not forward request headers, cookies, bodies, or referrers.
   scope.fetch=async (input,init={})=>{
-    const url=typeof input==='string'?input:input?.url||input?.href;
+    const url=requestUrl(input);
     const method=init.method||input?.method||'GET';
     if(!downloads||method!=='GET'||typeof url!=='string')throw fail('downloads-unavailable');
-    const hash=url===WASM?WASM_SRI:url.startsWith(MODEL)?artifacts[url.slice(MODEL.length)]:null;
+    const hash=artifactHash(url);
     if(typeof hash!=='string')throw fail('downloads-unavailable');
     try {
       const result=await network(url,{
@@ -120,9 +151,13 @@ async function browserEngine(scope,progress) {
       return result;
     } catch {throw fail('downloads-unavailable');}
   };
-  for(const name of ['XMLHttpRequest','WebSocket','EventSource','WebTransport']){
-    if(name in scope)try{scope[name]=undefined;}catch{}
-  }
+  try {
+    Object.defineProperty(scope,'caches',{value:privateModelCache(storage,scope.fetch),configurable:false});
+    if('indexedDB' in scope)Object.defineProperty(scope,'indexedDB',{value:undefined,configurable:false});
+    for(const name of ['XMLHttpRequest','WebSocket','EventSource','WebTransport']){
+      if(name in scope)Object.defineProperty(scope,name,{value:undefined,configurable:false});
+    }
+  } catch {throw fail('load-failed');}
   try {
     let response;
     try{
