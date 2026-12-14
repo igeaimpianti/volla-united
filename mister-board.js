@@ -1,5 +1,5 @@
 import { buildWrittenExercise } from './mister-board-instructions.js?v=10';
-import { tryPairedCircuit } from './mister-board-pairs.js?v=3';
+import { tryPairedCircuit } from './mister-board-pairs.js?v=4';
 import { makeBoardPayload, requestForDevice, deviceCommands } from './mister-board-device.js?v=2';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
@@ -277,14 +277,22 @@ function pickBall(balls, action, origin, used) {
 function compile(d) {
   const pos = new Map(d.items.map((o) => [o.id, o]));
   const first = d.steps.flatMap((s) => s.actions).find((a) => withBall(a.k));
-  let balls = d.items.filter((o) => o.kind === 'ball').map((o) => ({ ...o, owner: null }));
-  if (!balls.length && first) balls = [{ ...pos.get(first.who), id: 'auto', owner: first.who }];
+  let balls = d.items.filter((o) => o.kind === 'ball' && !o.introduced).map((o) => ({ ...o, owner: null }));
+  if (!balls.length && first && (!first.ballId || first.ballId==='auto')) balls = [{ ...pos.get(first.who), id: 'auto', owner: first.who }];
   const initialBalls = balls;
   const frames = [],
     tracks = new Map();
   let clock = 0;
   let previousOffset = new Map();
   for (const [phaseIndex,s] of d.steps.entries()) {
+    for(const supply of s.supplies||[]){
+      const player=pos.get(supply.who), item=pos.get(supply.id);
+      if(!player||(!item&&supply.id!=='auto'))continue;
+      const at={...point(player.x,player.y+28),id:supply.id,owner:null};
+      const previous=balls.find(b=>b.id===supply.id);
+      if(!previous)balls=[...balls,at];
+      else if(!previous.owner)balls=balls.map(b=>b===previous?at:b);
+    }
     const before = new Map(pos),
       paths = new Map();
     for (const a of s.actions.filter((a) => travel(a.k))) {
@@ -413,9 +421,10 @@ function sample(f, t) {
   return { pos, balls };
 }
 const uid = () => crypto.randomUUID();
-const drill = () => ({ title: '', minutes: 10, notes: '', items: [], steps: [], lines: 'full' });
+const drill = () => ({ title: '', category: '', minutes: 10, notes: '', items: [], steps: [], lines: 'full' });
 const blank = () => ({
   id: uid(),
+  category: '',
   title: '',
   day: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }),
   drills: [drill()],
@@ -716,12 +725,14 @@ export function openBoard(host, db, profile, mark) {
  <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('save', 'Salva', 'primary')}</div></div>
  <div class="live" id="status" role="status"></div>
  <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
- <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Data<input id="date" type="date"></label></div>
+ <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Categoria seduta<input id="sessionCategory" list="squadCategories" maxlength="60" placeholder="Es. Prima squadra"></label><label>Data<input id="date" type="date"></label></div>
  <div class="bar">${B('new', 'Nuova seduta')}${B('copy', 'Salva copia')}</div></details>
  <div class="row"><div id="drills" class="strip grow"></div>${B('add', '＋ Esercizio', 'small')}</div>
- <details><summary>Dettagli esercizio</summary><div class="meta"><label>Titolo<input id="title" maxlength="80"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
+ <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
  <div class="bar">${B('duplicate', 'Duplica')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
+ <datalist id="squadCategories">${['Prima squadra','Juniores','Allievi','Giovanissimi','Esordienti','Pulcini','Primi calci','Piccoli amici'].map(x=>'<option>'+x+'</option>').join('')}</datalist>
+ <datalist id="exerciseCategories">${['Tecnica individuale','Duelli','Finalizzazione','Coordinazione','Possesso palla','Tattica','Attivazione','Partita a tema'].map(x=>'<option>'+x+'</option>').join('')}</datalist>
  <details class="card written" id="written"><summary>Spiega esercizio</summary>
  <p class="muted">Descrivi l’esercizio come lo spiegheresti in campo. La lavagna usa giocatori, palloni e attrezzi già posati. Se ce n’è più di uno, puoi indicare il numero.</p>
  <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Fa slalom tra i coni, riceve palla dal mister dentro il cerchio e tira in porta."></textarea></label>
@@ -749,7 +760,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="muted">Tocca il campo per inserire. Trascina per spostare. Usa due dita per ingrandire e spostare la vista.</div>
  </div></div></div>
  <dialog id="archive"><div class="row spread"><h2>Le mie sedute</h2>${B('closeArchive', 'Chiudi')}</div><div id="records"></div></dialog>
- <dialog id="show"><div class="row spread"><div class="grow"><div class="cap">Volla United</div><strong id="showTitle"></strong></div>${B('arrows', 'Frecce', 'active')}${B('byStep', 'Per fase')}${B('closeShow', 'Esci')}</div></dialog>`;
+ <dialog id="show"><div class="row spread"><div class="grow"><div class="cap" id="showSession"></div><strong id="showTitle"></strong><small id="showContext"></small></div><select id="showDrill" aria-label="Passa a un altro esercizio" style="width:auto;max-width:100%"></select>${B('arrows', 'Frecce', 'active')}${B('byStep', 'Per fase')}${B('closeShow', 'Esci')}</div></dialog>`;
   const grass = $('#grass'),
     canvas = $('#actors'),
     field = $('.field'),
@@ -872,7 +883,7 @@ export function openBoard(host, db, profile, mark) {
   }
   function updateHead() {
     $('#sessionTitle').textContent = doc.title || 'Nuova seduta';
-    $('#total').textContent = ' · ' + doc.drills.reduce((n, d) => n + d.minutes, 0) + ' min';
+    $('#total').textContent = (doc.category?' · '+doc.category:'')+' · ' + doc.drills.reduce((n, d) => n + d.minutes, 0) + ' min';
     $('#drills').innerHTML = doc.drills
       .map((d, i) => B('d' + i, i + 1 + ' · ' + safe(d.title || 'Esercizio'), di === i ? 'active' : ''))
       .join('');
@@ -967,16 +978,42 @@ export function openBoard(host, db, profile, mark) {
     const d = D(), source = $('#writtenText').value.trim();
     const commands=typeof canonical==='string'?canonical:source;
     const items = d.items.map(o => ({...o, num:displayNumber(o,d.items)}));
+    const added=[],supplies=[];
     const context={
       positions:plan.final, balls:plan.finalBalls,
       stationEnd:(action,start)=>exerciseRoute(action,start,plan.final).b,
-      buildDuel
+      buildDuel,
+      prepareBall(player,ball,position){
+        if(!ball){
+          if(items.length+added.length>=90)throw new RangeError('Campo pieno: libera un posto per il pallone di '+names[player.kind]+' '+player.num+'.');
+          ball={kind:'ball',id:uid(),...point(position.x,position.y+28),introduced:d.steps.length>0};
+          added.push(ball);
+        }
+        supplies.push({who:player.id,id:ball.id});
+        return ball.id;
+      }
     };
-    const steps=tryPairedCircuit(commands,items,context) || buildWrittenExercise(commands,items,context);
+    // Build the preparation first, so a following duel starts with the actual positions and possession.
+    const transition=/(?:[.;\n]|,?\s+poi)\s*(?:poi\s+)?(?:parte\s+|inizia\s+)?(?:l[’']|un\s+)?(?=1\s*(?:vs?\.?|contro)\s*1\b|uno contro uno\b)/i.exec(commands);
+    const prefix=transition?commands.slice(0,transition.index):'';
+    const pairedLanes=/slalom|zig[ -]?zag/i.test(prefix)&&/\b(?:rosso|rossa)\b/i.test(prefix)&&/\bblu\b/i.test(prefix);
+    let steps;
+    if(prefix.trim()&&!pairedLanes){
+      const prep=buildWrittenExercise(prefix,items,context);
+      const state=compile({...d,steps:[...d.steps,...prep]});
+      const rest=commands.slice(transition.index+transition[0].length);
+      const duel=tryPairedCircuit(rest,items,{...context,positions:state.final,balls:state.finalBalls});
+      if(!duel)throw new RangeError('Indica chi attacca e chi difende dopo la preparazione.');
+      if(supplies.length)duel[0].supplies=supplies;
+      steps=[...prep,...duel];
+    }else{
+      steps=tryPairedCircuit(commands,items,context) || buildWrittenExercise(commands,items,context);
+      if(supplies.length)steps[0].supplies=supplies;
+    }
     if (d.steps.length + steps.length > 100) throw new RangeError('Dividi il lavoro in più esercizi: qui ci sarebbero oltre 100 fasi.');
-    if (compile({...d,steps:[...d.steps,...steps]}).frames.some(f=>f.conflict))
+    if (compile({...d,items:[...d.items,...added],steps:[...d.steps,...steps]}).frames.some(f=>f.conflict))
       throw new RangeError('Un passaggio resta senza pallone. Controlla la fase indicata sul campo o aggiungi un pallone libero.');
-    return {source,steps};
+    return {source,steps,added};
   }
   function writtenError(error, retry, fallback) {
     const note=error instanceof RangeError ? error.message : fallback;
@@ -1008,18 +1045,25 @@ export function openBoard(host, db, profile, mark) {
       }
       $('#writtenPhases').hidden = false;
       $('#writtenStatus').textContent = 'Anteprima: ' + steps.length + (steps.length===1 ? ' fase' : ' fasi') + '. Non ho ancora modificato la lavagna.';
+      const supplied=steps.reduce((n,phase)=>n+(phase.supplies?.length||0),0);
+      if(supplied)$('#writtenStatus').textContent+=' Palloni predisposti alle partenze: '+supplied+'.';
     } catch (e) {
       writtenError(e,showWritten,'Non riesco a leggere l’esercizio. Controlla le istruzioni.');
     }
   }
   function addWritten(canonical) {
     try {
-      const {source,steps} = writtenSteps(canonical);
+      const {source,steps,added} = writtenSteps(canonical);
       writtenFailure = null;
       snapshot();
       const start = D().steps.length;
+      D().items.push(...added);
       D().steps.push(...steps);
       D().instructionSource = source;
+      const kinds=new Set(steps.flatMap(s=>s.actions.map(a=>a.k)));
+      const duel=/1\s*(?:vs?\.?|contro)\s*1|uno contro uno/i.test(source);
+      if(!D().title.trim())D().title=duel?(kinds.has('weaveBall')?'Slalom e uno contro uno':'Uno contro uno'):steps[0].cue.slice(0,80);
+      if(!D().category?.trim())D().category=duel?'Duelli':kinds.has('shot')?'Finalizzazione':kinds.has('skip')||kinds.has('hops')?'Coordinazione':'Tecnica individuale';
       clear();
       si = start;
       refresh();
@@ -1164,6 +1208,7 @@ export function openBoard(host, db, profile, mark) {
     }
     for (const [id, v] of Object.entries({
       name: doc.title,
+      sessionCategory:doc.category||'',exerciseCategory:D().category||'',
       date: doc.day,
       title: D().title,
       minutes: D().minutes,
@@ -1552,11 +1597,22 @@ export function openBoard(host, db, profile, mark) {
     controls(true);
   };
   let previousView;
+  function presentationHeader(){
+    $('#showTitle').textContent = D().title || doc.title || 'Esercizio ' + (di + 1);
+    $('#showSession').textContent=[doc.title||'Volla United',doc.category].filter(Boolean).join(' · ');
+    $('#showContext').textContent=['Esercizio '+(di+1)+' di '+doc.drills.length,D().category,D().minutes+' min'].filter(Boolean).join(' · ');
+    const picker=$('#showDrill');
+    picker.replaceChildren(...doc.drills.map((d,i)=>new Option((i+1)+' · '+(d.title||'Esercizio'),String(i))));
+    picker.value=String(di);picker.hidden=doc.drills.length<2;
+  }
+  $('#showDrill').onchange=e=>{
+    clear();di=Number(e.target.value);si=-1;refresh();presentationHeader();resize();fit(true);play();
+  };
   function theatre() {
     previousView = [zoom, ox, oy];
     pause();
     show.append(field, deck);
-    $('#showTitle').textContent = D().title || doc.title || 'Esercizio ' + (di + 1);
+    presentationHeader();
     show.showModal();
     resize();
     fit(true);
@@ -1792,7 +1848,7 @@ export function openBoard(host, db, profile, mark) {
   canvas.onpointerup = (e) => release(e, false);
   canvas.onpointercancel = (e) => release(e, true);
   function load(row) {
-    doc = row;
+    doc = {...row,category:row.category||row.drills[0]?.sessionCategory||''};
     di = 0;
     si = -1;
     undo = [];
@@ -1813,12 +1869,21 @@ export function openBoard(host, db, profile, mark) {
       $(doc.title.trim() ? '#date' : '#name').focus();
       return status('Inserisci il nome e la data della seduta.');
     }
+    if(!doc.category.trim()){
+      $('#session').open=true;$('#sessionCategory').focus();return status('Indica la categoria della seduta.');
+    }
+    const incomplete=doc.drills.findIndex(d=>!d.title.trim()||!d.category?.trim());
+    if(incomplete>=0){
+      stop();di=incomplete;si=-1;clear();refresh();$('#drillDetails').open=true;
+      $(D().title.trim()?'#exerciseCategory':'#title').focus();
+      return status('Completa nome e categoria dell’esercizio '+(di+1)+'.');
+    }
     lock(true);
     status('Salvataggio…');
     const row = {
       title: doc.title.trim(),
       day: doc.day,
-      drills: doc.drills,
+      drills: doc.drills.map((d,i)=>{const copy={...d};delete copy.sessionCategory;if(i===0)copy.sessionCategory=doc.category.trim();return copy;}),
       edited_at: new Date().toISOString(),
     };
     try {
@@ -1852,7 +1917,7 @@ export function openBoard(host, db, profile, mark) {
     try {
       const { data, error } = await db
         .from(table)
-        .select('id,title,day,revision')
+        .select('id,title,day,revision,category:drills->0->>sessionCategory')
         .order('day', { ascending: false })
         .order('edited_at', { ascending: false });
       if (error) throw error;
@@ -1866,7 +1931,7 @@ export function openBoard(host, db, profile, mark) {
                 '<strong>' +
                   safe(r.title) +
                   '</strong><br><small>' +
-                  safe(r.day.split('-').reverse().join('/')) +
+                  safe([r.category,r.day.split('-').reverse().join('/')].filter(Boolean).join(' · ')) +
                   '</small>',
                 'grow',
               ) +
@@ -1916,11 +1981,13 @@ export function openBoard(host, db, profile, mark) {
       resetWritten();
       return;
     }
-    if (!['name', 'date', 'title', 'notes', 'cue', 'minutes', 'seconds', 'number'].includes(id)) return;
+    if (!['sessionCategory','exerciseCategory','name', 'date', 'title', 'notes', 'cue', 'minutes', 'seconds', 'number'].includes(id)) return;
     if (['minutes', 'seconds', 'number'].includes(id)) {
       mark(true);
       return;
     }
+    if(id==='sessionCategory')doc.category=value;
+    if(id==='exerciseCategory')D().category=value;
     if (id === 'name') doc.title = value;
     if (id === 'date') doc.day = value;
     if (id === 'title') D().title = value;

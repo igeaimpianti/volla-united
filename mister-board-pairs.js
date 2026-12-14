@@ -87,14 +87,14 @@ function constrainGroup(candidates, redStart, blueStart) {
     bad('Non distinguo due corsie di slalom. Separa gli attrezzi in due file, ciascuna davanti al suo giocatore.');
   return best;
 }
-function assignStarts(participants, ballStates, pos) {
-  if(ballStates.length<participants.length)
-    bad('Piazza un pallone distinto vicino a ogni partecipante, prima di eseguire il comando.');
-  const candidates=participants.map(o=>({
-    o,list:ballStates.filter(b=>(!b.owner&&distance(b,pos.get(o.id))<=220)||b.owner===o.id)
-      .map(b=>({ball:b,d:b.owner===o.id?0:distance(b,pos.get(o.id))}))
-      .sort((a,b)=>a.d-b.d).slice(0,participants.length)
-  })).sort((a,b)=>a.list.length-b.list.length);
+function assignStarts(participants, ballStates, pos, prepareBall) {
+  const candidates=participants.map(o=>{
+    const list=ballStates.filter(b=>!b.owner||b.owner===o.id)
+      .map(ball=>({ball,d:ball.owner===o.id?0:1+distance(ball,pos.get(o.id))}))
+      .sort((a,b)=>a.d-b.d).slice(0,participants.length);
+    list.push({ball:{id:'missing-'+o.id},d:10000});
+    return {o,list};
+  }).sort((a,b)=>a.list.length-b.list.length);
   let cost=Infinity, answer=null;
   const used=new Set(), held=new Map();
   function search(i,total){
@@ -109,7 +109,12 @@ function assignStarts(participants, ballStates, pos) {
     }
   }
   search(0,0);
-  if(!answer)bad('Non trovo un pallone libero vicino a ciascun giocatore. Posizionali vicino alle partenze.');
+  for(const player of participants){
+    const ball=ballStates.find(b=>b.id===answer.get(player.id));
+    if(ball&&(ball.owner===player.id||distance(ball,pos.get(player.id))<=60))continue;
+    if(!prepareBall)bad('Prepara un pallone alla partenza di '+label(player)+'.');
+    answer.set(player.id,prepareBall(player,ball,pos.get(player.id)));
+  }
   return answer;
 }
 function goalFor(input,items){
@@ -135,12 +140,14 @@ function goalFor(input,items){
   }
   return {x:320,y:upper?18:902};
 }
-export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDuel}={}){
+export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDuel,prepareBall}={}){
   const text=normalize(input)
     .replace(/\b(blu|rosso|rossa)(?=(?:partono|parte|fanno|fa|calcia|tirano|tira)\b)/g,'$1 ')
     .replace(/\bcontemporanemente\b/g,'contemporaneamente');
   const hasSlalom=/\b(?:slalom|zig[ -]?zag)\b/.test(text);
   if(!duelWords.test(text))return null;
+  const unsupported=/\b(?:passa(?:ggio|ggi|re)?|ricev\w*|cross\w*|scalett\w*|skip|saltell\w*|sovrapp\w*|scambi\w*|triangol\w*)\b/.exec(text);
+  if(unsupported)bad('Ho letto «'+unsupported[0]+'» insieme al duello. Indica questa azione in una fase separata, così posso rispettare il suo ordine.');
   if(!hasSlalom){
     if(/\b(?:scalett\w*|cerchi\w*|ricev\w*|passagg\w*|passa|mister)\b/.test(text))bad('Per questo comando inserisci prima la preparazione, poi descrivi il duello in una nuova istruzione.');
     const matches=readPairs(text,items);
@@ -163,7 +170,7 @@ export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDu
       else bad('Indica chi attacca, per esempio «1vs1: Blu 1 attacca, Rosso 1 pressa, poi Blu 1 tira».');
     }
     const defender=attacker===red?blue:red;
-    const ball=assignStarts([attacker],states,pos).get(attacker.id),goal=goalFor(text,items);
+    const ball=assignStarts([attacker],states,pos,prepareBall).get(attacker.id),goal=goalFor(text,items);
     const result=buildDuel({red:defender,blue:attacker,positions:pos,fieldGoal:goal,ballId:ball});
     if(/\b(?:tir\w*|calci\w*|conclud\w*)\b/.test(text))result.push(actionPhase([{k:'shot',who:attacker.id,ballId:ball,to:coords(goal),destinationId:goal.id}],label(attacker)+' tira in porta.'));
     return result;
@@ -187,8 +194,8 @@ export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDu
   const kind=equipment==='coni'||equipment==='birilli'?'cone':equipment==='paletti'?'pole':'disc';
   const disc=items.filter(o=>o.kind===kind);
   const ballIds=new Set(items.filter(o=>o.kind==='ball').map(o=>o.id));
-  const source=(balls?.length?balls:items.filter(o=>o.kind==='ball')).filter(b=>ballIds.has(b.id));
-  const reserved=assignStarts(pairs.flatMap(({red,blue})=>[red,blue]),source,pos);
+  const source=(balls?.length?balls:items.filter(o=>o.kind==='ball')).filter(b=>ballIds.has(b.id)||b.id==='auto');
+  const reserved=assignStarts(pairs.flatMap(({red,blue})=>[red,blue]),source,pos,prepareBall);
   const fieldGoal=goalFor(text,items);
   const phases=[];
   function shot(player,ballId){
