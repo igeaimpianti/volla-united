@@ -1,9 +1,28 @@
+import { buildWrittenExercise } from './mister-board-instructions.js?v=1';
+
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
   H = 920,
   limit = (x, a, b) => Math.max(a, Math.min(x, b)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const player = (o) => o && ['red', 'blue', 'keeper'].includes(o.kind);
+const actorKinds = ['red', 'blue', 'green', 'yellow', 'white', 'keeper', 'coach'];
+const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'mannequin', 'rebound', 'mat', 'target'];
+const player = (o) => o && actorKinds.includes(o.kind);
+const numberedGear = (o) => o && (gearKinds.includes(o.kind) || o.kind === 'ball');
+const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle'] };
+function displayNumber(o, items) {
+  if (Number.isInteger(o.num) && o.num > 0) return o.num;
+  const same = items.filter(q => q.kind === o.kind);
+  const used = new Set(same.filter(q => Number.isInteger(q.num) && q.num > 0).map(q => q.num));
+  for (const q of same) {
+    if (Number.isInteger(q.num) && q.num > 0) continue;
+    let n = 1;
+    while (used.has(n)) n++;
+    if (q === o) return n;
+    used.add(n);
+  }
+  return 1;
+}
 const stationKind = { slalom: 'cone', weaveBall: 'cone', skip: 'ladder', hops: 'ring' };
 const moves = ['run', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
   dribbles = (k) => k === 'carry' || k === 'weaveBall',
@@ -13,6 +32,10 @@ const names = {
   select: 'Sposta',
   red: 'Rosso',
   blue: 'Blu',
+  green: 'Verde',
+  yellow: 'Giallo',
+  white: 'Bianco',
+  coach: 'Mister',
   keeper: 'Portiere',
   ball: 'Pallone',
   disc: 'Cinesino',
@@ -21,7 +44,13 @@ const names = {
   goal: 'Porta',
   ring: 'Cerchio',
   ladder: 'Scaletta',
-  gate: 'Ostacolo',
+  gate: 'Porticina di passaggio',
+  miniGoal: 'Miniporta',
+  hurdle: 'Ostacolo basso',
+  mannequin: 'Sagoma',
+  rebound: 'Rimbalzatore',
+  mat: 'Tappetino',
+  target: 'Bersaglio',
   slalom: 'Slalom',
   weaveBall: 'Slalom con palla',
   skip: 'Skip',
@@ -34,6 +63,10 @@ const names = {
 const tone = {
   red: '#ff3559',
   blue: '#3c9bff',
+  green: '#58da89',
+  yellow: '#ffe259',
+  white: '#e9f2f7',
+  coach: '#9b7bff',
   keeper: '#ffd349',
   slalom: '#ffffff',
   weaveBall: '#ffdb57',
@@ -101,7 +134,7 @@ function stationTargets(items, kind, start, last) {
     dy = last.y - start.y,
     length = Math.hypot(dx, dy) || 1;
   return items
-    .filter((o) => o.kind === stationKind[kind])
+    .filter((o) => o.kind === last.kind)
     .map((o) => {
       const x = o.x - start.x,
         y = o.y - start.y;
@@ -210,13 +243,13 @@ function compile(d) {
     for (const a of s.actions.filter((a) => travel(a.k))) {
       const line = stationKind[a.k]
         ? exerciseRoute(a, before.get(a.who), before)
-        : path(before.get(a.who), a.to, a.curve);
+        : path(before.get(a.who), before.get(a.destinationId) || a.to, a.curve);
       paths.set(a, line);
       pos.set(a.who, line.b);
     }
 
     for (const a of s.actions.filter((a) => !travel(a.k)))
-      paths.set(a, path(before.get(a.who), pos.get(a.target) || a.to, a.curve));
+      paths.set(a, path(before.get(a.who), pos.get(a.target) || pos.get(a.destinationId) || a.to, a.curve));
     const length = Math.max(
       500,
       ...s.actions.map(
@@ -460,7 +493,7 @@ function marker(o) {
     const g = c.createLinearGradient(-18, -28, 14, 30);
     g.addColorStop(0, '#ffffff');
     g.addColorStop(0.22, tone[k]);
-    g.addColorStop(1, k === 'red' ? '#ad0933' : k === 'blue' ? '#1144ab' : '#ed940e');
+    g.addColorStop(1, ({red:'#ad0933',blue:'#1144ab',green:'#12603d',yellow:'#d59f17',white:'#8fa9bb',coach:'#422b8d',keeper:'#ed940e'})[k]);
     c.shadowBlur = 15;
     c.shadowOffsetY = 8;
     c.shadowColor = '#02261ecc';
@@ -470,8 +503,8 @@ function marker(o) {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = '900 27px system-ui';
-    c.fillStyle = k === 'keeper' ? '#291903' : 'white';
-    c.fillText(o.num, 0, 0, 40);
+    c.fillStyle = ['keeper', 'yellow', 'white'].includes(k) ? '#172634' : 'white';
+    c.fillText(k === 'coach' ? 'M'+(o.num || 1) : o.num, 0, 0, 42);
   } else if (k === 'ball') {
     circle(c, 1, 3, 17, '#08231e88');
     const skin = c.createRadialGradient(-5, -7, 1, 1, 1, 17);
@@ -496,12 +529,13 @@ function marker(o) {
       c.fill();
       c.rotate((2 * Math.PI) / 3);
     }
-  } else if (k === 'goal') {
+  } else if (k === 'goal' || k === 'miniGoal' || k === 'rebound') {
+    if (k !== 'goal') c.scale(.62, .72);
     c.fillStyle = '#132b3580';
     c.fillRect(-52, -17, 104, 34);
     for (let i = -48; i <= 48; i += 8) line(c, { x: i, y: -17 }, { x: i, y: 17 }, '#fff8', 1);
     for (let i = -16; i <= 16; i += 8) line(c, { x: -52, y: i }, { x: 52, y: i }, '#fff8', 1);
-    c.strokeStyle = 'white';
+    c.strokeStyle = k === 'rebound' ? '#66dcff' : 'white';
     c.lineWidth = 5;
     c.strokeRect(-52, -17, 104, 34);
   } else if (k === 'ladder') {
@@ -512,6 +546,25 @@ function marker(o) {
   } else if (k === 'gate') {
     line(c, { x: -30, y: 0 }, { x: 30, y: 0 }, '#ffd83b', 7);
     for (const x of [-30, 30]) line(c, { x, y: -9 }, { x, y: 9 }, '#fff', 6);
+  } else if (k === 'hurdle') {
+    line(c, { x: -24, y: -7 }, { x: 24, y: -7 }, '#ff8d51', 7);
+    for (const x of [-23, 23]) line(c, { x, y: -7 }, { x: x + 7, y: 12 }, '#f6f7fb', 5);
+  } else if (k === 'mannequin') {
+    circle(c, 0, -23, 7, '#ffd44a');
+    c.strokeStyle = '#ffd44a';
+    c.lineWidth = 5;
+    c.strokeRect(-13, -12, 26, 42);
+    line(c, {x: 0,y: -11}, {x: 0,y: 29}, '#ffd44a', 3);
+  } else if (k === 'mat') {
+    c.fillStyle = '#825fe6bb';
+    c.fillRect(-28, -19, 56, 38);
+    c.strokeStyle = '#eddcff';
+    c.lineWidth = 3;
+    c.strokeRect(-28, -19, 56, 38);
+  } else if (k === 'target') {
+    circle(c, 0, 0, 23, '#ee5362', '#fff', 3);
+    circle(c, 0, 0, 15, '#fff');
+    circle(c, 0, 0, 7, '#ee5362');
   } else if (k === 'ring') circle(c, 0, 0, 21, null, '#69ecff', 5);
   else if (k === 'pole') {
     circle(c, 0, 3, 11, '#232735');
@@ -542,6 +595,13 @@ const icons = {
   pole: '<path d="M6 20h12M12 3v17" stroke="#ffe46e" stroke-width="3"/>',
   ring: '<circle cx="12" cy="12" r="9" stroke="#69ecff" stroke-width="3"/>',
   ladder: '<path d="M6 2v20M18 2v20M6 4h12M6 9h12M6 14h12M6 19h12" stroke="#ffd74c"/>',
+  coach: '<path d="M5 8h14l2 5-7 3H6l-3-4z" fill="#9b7bff"/><circle cx="7" cy="12" r="2"/>',
+  miniGoal: '<path d="M4 19V9h16v10M4 13h16M9 9v9M15 9v9"/>',
+  hurdle: '<path d="M4 7h16M4 7l4 11h4m8-11-3 11h4" stroke="#ff9d5a"/>',
+  mannequin: '<circle cx="12" cy="4" r="2"/><path d="M7 8h10v13H7zm5 0v13" stroke="#ffd44a"/>',
+  rebound: '<path d="M6 4h12v14H6zM6 9h12m-12 5h12m-6-10v14M6 18l-3 3m15-3 3 3" stroke="#66dcff"/>',
+  mat: '<rect x="3" y="6" width="18" height="12" rx="2" fill="#825fe6"/>',
+  target: '<circle cx="12" cy="12" r="9" stroke="#ff7983"/><circle cx="12" cy="12" r="4"/>',
   gate: '<path d="M3 7v10M21 7v10M3 12h18" stroke="#ffda3a" stroke-width="3"/>',
 };
 function glyph(k) {
@@ -578,7 +638,9 @@ export function openBoard(host, db, profile, mark) {
   const $ = (q) => root.querySelector(q),
     btn = (id) => $('[data-b="' + id + '"]'),
     B = button;
-  root.innerHTML = `<style>${css}</style><div class="shell">
+  root.innerHTML = `<style>${css}
+ .written{padding:10px 12px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
+ </style><div class="shell">
  <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('save', 'Salva', 'primary')}</div></div>
  <div class="live" id="status" role="status"></div>
  <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
@@ -588,6 +650,12 @@ export function openBoard(host, db, profile, mark) {
  <details><summary>Dettagli esercizio</summary><div class="meta"><label>Titolo<input id="title" maxlength="80"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
  <div class="bar">${B('duplicate', 'Duplica')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
+ <details class="card written" id="written"><summary>Spiega esercizio</summary>
+ <p class="muted">Disponi giocatori, attrezzi e il pallone nel punto da cui parte. Puoi indicare i loro numeri per scegliere quelli giusti.</p>
+ <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Rosso 1 fa slalom tra i coni 1–3, poi skip sulla scaletta 1, riceve palla dal Mister e tira in Porta 1."></textarea></label>
+ <div class="row">${B('writtenVoice', '🎙 Detta')}${B('writtenPreview', 'Anteprima')}${B('writtenAdd', 'Esegui comando', 'primary')}</div>
+ <div id="voiceHelp" class="muted" role="status" hidden></div>
+ <p id="writtenStatus" role="status"></p><ol id="writtenPhases" hidden></ol></details>
  <div class="work"><div class="card stage">
  <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
@@ -707,7 +775,7 @@ export function openBoard(host, db, profile, mark) {
   }
   function label(id) {
     const o = object(id);
-    return o ? names[o.kind] + ' ' + o.num : '';
+    return o ? names[o.kind] + ' ' + displayNumber(o, D().items) : '';
   }
   function cue(a) {
     return (
@@ -736,7 +804,137 @@ export function openBoard(host, db, profile, mark) {
       btn('d' + di).offsetLeft - btn('d0').offsetLeft - 30,
     );
   }
+  let writtenDrill = null, voice = null;
+  const voiceFallback = 'Tocca il microfono della tastiera per dettare. Su iPhone, se non lo vedi: Impostazioni › Generali › Tastiera › Abilita dettatura.';
+  function voiceNote(message) {
+    const hint = $('#voiceHelp');
+    hint.textContent = message;
+    hint.hidden = !message;
+  }
+  function finishVoice(state, message, cancel = false) {
+    if (voice !== state) return;
+    voice = null;
+    clearTimeout(state.timer);
+    state.observer?.disconnect();
+    state.engine.onstart = state.engine.onresult = state.engine.onerror = state.engine.onend = null;
+    if (cancel) try { state.engine.abort(); } catch {}
+    btn('writtenVoice').textContent = '🎙 Detta';
+    btn('writtenVoice').setAttribute('aria-pressed', 'false');
+    voiceNote(message);
+  }
+  function dictate() {
+    const field = $('#writtenText');
+    if (voice) {
+      const state = voice;
+      voiceNote('Sto completando la dettatura…');
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => finishVoice(state, state.gotText ? 'Rileggi il testo qui sopra.' : voiceFallback, true), 4000);
+      try { state.engine.stop(); }
+      catch { finishVoice(state, 'Rileggi il testo qui sopra.', true); }
+      return;
+    }
+    const Engine = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Engine || navigator.standalone === true) {
+      field.focus();
+      voiceNote(voiceFallback);
+      return;
+    }
+    let engine;
+    try { engine = new Engine(); } catch { field.focus(); voiceNote(voiceFallback); return; }
+    engine.lang = 'it-IT';
+    engine.continuous = true;
+    engine.interimResults = true;
+    const state = { engine, base: field.value, gotText: false, lastText: field.value, timer: null };
+    voice = state;
+    state.observer = new MutationObserver(() => {
+      if (!wrap.isConnected || wrap.parentNode !== host) finishVoice(state,'',true);
+    });
+    state.observer.observe(document.body,{childList:true,subtree:true});
+    voiceNote('Apertura microfono…');
+    btn('writtenVoice').textContent = '■ Fine dettatura';
+    btn('writtenVoice').setAttribute('aria-pressed', 'true');
+    const resetTimer = ms => {
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => finishVoice(state, state.gotText ? 'Rileggi il testo qui sopra.' : voiceFallback, true), ms);
+    };
+    resetTimer(10000);
+    engine.onstart = () => { if (voice===state) { voiceNote('Ti ascolto. Tocca «Fine dettatura» quando hai finito.'); resetTimer(60000); } };
+    engine.onresult = e => {
+      if (voice!==state || !wrap.isConnected || D()!==writtenDrill || field.value!==state.lastText) {
+        finishVoice(state, '', true);
+        return;
+      }
+      const words = Array.from(e.results, part => part[0]?.transcript.trim() || '').filter(Boolean).join(' ');
+      if (!words) return;
+      state.gotText = true;
+      state.lastText = field.value = [state.base.trimEnd(), words].filter(Boolean).join(' ').slice(0,field.maxLength);
+      resetWritten();
+      resetTimer(60000);
+    };
+    engine.onerror = () => finishVoice(state, voiceFallback, true);
+    engine.onend = () => finishVoice(state, state.gotText ? 'Rileggi il testo, poi premi «Esegui comando».' : voiceFallback);
+    try { engine.start(); } catch { finishVoice(state, voiceFallback, true); field.focus(); }
+  }
+  btn('writtenVoice').setAttribute('aria-pressed', 'false');
+  $('#written').addEventListener('toggle', e => {
+    if (!e.target.open && voice) finishVoice(voice,'',true);
+  });
+  function resetWritten(message = '') {
+    $('#writtenStatus').textContent = message;
+    $('#writtenPhases').replaceChildren();
+    $('#writtenPhases').hidden = true;
+  }
+  function writtenSteps() {
+    const d = D(), source = $('#writtenText').value.trim();
+    const items = d.items.map(o => ({...o, num:displayNumber(o,d.items)}));
+    const steps = buildWrittenExercise(source, items, {
+      positions:plan.final, balls:plan.finalBalls,
+      stationEnd:(action,start)=>exerciseRoute(action,start,plan.final).b
+    });
+    if (d.steps.length + steps.length > 100) throw new RangeError('Dividi il lavoro in più esercizi: qui ci sarebbero oltre 100 fasi.');
+    if (compile({...d,steps:[...d.steps,...steps]}).frames.some(f=>f.conflict))
+      throw new RangeError('Un passaggio resta senza pallone. Controlla la fase indicata sul campo o aggiungi un pallone libero.');
+    return {source,steps};
+  }
+  function showWritten() {
+    resetWritten();
+    try {
+      const {steps} = writtenSteps();
+      for (const phase of steps) {
+        const li = document.createElement('li');
+        li.textContent = phase.cue;
+        $('#writtenPhases').append(li);
+      }
+      $('#writtenPhases').hidden = false;
+      $('#writtenStatus').textContent = 'Anteprima: ' + steps.length + (steps.length===1 ? ' fase' : ' fasi') + '. Non ho ancora modificato la lavagna.';
+    } catch (e) {
+      $('#writtenStatus').textContent = e instanceof RangeError ? e.message : 'Non riesco a leggere l’esercizio. Controlla le istruzioni.';
+    }
+  }
+  function addWritten() {
+    try {
+      const {source,steps} = writtenSteps();
+      snapshot();
+      const start = D().steps.length;
+      D().steps.push(...steps);
+      D().instructionSource = source;
+      clear();
+      si = start;
+      refresh();
+      resetWritten(steps.length + (steps.length===1 ? ' fase aggiunta' : ' fasi aggiunte') + '. Puoi modificarle in Sequenza.');
+      status('Esercizio aggiunto. Premi Salva per conservarlo.');
+    } catch (e) {
+      resetWritten(e instanceof RangeError ? e.message : 'Non riesco ad aggiungere l’esercizio. Riprova.');
+    }
+  }
   function meta() {
+    if (writtenDrill !== D()) {
+      if (voice) finishVoice(voice, '', true);
+      voiceNote('');
+      writtenDrill = D();
+      $('#writtenText').value = D().instructionSource || '';
+      resetWritten();
+    }
     for (const [id, v] of Object.entries({
       name: doc.title,
       date: doc.day,
@@ -750,8 +948,8 @@ export function openBoard(host, db, profile, mark) {
   }
   function toolUI() {
     const groups = {
-      people: ['select', 'red', 'blue', 'keeper', 'ball'],
-      gear: ['select', 'disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate'],
+      people: ['select', ...actorKinds, 'ball'],
+      gear: ['select', ...gearKinds],
       motion: ['select', ...moves],
     };
     for (const k in groups) btn(k).classList.toggle('on', tab === k);
@@ -782,13 +980,10 @@ export function openBoard(host, db, profile, mark) {
       : '<strong>' +
         safe(names[o.kind]) +
         '</strong>' +
-        (player(o)
-          ? '<label>N°<input id="number" value="' +
-            Number(o.num) +
-            '" min="1" max="99" style="width:68px" type="number"></label>'
-          : o.kind === 'ball'
-            ? ''
-            : B('rotate', '↻ 15°') + B('sizeDown', '−') + B('sizeUp', '＋')) +
+        '<label>N°<input id="number" value="' +
+        displayNumber(o, D().items) +
+        '" min="1" max="99" style="width:68px" type="number"></label>' +
+        (!player(o) && o.kind !== 'ball' ? B('rotate', '↻ 15°') + B('sizeDown', '−') + B('sizeUp', '＋') : '') +
         B('clone', 'Duplica') +
         B('remove', 'Elimina', 'danger');
     hint(
@@ -925,11 +1120,22 @@ export function openBoard(host, db, profile, mark) {
       const p = a.curve || l.at(0.5);
       circle(c, p.x, p.y, 13, '#0e2031', color, 3);
       circle(c, p.x, p.y, 5, color);
-      if (!a.target) circle(c, l.b.x, l.b.y, 14, '#0e203177', color, 3);
+      if (!a.target && !a.destinationId) circle(c, l.b.x, l.b.y, 14, '#0e203177', color, 3);
     }
   }
   function current() {
     return plan.frames.find((f) => f.end > time) || plan.frames.at(-1);
+  }
+  function drawBadge(o, p, dy = 0) {
+    c.save();
+    c.translate(p.x,p.y);
+    if (wide) c.rotate(-Math.PI / 2);
+    const x = 25 * (o.scale || 1), y = -24 * (o.scale || 1) + dy;
+    circle(c, x,y, 12, '#0f1b2b', '#e3eef8', 1.5);
+    c.textAlign='center'; c.textBaseline='middle';
+    c.font='800 14px system-ui'; c.fillStyle='#fff';
+    c.fillText(displayNumber(o, D().items),x,y,19);
+    c.restore();
   }
   function draw() {
     base(c);
@@ -948,6 +1154,7 @@ export function openBoard(host, db, profile, mark) {
       if (!player(o) && o.kind !== 'ball') {
         if (!preview && o.id === selected) circle(c, o.x, o.y, 34, '#c0fa6822', '#c0fa68', 3);
         sprite(o, o);
+        if (!preview) drawBadge(o,o);
       }
     if (f)
       for (const [a, l] of f.paths) {
@@ -961,7 +1168,7 @@ export function openBoard(host, db, profile, mark) {
       }
     for (const o of D().items)
       if (player(o)) {
-        const p = pos.get(o.id);
+        const p = pos.get(o.id) || o;
         if (!preview && (o.id === selected || o.id === actor))
           circle(c, p.x, p.y, 35, '#c0fa6835', '#c0fa68', 4);
         if (preview && f?.s.actions.some((a) => a.who === o.id)) {
@@ -982,7 +1189,8 @@ export function openBoard(host, db, profile, mark) {
             c.fill();
           }
           const center = { x: p.x + (wide ? -1 : 0) * hop * 15, y: p.y - (wide ? 0 : 1) * hop * 15 };
-          sprite({ ...o, scale: 1 + hop * 0.12 }, center);
+          sprite({ ...o, num: displayNumber(o, D().items), scale: 1 + hop * 0.12 }, center);
+          if (action.k === 'skip') {
           const v = track.at(Math.min(1, progress + 0.015)),
             u = track.at(Math.max(0, progress - 0.015)),
             angle = Math.atan2(v.y - u.y, v.x - u.x);
@@ -1000,18 +1208,22 @@ export function openBoard(host, db, profile, mark) {
             c.stroke();
           }
           c.restore();
-        } else sprite(o, p);
+          }
+        } else sprite({ ...o, num: displayNumber(o, D().items) }, p);
       }
     for (const b of balls) {
       if (!preview && b.id === selected) circle(c, b.x, b.y, 23, '#c0fa6822', '#c0fa68', 3);
       sprite({ kind: 'ball', angle: b.spin || 0 }, b);
+      if (!preview && object(b.id)) drawBadge(object(b.id),b,5);
     }
     if (drag?.ghost) line(c, drag.start, drag.ghost, '#ddff9c', 4);
   }
+  let recompileOnDraw = false;
   function later() {
     if (!drawPending)
       drawPending = requestAnimationFrame(() => {
         drawPending = 0;
+        if (recompileOnDraw) { recompileOnDraw = false; plan = compile(D()); }
         draw();
       });
   }
@@ -1134,7 +1346,7 @@ export function openBoard(host, db, profile, mark) {
     choice = -1;
     tool = k;
     if (moves.includes(k)) tab = 'motion';
-    else if (['red', 'blue', 'keeper', 'ball'].includes(k)) tab = 'people';
+    else if (actorKinds.includes(k) || k === 'ball') tab = 'people';
     else if (k !== 'select') tab = 'gear';
     if (!moves.includes(k) && k !== 'select') si = -1;
 
@@ -1148,11 +1360,8 @@ export function openBoard(host, db, profile, mark) {
     if (D().items.length >= 90) return hint('Limite di 90 elementi per esercizio.');
     snapshot();
     const o = { kind: k, id: uid(), ...p };
-    if (player(o)) {
-      o.num = 1;
-      while (D().items.some((q) => q.kind === k && q.num === o.num)) o.num++;
-    }
     D().items.push(o);
+    if (player(o) || numberedGear(o)) o.num = displayNumber(o, D().items);
     selected = o.id;
     refresh();
   }
@@ -1187,7 +1396,7 @@ export function openBoard(host, db, profile, mark) {
     let stations;
     if (stationKind[k]) {
       const matches = D()
-        .items.filter((o) => o.kind === stationKind[k])
+        .items.filter((o) => stationTypes[k].includes(o.kind))
         .sort((a, b) => dist(p, a) - dist(p, b));
       const last = matches[0];
       if (!last || dist(p, last) > Math.max(45, (last.kind === 'ladder' ? 65 : 32) * (last.scale || 1)))
@@ -1258,7 +1467,7 @@ export function openBoard(host, db, profile, mark) {
         const index = S().actions.indexOf(a);
         for (const [control, v] of [
           ['curve', stationKind[a.k] ? null : a.curve || l.at(0.5)],
-          ['to', stationKind[a.k] || a.target ? null : a.to],
+          ['to', stationKind[a.k] || a.target || a.destinationId ? null : a.to],
         ]) {
           if (v && dist(v, p) < best && (!picked || index === choice)) {
             best = dist(v, p);
@@ -1305,7 +1514,7 @@ export function openBoard(host, db, profile, mark) {
       if (v.handle) v.handle.a[v.handle.control] = snap(p);
       else
         Object.assign(v.picked, snap({ x: v.origin.x + p.x - v.start.x, y: v.origin.y + p.y - v.start.y }));
-      plan = compile(D());
+      recompileOnDraw = true;
     } else if (moves.includes(tool)) v.ghost = p;
     else if (tool === 'select') {
       ox = limit(v.ox + q.x - v.original.x, W * (1 - zoom), 0);
@@ -1464,6 +1673,11 @@ export function openBoard(host, db, profile, mark) {
   }
   root.addEventListener('input', (e) => {
     const { id, value } = e.target;
+    if (id === 'writtenText') {
+      if (voice) finishVoice(voice,'',true);
+      resetWritten();
+      return;
+    }
     if (!['name', 'date', 'title', 'notes', 'cue', 'minutes', 'seconds', 'number'].includes(id)) return;
     if (['minutes', 'seconds', 'number'].includes(id)) {
       mark(true);
@@ -1484,13 +1698,23 @@ export function openBoard(host, db, profile, mark) {
     snapshot();
     if (id === 'minutes') D().minutes = limit(Math.round(+value || 1), 1, 180);
     if (id === 'seconds') S().seconds = value ? limit(+value, 0.4, 30) : 0;
-    if (id === 'number' && object(selected)) object(selected).num = limit(Math.round(+value || 1), 1, 99);
+    if (id === 'number' && object(selected)) {
+      const o = object(selected), n = limit(Math.round(+value || 1), 1, 99);
+      const q = D().items.find(q => q !== o && q.kind === o.kind && displayNumber(q, D().items) === n);
+      if (q) q.num = displayNumber(o, D().items);
+      o.num = n;
+    }
     stop();
     refresh();
   });
   root.addEventListener('click', (e) => {
     const k = e.target.closest('button')?.dataset.b;
     if (!k || busy) return;
+    if (k === 'writtenVoice') return dictate();
+    if (k === 'writtenPreview' || k === 'writtenAdd') {
+      if (voice) { voiceNote('Termina la dettatura prima di continuare.'); return; }
+      return k === 'writtenPreview' ? showWritten() : addWritten();
+    }
     const o = object(selected);
     if (k === 'arrows') {
       arrows = !arrows;

@@ -1,0 +1,199 @@
+/* Compile plain Italian instructions into existing editable board phases. No remote service. */
+const actorKinds = {
+  rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',
+  giallo:'yellow', gialli:'yellow', bianco:'white', bianchi:'white',
+  portiere:'keeper', portieri:'keeper', mister:'coach', allenatore:'coach',
+};
+const stationKinds = {
+  cono:'cone', coni:'cone', birillo:'cone', birilli:'cone', paletto:'pole', paletti:'pole',
+  asta:'pole', aste:'pole', cinesino:'disc', cinesini:'disc', scaletta:'ladder', scalette:'ladder',
+  scala:'ladder', scale:'ladder', cerchio:'ring', cerchi:'ring', ostacolo:'hurdle', ostacoli:'hurdle',
+  porta:'goal', porte:'goal', porticina:'miniGoal', porticine:'miniGoal',
+};
+const pretty = {
+  red:'Rosso', blue:'Blu', green:'Verde', yellow:'Giallo', white:'Bianco', keeper:'Portiere', coach:'Mister',
+  cone:'Cono', pole:'Paletto', disc:'Cinesino', ladder:'Scaletta', ring:'Cerchio', gate:'Ostacolo', hurdle:'Ostacolo',
+  goal:'Porta', miniGoal:'Porticina',
+};
+const aWords = [...Object.keys(actorKinds),'calciatore','giocatore','ragazzo','atleta'].join('|'), sWords = Object.keys(stationKinds).join('|');
+const commandWords = '(?:fa |fai |esegue |esegui )?(?:salta|saltelli|salti|skip|slalom|scalette?|riceve|ricevi|passa|passaggio|tira|tiro|calcia|calcio|corre|corri|corsa|conduce|conduci|conduzione|guida|supera)';
+const norm = text => String(text ?? '').toLocaleLowerCase('it').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g,'').replace(/[’']/g,' ').replace(/[–—]/g,'-').replace(/\bn\.?\s*[°º]\s*/g,' ').replace(/\s+/g,' ').trim();
+const coords = p => ({x:p.x,y:p.y});
+const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+const display = o => `${pretty[o.kind] || o.kind}${Number.isInteger(Number(o.num)) && Number(o.num)>0 ? ' '+o.num : ''}`;
+const err = text => { throw new RangeError(text); };
+const numbered = (a,b) => (Number(a.num)||99)-(Number(b.num)||99);
+function actorReference(text) {
+  const match = new RegExp(`\\b(${aWords})\\b(?:\\s+(?:n(?:umero)?\\s*)?(\\d{1,2})\\b)?`).exec(text);
+  return match && {word:match[1],num:match[2],kind:actorKinds[match[1]] || 'generic',index:match.index,length:match[0].length};
+}
+function numberList(text, kind) {
+  const segments = [...text.matchAll(/\d{1,2}(?:\s*(?:-|al|a)\s*\d{1,2})?/g)];
+  const numbers=[];
+  for(const [segment] of segments){
+    const pair = segment.match(/\d+/g).map(Number);
+    if(pair.length===1){numbers.push(pair[0]);continue;}
+    const size=Math.abs(pair[1]-pair[0])+1;
+    if(size>24) err(`Indica meno numeri per ${pretty[kind]?.toLowerCase() || 'gli attrezzi'}.`);
+    const inc=pair[1]>=pair[0]?1:-1;
+    for(let n=0;n<size;n++) numbers.push(pair[0]+n*inc);
+  }
+  return [...new Set(numbers)];
+}
+function equipmentFor(clause) {
+  const found = new RegExp(`\\b(${sWords})\\b`).exec(clause);
+  if(!found)return null;
+  const kind=stationKinds[found[1]];
+  const tail=clause.slice(found.index+found[0].length).match(/^\s*(?:(?:dal|dalla|da|n|numero)\s+)?((?:\d{1,2}\b)(?:\s*(?:,|e|al|a|-)\s*\d{1,2}\b)*)/);
+  const numbers = numberList(tail?.[1] || '',kind);
+  return {kind,numbers};
+}
+function splitInstructions(raw){
+  const separators=new RegExp(`[\\n;.!]+|[, ]+poi\\b|,\\s*(?=(?:${aWords})(?:\\s+\\d{1,2})?\\s+${commandWords}\\b|${commandWords}\\b)|\\s+e\\s+(?=(?:${aWords})(?:\\s+\\d{1,2})?\\s+${commandWords}\\b|${commandWords}\\b)`,'gi');
+  return raw.split(separators).map(norm).filter(Boolean);
+}
+function getActor(ref,items) {
+  const matches = items.filter(o=>(ref.kind==='generic' ? ['red','blue','green','yellow','white'].includes(o.kind) : o.kind===ref.kind) && (ref.num===undefined || Number(o.num)===Number(ref.num)));
+  const actorName = pretty[ref.kind] || 'il calciatore';
+  if(!matches.length)err(`Non trovo ${actorName}${ref.num ? ' '+ref.num : ''}: posizionalo sul campo o correggi il numero.`);
+  if(matches.length>1)err(`Indica quale ${actorName.toLowerCase()} (per esempio «${display(matches[0])}»).`);
+  return matches[0];
+}
+function chooseStations(items, reference, start, mode) {
+  const kind=reference.kind;
+  let candidates=items.filter(o=>o.kind===kind);
+  if(kind==='miniGoal' && !candidates.length) candidates=items.filter(o=>o.kind==='goal');
+  if(kind==='hurdle' && !candidates.length) candidates=items.filter(o=>o.kind==='gate');
+  if(!candidates.length) err(`Posiziona ${pretty[kind]?.toLowerCase() || 'l’attrezzo'} sul campo.`);
+  if(reference.numbers.length) return reference.numbers.map(num=>{
+    const same=candidates.filter(o=>Number(o.num)===num);
+    if(same.length!==1)err(same.length ? `Il numero ${num} non è univoco per ${pretty[kind]?.toLowerCase()}.` : `Manca ${pretty[kind]?.toLowerCase()} ${num} sul campo.`);
+    return same[0];
+  });
+  if(mode==='single') {
+    if(candidates.length!==1)err(`Ci sono più ${kind==='goal' || kind==='miniGoal' ? 'porte' : 'attrezzi simili'}. Scrivi anche il numero (es. «${display(candidates[0])}»).`);
+    return candidates;
+  }
+  if(candidates.length>16)err(`Indica i numeri degli attrezzi per scegliere la fila, per esempio «${pretty[kind]} 1-4».`);
+  const order=[...candidates].sort(numbered);
+  if(order.length<2)return order;
+  // Keep the intended line: don't silently combine two nearby lanes.
+  const nearest = candidates.reduce((a,b)=>distance(start,a)<distance(start,b)?a:b);
+  const farthest = candidates.reduce((a,b)=>distance(nearest,a)>distance(nearest,b)?a:b);
+  const axis = distance(nearest,farthest);
+  if(axis<1)err('Distanzia gli attrezzi prima di creare il percorso.');
+  const dx=(farthest.x-nearest.x)/axis, dy=(farthest.y-nearest.y)/axis;
+  if(candidates.some(o=>Math.abs((o.x-nearest.x)*dy-(o.y-nearest.y)*dx)>65))
+    err(`Vedo più file: indica i numeri, per esempio «${pretty[kind]} 1-4».`);
+  return candidates.slice().sort((a,b)=>((a.x-b.x)*dx+(a.y-b.y)*dy)||numbered(a,b));
+}
+export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}) {
+  const source = String(input ?? '').trim();
+  if(!source)err('Scrivi cosa vuoi far fare ai giocatori.');
+  if(source.length>1400)err('Accorcia le istruzioni a 1.400 caratteri.');
+  const cleaned=source.replace(/\bfanslalok\b/gi,'fa slalom').replace(/\bslalok\b/gi,'slalom')
+    .replace(/\btranconi\b/gi,'tra coni').replace(/\bcalcianin\b/gi,'calcia in')
+    .replace(/\bskif\b/gi,'skip').replace(/\bmisterne\b/gi,'mister e')
+    .replace(/\bsta\s+coni\b/gi,'tra coni').replace(/\be\s+poi\b/gi,'poi')
+    .replace(/(scalett[ae](?:\s+\d{1,2})?)\s+(riceve|ricevi|passa|calcia|tira)\b/gi,'$1 poi $2');
+  const clauses=splitInstructions(cleaned);
+  if(!clauses.length || clauses.length>18)err('Scrivi da 1 a 18 istruzioni, separate da «poi» o una nuova riga.');
+  const pos=new Map(items.map(o=>[o.id,coords(positions?.get(o.id)||o)]));
+  let available=(balls?.length ? balls : items.filter(o=>o.kind==='ball')).map(o=>({...o}));
+  let current=null;
+  const steps=[];
+  const phase=(a,cue)=>steps.push({actions:[a],seconds:0,cue});
+  const numberedBall = new Map(items.filter(o=>o.kind==='ball').map(o=>[o.id,Number(o.num)]));
+  function useBall(a, text, origin=pos.get(a.who)) {
+    if(!available.length || !numberedBall.size)err('Piazza almeno un pallone nel punto da cui deve partire.');
+    const free=available.filter(b=>!b.owner||b.owner===a.who);
+    const explicit = /\b(?:pallone|palla)\s+(?:n(?:umero)?\s*)?(\d{1,2})\b/.exec(text);
+    const ball=explicit
+      ? free.find(b=>numberedBall.get(b.id)===Number(explicit[1]))
+      : free.find(b=>b.owner===a.who)||free.sort((a1,b)=>distance(a1,origin)-distance(b,origin))[0];
+    if(!ball)err(explicit ? `Pallone ${explicit[1]} assente o già assegnato a un altro giocatore.`
+      : 'Non c’è un pallone libero: inseriscine un altro o aggiungi il passaggio mancante.');
+    if(ball.id!=='auto')a.ballId=ball.id;
+    ball.owner = a.k==='carry'||a.k==='weaveBall'?a.who:a.target||null;
+    Object.assign(ball,ball.owner ? pos.get(ball.owner) : a.to);
+  }
+  for(const [i,clause] of clauses.entries()) {
+    try {
+      const instruction=clause.replace(/^(?:il|lo|la|un|una)\s+/,'');
+      const prefix=actorReference(instruction);
+      const hasPrefix=prefix?.index===0;
+      if(hasPrefix)current=getActor(prefix,items);
+      if(!current)err('Indica chi inizia, per esempio «Rosso 1».');
+      const action=hasPrefix?instruction.slice(prefix.length).trim():instruction;
+      const origin=pos.get(current.id);
+      if(/^(?:ricev\w*|controll\w*)/.test(action)){
+        const from=action.match(/\b(?:dal|dallo|da|dalla)\s+(.+)/);
+        const ref=actorReference(from?.[1]||'');
+        if(!ref)err('Scrivi da chi riceve, per esempio «riceve palla dal Mister».');
+        const sender=getActor(ref,items);
+        if(sender.id===current.id)err('Il passaggio deve partire da un altro giocatore.');
+        const a={k:'pass',who:sender.id,target:current.id,to:coords(origin)};
+        useBall(a,action); phase(a,`${display(sender)} passa a ${display(current)}`);continue;
+      }
+      if(/^(?:pass\w*|serv\w*)/.test(action)){
+        const ref=actorReference(action);
+        if(!ref)err('Indica chi riceve, per esempio «passa a Blu 2».');
+        const target=getActor(ref,items);
+        if(target.id===current.id)err('Scegli un compagno diverso per ricevere.');
+        const a={k:'pass',who:current.id,target:target.id,to:coords(pos.get(target.id))};
+        useBall(a,action); phase(a,`${display(current)} passa a ${display(target)}`);current=target;continue;
+      }
+      const ref=equipmentFor(action);
+      if(/\b(?:tiro|tira|tirare|calcia\w*|calcio|conclud\w*)\b/.test(action)){
+        const goalRef=ref && ['goal','miniGoal'].includes(ref.kind) ? ref : {kind:'goal',numbers:[]};
+        if(goalRef.numbers.length>1)err('Scegli una sola porta per il tiro.');
+        const defaultGoal = goalRef.kind==='goal' && !goalRef.numbers.length && !items.some(o=>o.kind==='goal');
+        // If no portable goal has been placed, aim at one of the drawn pitch goals.
+        const lower = /\bin basso\b/.test(action) || (!/\bin alto\b/.test(action) &&
+          (Math.abs(origin.y-current.y)>24 ? origin.y>current.y : origin.y>460));
+        const [goal]=defaultGoal ? [{kind:'goal',x:320,y:lower?902:18}] : chooseStations(items,goalRef,origin,'single');
+        const a={k:'shot',who:current.id,target:null,to:coords(goal)};
+        if(goal.id)a.destinationId=goal.id;
+        useBall(a,action); phase(a,`${display(current)} tira verso ${display(goal)}`);continue;
+      }
+      let kind, equipment, cue;
+      if(/\b(?:slalom|slal\w*|zig[ -]?zag)\b/.test(action)){
+        kind=/\b(?:palla|pallone)\b/.test(action)?'weaveBall':'slalom';
+        equipment=ref || {kind:'cone',numbers:[]};
+        if(!['cone','pole','disc'].includes(equipment.kind))err('Per lo slalom indica coni, paletti o cinesini.');
+        cue=kind==='weaveBall'?'slalom con palla':'slalom';
+      }else if(/\b(?:skip\w*|scalett[ae]|scale?)\b/.test(action)){
+        kind='skip'; equipment=ref || {kind:'ladder',numbers:[]}; cue='skip';
+        if(equipment.kind!=='ladder')err('Per lo skip indica una scaletta.');
+      }else if(/\b(?:salt\w*|cerchi?o?|ostacol\w*)\b/.test(action)){
+        kind='hops'; equipment=ref || {kind:'ring',numbers:[]}; cue='salti';
+        if(!['ring','gate','hurdle'].includes(equipment.kind))err('Per i salti indica cerchi o ostacoli.');
+      }else if(/\b(?:corsa|corre|corri|conduc\w*|conduzione|guida\w*)\b/.test(action)){
+        kind=/\b(?:conduc\w*|conduzione|guida\w*)\b/.test(action)?'carry':'run';
+        if(!ref)err('Indica dove arrivare, per esempio «corre fino al Cono 3».');
+        const [destination]=chooseStations(items,ref,origin,'single');
+        if(ref.numbers.length>1)err('Indica una sola destinazione per questa azione.');
+        const a={k:kind,who:current.id,target:null,destinationId:destination.id,to:coords(destination)};
+        if(distance(origin,a.to)<1)err('L’atleta è già nella posizione indicata.');
+        pos.set(current.id,a.to);
+        if(kind==='carry')useBall(a,action,origin);
+        phase(a,`${display(current)} ${kind==='carry'?'conduce la palla':'corre'} fino a ${display(destination)}`);continue;
+      }else err('Non riconosco l’azione. Usa slalom, skip, salti, corsa, conduzione, riceve, passa o tira.');
+      const selected=chooseStations(items,equipment,origin,'lane');
+      if(['slalom','weaveBall'].includes(kind)&&selected.length<2)err('Servono almeno due attrezzi per lo slalom.');
+      for(const row of kind==='skip'?selected.map(o=>[o]):[selected]){
+        const a={k:kind,who:current.id,target:null,to:coords(row.at(-1)),stations:row.map(o=>o.id)};
+        const p=stationEnd?.(a,pos.get(current.id))||a.to;
+        pos.set(current.id,coords(p));
+        if(kind==='weaveBall')useBall(a,action,origin);
+        phase(a,`${display(current)} · ${cue}: ${row.map(display).join(', ')}`);
+      }
+    } catch (error) {
+      if(error instanceof RangeError)err(`Azione ${i+1}: ${error.message}`);
+      throw error;
+    }
+  }
+  if(steps.length>36)err('L’esercizio generato è troppo lungo: dividi le istruzioni in due esercizi.');
+  return steps;
+}
