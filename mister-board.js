@@ -1,0 +1,1433 @@
+// Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
+const W = 640,
+  H = 920,
+  limit = (x, a, b) => Math.max(a, Math.min(x, b)),
+  dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const player = (o) => o && ['red', 'blue', 'keeper'].includes(o.kind);
+const moves = ['run', 'carry', 'pass', 'shot'],
+  withBall = (k) => k !== 'run',
+  travel = (k) => k === 'run' || k === 'carry';
+const names = {
+  select: 'Sposta',
+  red: 'Rosso',
+  blue: 'Blu',
+  keeper: 'Portiere',
+  ball: 'Pallone',
+  disc: 'Cinesino',
+  cone: 'Cono',
+  pole: 'Paletto',
+  goal: 'Porta',
+  ring: 'Cerchio',
+  ladder: 'Scaletta',
+  gate: 'Ostacolo',
+  run: 'Corsa',
+  carry: 'Conduzione',
+  pass: 'Passaggio',
+  shot: 'Tiro',
+};
+const tone = {
+  red: '#ff3559',
+  blue: '#3c9bff',
+  keeper: '#ffd349',
+  run: '#ffffff',
+  carry: '#ffdb57',
+  pass: '#67efff',
+  shot: '#ff9375',
+};
+const point = (x, y) => ({ x: limit(x, 24, W - 24), y: limit(y, 24, H - 24) });
+const lerp = (a, b, t) => a + (b - a) * t;
+function path(a, b, c) {
+  if (!c) return { a, b, length: dist(a, b), at: (t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) }) };
+  // The draggable handle is the actual midpoint, not the Bézier control point.
+  const quad = (u, v, w, t) => lerp(u, v, t) + 4 * t * (1 - t) * (w - (u + v) / 2);
+  const pts = [a],
+    table = [0];
+  for (let i = 1; i <= 64; i++) {
+    let p = {
+      x: limit(quad(a.x, b.x, c.x, i / 64), 18, W - 18),
+      y: limit(quad(a.y, b.y, c.y, i / 64), 18, H - 18),
+    };
+    pts.push(p);
+    table.push(table[i - 1] + dist(pts[i - 1], p));
+  }
+  return {
+    a,
+    b,
+    length: table[64],
+    at(t) {
+      const d = table[64] * t;
+      let l = 0,
+        h = 64;
+      while (h - l > 1) {
+        let m = (l + h) >> 1;
+        if (table[m] < d) l = m;
+        else h = m;
+      }
+      const f = (d - table[l]) / (table[h] - table[l] || 1);
+      return { x: lerp(pts[l].x, pts[h].x, f), y: lerp(pts[l].y, pts[h].y, f) };
+    },
+  };
+}
+function joinSpeed(a, b) {
+  if (!a || !b || dist(a.b, b.a) > 0.01) return 0;
+  const p = a.at(0.96),
+    q = b.at(0.04);
+  const dot =
+    ((a.b.x - p.x) * (q.x - b.a.x) + (a.b.y - p.y) * (q.y - b.a.y)) / (dist(p, a.b) * dist(q, b.a) || 1);
+  return limit(dot, 0, 1);
+}
+function stride(t, start, end) {
+  // Raccordi a velocità continua, con tratto centrale uniforme.
+  const w = 0.19,
+    v = (1 - (w * (start + end)) / 2) / (1 - w);
+  // Linear acceleration integrated over the first and last 19%.
+  const edge = (x, s) => s * x + ((v - s) * x * x) / (2 * w);
+  return t < w ? edge(t, start) : t > 1 - w ? 1 - edge(1 - t, end) : (w * (start + v)) / 2 + (t - w) * v;
+}
+function compile(d) {
+  const pos = new Map(d.items.map((o) => [o.id, o]));
+  const first = d.steps.flatMap((s) => s.actions).find((a) => withBall(a.k));
+  const loose = d.items.find((o) => o.kind === 'ball');
+  let owner = first?.who,
+    sphere = pos.get(owner) || loose;
+  const frames = [],
+    tracks = new Map();
+  let clock = 0;
+  for (const s of d.steps) {
+    const before = new Map(pos),
+      paths = new Map();
+    for (const a of s.actions.filter((a) => travel(a.k))) {
+      const line = path(before.get(a.who), a.to, a.curve);
+      paths.set(a, line);
+      pos.set(a.who, a.to);
+    }
+    const kick = s.actions.find((a) => withBall(a.k));
+    for (const a of s.actions.filter((a) => !travel(a.k)))
+      paths.set(a, path(before.get(a.who), pos.get(a.target) || a.to, a.curve));
+    const length = Math.max(
+      500,
+      ...s.actions.map(
+        (a) => (paths.get(a).length * 1000) / { run: 135, carry: 108, pass: 303, shot: 445 }[a.k],
+      ),
+    );
+    const duration = s.seconds ? s.seconds * 1000 : limit(length, 850, 9000);
+    const conflict = kick && owner && kick.who !== owner;
+    const f = {
+      conflict,
+      index: frames.length,
+      before,
+      after: new Map(pos),
+      paths,
+      s,
+      owner,
+      sphere,
+      kick,
+      start: clock,
+      duration,
+      end: clock + duration,
+    };
+    for (const a of s.actions.filter((a) => travel(a.k))) {
+      const line = paths.get(a),
+        prev = tracks.get(a.who);
+      line.start = line.end = 0;
+      if (prev && prev.time === clock) {
+        const v1 = prev.line.length / prev.duration,
+          v2 = line.length / duration;
+        const common = joinSpeed(prev.line, line) * Math.min(v1, v2);
+        line.start = common / (v2 || 1);
+        prev.line.end = common / (v1 || 1);
+      }
+      tracks.set(a.who, { line, duration, time: f.end });
+    }
+    if (kick) owner = kick.k === 'carry' ? kick.who : kick.target;
+    sphere = pos.get(owner) || (kick ? paths.get(kick).b : sphere);
+    f.finish = sphere;
+    frames.push(f);
+    clock = f.end;
+  }
+  return {
+    frames,
+    duration: clock,
+    initial: frames[0]?.before || pos,
+    final: pos,
+    ball: sphere,
+    firstBall: frames[0]?.sphere || sphere,
+  };
+}
+function sample(f, t) {
+  const pos = new Map(f.before);
+  for (const [a, line] of f.paths) if (travel(a.k)) pos.set(a.who, line.at(stride(t, line.start, line.end)));
+  const k = f.kick;
+  let ball = pos.get(f.owner) || f.sphere;
+  if (k) ball = k.k === 'carry' ? pos.get(k.who) : f.paths.get(k).at(t * (1.22 - 0.22 * t));
+  return { pos, ball };
+}
+const uid = () => crypto.randomUUID();
+const drill = () => ({ title: '', minutes: 10, notes: '', items: [], steps: [], lines: 'full' });
+const blank = () => ({
+  id: uid(),
+  title: '',
+  day: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }),
+  drills: [drill()],
+});
+const safe = (x) =>
+  String(x ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const table = 'vu_coach_boards';
+const css = `
+:host{display:block;color:#f5f7fb;--bg:#11161e;--edge:#28313f;--lime:#c0fa68;--soft:#aab8ca;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;min-width:0}
+*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:inherit;min-width:0}button,select,input,textarea{background:#1b2330;border:1px solid var(--edge);border-radius:11px;padding:9px 11px}button{cursor:pointer;min-height:42px;font-size:13px;font-weight:650;touch-action:manipulation;white-space:nowrap}button:hover{border-color:#6e8295}button:active{transform:scale(.97)}button:disabled{opacity:.34;cursor:default}button.on,.primary{background:var(--lime);color:#152509;border-color:transparent}.danger{color:#ff8797}input,textarea,select{width:100%;font-size:16px}label,small,.muted{color:var(--soft);font-size:12px}label{display:grid;gap:4px}h1,h2,p{margin:0}h1{font-size:clamp(20px,4vw,27px);letter-spacing:-.7px}h2{font-size:17px}b{font-variant-numeric:tabular-nums}strong{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #85defa}
+.shell{padding:10px 0 78px;max-width:1180px;margin:auto}.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.spread{justify-content:space-between}.grow{flex:1;min-width:0}.cap{font-size:10px;font-weight:800;letter-spacing:1.75px;color:var(--lime);text-transform:uppercase}.brand{border-left:3px solid #ff3559;padding-left:9px}.card{background:var(--bg);border:1px solid var(--edge);border-radius:16px;padding:12px;margin-top:10px;min-width:0}
+.strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:3px 0;align-items:center}.strip>*{flex-shrink:0}.strip button{max-width:215px;text-overflow:ellipsis;overflow:hidden}.work{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,330px);gap:10px;align-items:start}.field{position:relative;overflow:hidden;border-radius:13px;isolation:isolate;background:#0a3127;aspect-ratio:640/920;max-height:68dvh;margin:auto;max-width:100%;width:auto;box-shadow:0 6px 24px #0005}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}.bar{display:flex;align-items:center;gap:5px;margin:6px 0}.bar button{padding:6px 9px;min-width:38px}.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:7px}.tools button{padding:5px 2px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:12px;min-height:58px}.tools svg{width:25px;height:25px}.hint{min-height:39px;font-size:13px;padding:6px 0;color:#d4e4ee}.side>*+*{margin-top:12px}.deck{margin-top:8px}.clock{font-size:12px;font-variant-numeric:tabular-nums;color:#c5d2e0}input[type=range]{accent-color:var(--lime);padding:0;margin:0;width:100%;height:30px}.small{padding:6px 9px}.tag{color:var(--lime);font-weight:750}.steps{border-top:1px solid var(--edge);padding-top:10px}.note{font-weight:700;line-height:1.3;overflow-wrap:anywhere}.meta{display:grid;gap:8px;grid-template-columns:2fr 1fr}.meta>*{min-width:0}summary{cursor:pointer;list-style:none;padding:6px 0}summary:before{content:'＋';color:var(--lime);margin-right:7px}details[open] summary:before{content:'−'}details label{margin-top:6px}.live{font-size:12px;min-height:16px;color:#ffd378;margin-top:4px}.active{border-color:var(--lime);color:var(--lime);background:#243422}.ico{font-size:20px;line-height:1}
+dialog{background:#101720;color:#fff;border:1px solid #364355;padding:16px;border-radius:18px;width:min(94vw,540px);max-height:88dvh}dialog::backdrop{background:#000c}.record{padding:10px 0;border-bottom:1px solid var(--edge)}.record button:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
+#show{width:100vw;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;padding:max(8px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom));background:radial-gradient(ellipse at center,#15372e,#07120f 85%);overflow:hidden}
+#show[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px}#show .field{height:100%;max-height:none;width:auto;max-width:100%}#show .deck{width:min(100%,800px);margin:auto}#show .note{text-align:center;font-size:clamp(17px,3vw,26px);color:white}#show .bar{justify-content:center}#show #caption{max-height:18dvh;overflow:auto}#show [data-b=cinema]{display:none}
+#show #currentStep{display:block;color:var(--lime);font-weight:800;font-size:12px;letter-spacing:1.6px;text-align:center;text-transform:uppercase;margin-bottom:5px}
+#currentStep{display:none}
+#show .field{align-self:center;justify-self:center;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;background:transparent;box-shadow:none}
+#show canvas{object-fit:contain}
+#show .deck{min-width:0}
+#show #caption{min-height:2.7em;display:grid;align-content:center}
+#show .clock{white-space:nowrap}
+#show .bar{margin:2px 0}
+#show .row{min-width:0}
+#showTitle{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#show .deck .note{font-weight:750}
+#show .bar button{font-size:13px}
+#show .bar button.grow{flex:1}
+#phase .bar .grow{white-space:normal;overflow-wrap:anywhere}
+#phase .bar button{min-width:34px}
+#fast{scrollbar-width:none}
+#fast button{flex:1 0 auto}
+#fast button:nth-child(2){border-bottom:3px solid #ff3559}
+#fast button:nth-child(3){border-bottom:3px solid #459dff}
+#fast button:nth-child(5){border-bottom:3px solid #67efff}
+#fast button:nth-child(6){border-bottom:3px solid #ffdb57}
+#fast button:nth-child(7){border-bottom:3px solid #ff9375}
+#fast button:nth-child(8){border-bottom:3px solid #ffb329}
+#fast button{border-radius:8px;font-size:12px;min-height:38px}
+#caption{font-size:13px;color:#d9ecff}
+#caption:empty{display:none}
+#stageTools button{min-height:40px}
+#stageTools .ico{font-size:21px}
+#show .note:empty{display:block}
+#workspace{min-width:0}
+#workspace .field{width:min(100%,47.3dvh);max-height:none;height:auto}
+#show .field{min-height:0;min-width:0}
+#show .field canvas{border-radius:14px}
+@media(min-width:781px){#workspace .field{width:min(100%,105dvh);aspect-ratio:920/640}}
+@media(max-width:780px){#workspace .field{width:min(100%,38.26dvh)}}
+@media(max-width:380px){.bar button{min-width:30px;font-size:11px;padding:4px 5px}#stageTools .ico{font-size:17px}.brand{flex:1}.brand .cap{font-size:8px}.meta{grid-template-columns:1fr}}
+
+@media(max-width:780px){.work{display:flex;flex-direction:column;gap:0}.side,.stage{width:100%}.card{padding:8px}.field{max-height:55dvh}.stage{display:flex;flex-direction:column}.stage>.field{width:100%;height:auto;max-width:38.26dvh}.tools{grid-template-columns:repeat(4,minmax(0,1fr))}.tools button{font-size:11px}.row button{padding:7px 9px}.brand .cap{letter-spacing:1px;font-size:9px}.side{order:2}.stage{order:1}.meta{grid-template-columns:1fr 115px}.bar{gap:4px}.bar button{font-size:12px;padding:5px 7px}.bar .ico{font-size:19px}}
+@media(orientation:landscape) and (max-height:570px){#show[open]{grid-template-columns:minmax(0,1fr) 215px;grid-template-rows:auto 1fr}#show .field{grid-row:1/3;grid-column:1}#show .bar{flex-wrap:wrap}}
+[hidden]{display:none!important}`;
+function circle(c, x, y, r, fill, stroke, width = 2) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.lineWidth = width;
+    c.strokeStyle = stroke;
+    c.stroke();
+  }
+}
+function line(c, a, b, color, width = 2) {
+  c.strokeStyle = color;
+  c.lineWidth = width;
+  c.beginPath();
+  c.moveTo(a.x, a.y);
+  c.lineTo(b.x, b.y);
+  c.stroke();
+}
+function turf(c, layout, grid) {
+  const green = c.createLinearGradient(0, 0, W, H);
+  green.addColorStop(0, '#136c50');
+  green.addColorStop(0.48, '#16815c');
+  green.addColorStop(1, '#08513d');
+  c.fillStyle = green;
+  c.fillRect(-W, -H, 3 * W, 3 * H);
+  c.fillStyle = '#063c322d';
+  for (let i = 0; i < 10; i += 2) c.fillRect(0, i * 92, W, 92);
+  const light = c.createRadialGradient(320, 400, 60, 320, 460, 585);
+  light.addColorStop(0, '#50df8226');
+  light.addColorStop(1, '#001c1a55');
+  c.fillStyle = light;
+  c.fillRect(0, 0, W, H);
+  const ink = '#dcfff7a6';
+  c.lineWidth = 2.4;
+  c.strokeStyle = ink;
+  c.strokeRect(22, 28, 596, 864);
+  if (layout === 'full') {
+    line(c, { x: 22, y: 460 }, { x: 618, y: 460 }, ink);
+    circle(c, 320, 460, 80, null, ink);
+    circle(c, 320, 460, 4, ink);
+    for (let i = 0; i < 2; i++) {
+      c.save();
+      if (i) {
+        c.translate(W, H);
+        c.rotate(Math.PI);
+      }
+      c.strokeRect(145, 28, 350, 146);
+      c.strokeRect(238, 28, 164, 50);
+      circle(c, 320, 123, 3.8, ink);
+      c.beginPath();
+      c.arc(320, 123, 79, 0.705, Math.PI - 0.705);
+      c.stroke();
+      c.strokeStyle = '#ffffff';
+      c.strokeRect(276, 8, 88, 20);
+      for (let n = 1; n < 11; n++) c.fillRect(276 + n * 8, 9, 1, 18);
+      c.restore();
+    }
+  }
+  if (grid) {
+    c.fillStyle = '#dcffed6b';
+    for (let x = 40; x < W; x += 40) for (let y = 20; y < H; y += 40) c.fillRect(x - 1.6, y - 1.6, 3.2, 3.2);
+  }
+}
+function marker(o) {
+  const image = document.createElement('canvas');
+  image.width = image.height = 256;
+  const c = image.getContext('2d');
+  c.translate(128, 128);
+  c.scale(2, 2);
+  const k = o.kind;
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  if (player(o)) {
+    const g = c.createLinearGradient(-18, -28, 14, 30);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.22, tone[k]);
+    g.addColorStop(1, k === 'red' ? '#ad0933' : k === 'blue' ? '#1144ab' : '#ed940e');
+    c.shadowBlur = 15;
+    c.shadowOffsetY = 8;
+    c.shadowColor = '#02261ecc';
+    circle(c, 0, 0, 27, g, '#f9fffd', 2.4);
+    c.shadowColor = 'transparent';
+    circle(c, 0, 0, 22, null, '#ffffff55', 1);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '900 27px system-ui';
+    c.fillStyle = k === 'keeper' ? '#291903' : 'white';
+    c.fillText(o.num, 0, 0, 40);
+  } else if (k === 'ball') {
+    circle(c, 1, 3, 14, '#02261e66');
+    circle(c, 0, 0, 13, 'white', '#122435', 1.5);
+    for (let i = 0; i < 5; i++) {
+      circle(c, 0, -10, 2.7, '#122435');
+      c.rotate((Math.PI * 2) / 5);
+    }
+    circle(c, 0, 0, 4.7, '#122435');
+  } else if (k === 'goal') {
+    c.fillStyle = '#132b3580';
+    c.fillRect(-52, -17, 104, 34);
+    for (let i = -48; i <= 48; i += 8) line(c, { x: i, y: -17 }, { x: i, y: 17 }, '#fff8', 1);
+    for (let i = -16; i <= 16; i += 8) line(c, { x: -52, y: i }, { x: 52, y: i }, '#fff8', 1);
+    c.strokeStyle = 'white';
+    c.lineWidth = 5;
+    c.strokeRect(-52, -17, 104, 34);
+  } else if (k === 'ladder') {
+    c.lineWidth = 4;
+    c.strokeStyle = '#ffe364';
+    c.strokeRect(-16, -54, 32, 108);
+    for (let i = -36; i <= 36; i += 18) line(c, { x: -15, y: i }, { x: 15, y: i }, '#ffe364', 4);
+  } else if (k === 'gate') {
+    line(c, { x: -30, y: 0 }, { x: 30, y: 0 }, '#ffd83b', 7);
+    for (const x of [-30, 30]) line(c, { x, y: -9 }, { x, y: 9 }, '#fff', 6);
+  } else if (k === 'ring') circle(c, 0, 0, 21, null, '#69ecff', 5);
+  else if (k === 'pole') {
+    circle(c, 0, 3, 11, '#232735');
+    line(c, { x: 0, y: 0 }, { x: 0, y: -33 }, '#ffec55', 7);
+  } else if (k === 'cone') {
+    circle(c, 0, 6, 17, '#ac3d10');
+    c.beginPath();
+    c.moveTo(-14, 6);
+    c.lineTo(0, -24);
+    c.lineTo(14, 6);
+    c.closePath();
+    c.fillStyle = '#ff892b';
+    c.fill();
+    line(c, { x: -7, y: -5 }, { x: 7, y: -5 }, '#fff', 5);
+  } else {
+    circle(c, 0, 3, 14, '#6f3a0c');
+    circle(c, 0, 0, 14, '#ffb329', '#ffe78c');
+    circle(c, 0, 0, 5, '#ba5615');
+  }
+  return image;
+}
+const icons = {
+  select: '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3M9 19l3 3 3-3M19 9l3 3-3 3"/>',
+  ball: '<circle cx="12" cy="12" r="9" fill="#fff"/><path d="M12 7l5 4-2 5H9l-2-5Z" fill="#101825"/>',
+  cone: '<path d="M4 20L12 3l8 17Z" fill="#ff892b"/><path d="M8 13h8"/>',
+  disc: '<ellipse cx="12" cy="13" rx="10" ry="7" fill="#ffb329"/><circle cx="12" cy="12" r="3" fill="#bc5012"/>',
+  goal: '<path d="M2 18V6h20v12M3 16h18M3 11h18M8 6v10M16 6v10"/>',
+  pole: '<path d="M6 20h12M12 3v17" stroke="#ffe46e" stroke-width="3"/>',
+  ring: '<circle cx="12" cy="12" r="9" stroke="#69ecff" stroke-width="3"/>',
+  ladder: '<path d="M6 2v20M18 2v20M6 4h12M6 9h12M6 14h12M6 19h12" stroke="#ffd74c"/>',
+  gate: '<path d="M3 7v10M21 7v10M3 12h18" stroke="#ffda3a" stroke-width="3"/>',
+};
+function glyph(k) {
+  const content =
+    icons[k] ||
+    (moves.includes(k)
+      ? '<path stroke="' +
+        tone[k] +
+        '" d="M3 20Q4 5 20 5" ' +
+        (k === 'run' ? 'stroke-dasharray="3 4"' : '') +
+        '/><path d="M15 2l6 3-4 5" stroke="' +
+        tone[k] +
+        '"/>'
+      : '<circle cx="12" cy="12" r="9" fill="' + tone[k] + '"/>');
+  return (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    content +
+    '</svg>'
+  );
+}
+const button = (id, label, cls = '') =>
+  '<button type="button" class="' + cls + '" data-b="' + id + '">' + label + '</button>';
+export function openBoard(host, db, profile, mark) {
+  if (
+    profile?.id !== '8cabd9a2-8f72-4c0c-8853-5f923836f3f0' ||
+    profile.username !== 'misterigea' ||
+    profile.role !== 'coach' ||
+    !profile.active
+  )
+    return;
+  const wrap = document.createElement('div');
+  host.replaceChildren(wrap);
+  const root = wrap.attachShadow({ mode: 'open' });
+  const $ = (q) => root.querySelector(q),
+    btn = (id) => $('[data-b="' + id + '"]'),
+    B = button;
+  root.innerHTML = `<style>${css}</style><div class="shell">
+ <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('save', 'Salva', 'primary')}</div></div>
+ <div class="live" id="status" role="status"></div>
+ <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
+ <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Data<input id="date" type="date"></label></div>
+ <div class="bar">${B('new', 'Nuova seduta')}${B('copy', 'Salva copia')}</div></details>
+ <div class="row"><div id="drills" class="strip grow"></div>${B('add', '＋ Esercizio', 'small')}</div>
+ <details><summary>Dettagli esercizio</summary><div class="meta"><label>Titolo<input id="title" maxlength="80"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
+ <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
+ <div class="bar">${B('duplicate', 'Duplica')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
+ <div class="work"><div class="card stage">
+ <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}</div>
+ <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
+ <div class="deck"><div id="currentStep"></div><div id="caption" class="note"></div>
+ <div class="bar"><span class="clock" id="clock"></span><input aria-label="Posizione" type="range" min="0" step="1" id="time" class="grow"></div>
+ <div class="bar">${B('play', 'Avvia', 'primary grow')}${B('reset', 'Inizio')}${B('speed', '1×')}${B('loop', 'Ripeti')}${B('cinema', 'Mostra', 'active')}</div></div></div>
+ <div id="warning" role="alert" style="color:#ffb482;font-weight:650"></div><div class="hint" id="hint" role="status"></div>
+ <div class="row"><div id="fast" class="strip grow"></div>${B('advance', '＋ Fase', 'small active')}</div>
+ </div><div class="card side">
+ <div><div class="tabs">${B('people', 'Squadre')}${B('gear', 'Attrezzi')}${B('motion', 'Azioni')}</div><div class="tools" id="tools"></div></div>
+ <div class="row" id="selection"></div>
+ <div class="steps"><div class="row spread"><h2>Sequenza</h2>${B('plusStep', '＋ Fase')}</div>
+ <div class="strip" id="steps"></div><div id="phase"></div></div>
+ <div class="muted">Tocca il campo per inserire. Trascina per spostare. Usa due dita per ingrandire e spostare la vista.</div>
+ </div></div></div>
+ <dialog id="archive"><div class="row spread"><h2>Le mie sedute</h2>${B('closeArchive', 'Chiudi')}</div><div id="records"></div></dialog>
+ <dialog id="show"><div class="row spread"><div class="grow"><div class="cap">Volla United</div><strong id="showTitle"></strong></div>${B('arrows', 'Frecce', 'active')}${B('byStep', 'Per fase')}${B('closeShow', 'Esci')}</div></dialog>`;
+  const grass = $('#grass'),
+    canvas = $('#actors'),
+    field = $('.field'),
+    deck = $('.deck'),
+    show = $('#show'),
+    archive = $('#archive');
+  btn('undo').setAttribute('aria-label', 'Annulla');
+  btn('redo').setAttribute('aria-label', 'Ripristina');
+  const g = grass.getContext('2d'),
+    c = canvas.getContext('2d');
+  function resize() {
+    wide = show.open
+      ? matchMedia('(orientation:landscape)').matches
+      : matchMedia('(min-width:781px)').matches;
+    for (const el of [canvas, grass]) {
+      el.width = (wide ? H : W) * 2;
+      el.height = (wide ? W : H) * 2;
+    }
+  }
+  let doc = blank(),
+    di = 0,
+    si = -1,
+    selected = null,
+    tool = 'select',
+    tab = 'people',
+    actor = null,
+    choice = -1,
+    plan,
+    undo = [],
+    redo = [],
+    dirty = false,
+    busy = false;
+  let arrows = true,
+    stepByStep = false,
+    wide = false,
+    zoom = 1,
+    ox = 0,
+    oy = 0,
+    grid = false,
+    preview = false,
+    time = 0,
+    speed = 1,
+    loop = false,
+    running = false,
+    raf = 0,
+    drag = null,
+    pinch = null,
+    drawPending = 0;
+  const pointers = new Map(),
+    sprites = new Map(),
+    D = () => doc.drills[di],
+    S = () => D().steps[si],
+    object = (id) => D().items.find((o) => o.id === id);
+  const status = (t) => ($('#status').textContent = t),
+    hint = (t) => ($('#hint').textContent = t);
+  function modified(value = true) {
+    dirty = value;
+    mark(value);
+    status(value ? 'Modifiche da salvare' : '');
+  }
+  function record() {
+    return structuredClone({ drills: doc.drills, di, si });
+  }
+  function snapshot() {
+    undo.push(record());
+    if (undo.length > 48) undo.shift();
+    redo = [];
+    modified();
+  }
+  function restore(src, dst) {
+    if (!src.length) return;
+    dst.push(record());
+    const r = src.pop();
+    doc.drills = r.drills;
+    di = r.di;
+    si = r.si;
+    clear();
+    refresh();
+  }
+  function clear() {
+    stop();
+    selected = actor = null;
+    choice = -1;
+    tool = 'select';
+    drag = null;
+    pinch = null;
+    pointers.clear();
+  }
+  function stop() {
+    cancelAnimationFrame(raf);
+    running = false;
+    preview = false;
+    time = 0;
+  }
+  function frame() {
+    return plan.frames[si];
+  }
+  function positions() {
+    return frame()?.before || (moves.includes(tool) ? plan.final : plan.initial);
+  }
+  function label(id) {
+    const o = object(id);
+    return o ? names[o.kind] + ' ' + o.num : '';
+  }
+  function cue(a) {
+    return (
+      label(a.who) +
+      ' · ' +
+      { run: 'corri', pass: 'passa a ' + label(a.target), shot: 'tira', carry: 'guida la palla' }[a.k]
+    );
+  }
+  function updateHead() {
+    $('#sessionTitle').textContent = doc.title || 'Nuova seduta';
+    $('#total').textContent = ' · ' + doc.drills.reduce((n, d) => n + d.minutes, 0) + ' min';
+    $('#drills').innerHTML = doc.drills
+      .map((d, i) => B('d' + i, i + 1 + ' · ' + safe(d.title || 'Esercizio'), di === i ? 'active' : ''))
+      .join('');
+    btn('d' + di).parentElement.scrollLeft = Math.max(
+      0,
+      btn('d' + di).offsetLeft - btn('d0').offsetLeft - 30,
+    );
+  }
+  function meta() {
+    for (const [id, v] of Object.entries({
+      name: doc.title,
+      date: doc.day,
+      title: D().title,
+      minutes: D().minutes,
+      notes: D().notes,
+    }))
+      $('#' + id).value = v;
+    updateHead();
+    btn('removeDrill').disabled = doc.drills.length < 2;
+  }
+  function toolUI() {
+    const groups = {
+      people: ['select', 'red', 'blue', 'keeper', 'ball'],
+      gear: ['select', 'disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate'],
+      motion: ['select', ...moves],
+    };
+    for (const k in groups) btn(k).classList.toggle('on', tab === k);
+    $('#tools').innerHTML = groups[tab]
+      .map((k) => B('t-' + k, glyph(k) + names[k], tool === k ? 'active' : ''))
+      .join('');
+    const left = $('#fast').scrollLeft;
+    $('#fast').innerHTML = ['select', 'red', 'blue', 'run', 'pass', 'carry', 'shot', 'disc']
+      .map((k) => B('t-' + k, names[k], tool === k ? 'on' : ''))
+      .join('');
+    $('#fast').scrollLeft = left;
+    const o = object(selected);
+    $('#selection').innerHTML = !o
+      ? ''
+      : '<strong>' +
+        safe(names[o.kind]) +
+        '</strong>' +
+        (player(o)
+          ? '<label>N°<input id="number" value="' +
+            Number(o.num) +
+            '" min="1" max="99" style="width:68px" type="number"></label>'
+          : o.kind === 'ball'
+            ? ''
+            : B('rotate', '↻ 15°') + B('sizeDown', '−') + B('sizeUp', '＋')) +
+        (o.kind === 'ball' ? '' : B('clone', 'Duplica')) +
+        B('remove', 'Elimina', 'danger');
+    hint(
+      moves.includes(tool)
+        ? actor
+          ? label(actor) +
+            ' → ' +
+            (tool === 'pass' ? 'tocca il compagno che riceve.' : 'tocca la destinazione sul campo.')
+          : 'Tocca il giocatore per iniziare.'
+        : tool === 'select'
+          ? D().items.length
+            ? 'Trascina un elemento o tocca una traiettoria per curvarla.'
+            : 'Scegli Rosso o Blu, poi tocca il campo per aggiungere i bambini.'
+          : 'Tocca il campo per aggiungere: ' + names[tool],
+    );
+  }
+  function phaseUI() {
+    $('#steps').innerHTML =
+      B('setup', 'Partenza', si < 0 ? 'active' : '') +
+      D()
+        .steps.map((s, i) => B('s' + i, 'Fase ' + (i + 1), si === i ? 'on' : ''))
+        .join('');
+    const s = S();
+    if (!s) {
+      $('#phase').innerHTML =
+        '<p class="muted">Disponi i giocatori. Scegli una corsa o un passaggio per creare la prima fase.</p>';
+      return;
+    }
+    const target = btn('s' + si);
+    $('#steps').scrollLeft = Math.max(0, target.offsetLeft - btn('setup').offsetLeft - 40);
+    $('#phase').innerHTML =
+      '<div class="muted">Le azioni nella stessa fase partono insieme.</div>' +
+      s.actions
+        .map(
+          (a, i) =>
+            '<div class="bar">' +
+            B('a' + i, safe(cue(a)), 'grow ' + (choice === i ? 'active' : '')) +
+            B('x' + i, '×', 'danger ico') +
+            '</div>',
+        )
+        .join('') +
+      '<label>Messaggio ai bambini<input id="cue" maxlength="90" placeholder="Es. Guarda il compagno" value="' +
+      safe(s.cue) +
+      '"></label><div class="bar"><label class="grow">Durata (s)<input type="number" id="seconds" placeholder="Auto" min="0.4" max="30" step="0.1" value="' +
+      (s.seconds || '') +
+      '"></label>' +
+      B('backStep', '←') +
+      B('nextStep', '→') +
+      B('deleteStep', 'Elimina fase', 'danger') +
+      '</div>';
+    btn('backStep').disabled = si === 0;
+    btn('nextStep').disabled = si === D().steps.length - 1;
+  }
+  function refresh() {
+    plan = compile(D());
+    meta();
+    toolUI();
+    phaseUI();
+    const conflict = plan.frames.find((f) => f.conflict);
+    $('#warning').textContent = conflict
+      ? 'Fase ' +
+        (conflict.index + 1) +
+        ': la palla è di ' +
+        label(conflict.owner) +
+        '. Correggi il passaggio prima di avviare.'
+      : '';
+    btn('undo').disabled = !undo.length;
+    btn('redo').disabled = !redo.length;
+    btn('grid').classList.toggle('active', grid);
+    btn('lines').classList.toggle('active', D().lines === 'full');
+    $('#time').max = Math.ceil(plan.duration);
+    for (const b of [btn('play'), btn('cinema'), $('#time')]) b.disabled = !plan.duration || !!conflict;
+    background();
+    draw();
+    controls(true);
+  }
+  function base(ctx) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (wide) ctx.setTransform(0, 2 * zoom, -2 * zoom, 0, 2 * (H - oy), 2 * ox);
+    else ctx.setTransform(2 * zoom, 0, 0, 2 * zoom, 2 * ox, 2 * oy);
+  }
+  function background() {
+    base(g);
+    turf(g, D().lines, grid && !preview && !show.open);
+  }
+  function sprite(o, p) {
+    const key = o.kind + ':' + (o.num || '');
+    if (!sprites.has(key)) sprites.set(key, marker(o));
+    const size = 128 * (o.scale || 1);
+    c.save();
+    c.translate(p.x, p.y);
+    if (wide && player(o)) c.rotate(-Math.PI / 2);
+    if (o.angle) c.rotate((o.angle * Math.PI) / 180);
+    c.drawImage(sprites.get(key), -size / 2, -size / 2, size, size);
+    c.restore();
+  }
+  function route(a, l, from, active, edit) {
+    const color = tone[a.k];
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.setLineDash(a.k === 'run' ? [11, 11] : a.k === 'carry' ? [3, 8] : []);
+    c.lineWidth = active ? 6 : 4;
+    c.strokeStyle = color;
+    c.beginPath();
+    const start = l.at(from);
+    c.moveTo(start.x, start.y);
+    for (let i = 1; i <= 32; i++) {
+      const p = l.at(lerp(from, 1, i / 32));
+      c.lineTo(p.x, p.y);
+    }
+    c.stroke();
+    c.setLineDash([]);
+    const last = l.at(0.94),
+      angle = Math.atan2(l.b.y - last.y, l.b.x - last.x);
+    c.translate(l.b.x, l.b.y);
+    c.rotate(angle);
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(-18, 10);
+    c.lineTo(-14, 0);
+    c.lineTo(-18, -10);
+    c.fill();
+    c.restore();
+    if (edit && active) {
+      const p = a.curve || l.at(0.5);
+      circle(c, p.x, p.y, 13, '#0e2031', color, 3);
+      circle(c, p.x, p.y, 5, color);
+      if (!a.target) circle(c, l.b.x, l.b.y, 14, '#0e203177', color, 3);
+    }
+  }
+  function current() {
+    return plan.frames.find((f) => f.end > time) || plan.frames.at(-1);
+  }
+  function draw() {
+    base(c);
+    let f = preview ? current() : frame(),
+      pos = positions(),
+      ball = f?.sphere || (moves.includes(tool) ? plan.ball : plan.firstBall),
+      t = 0;
+    if (preview && f) {
+      t = limit((time - f.start) / f.duration, 0, 1);
+      ({ pos, ball } = sample(f, t));
+    }
+    for (const o of D().items)
+      if (!player(o) && o.kind !== 'ball') {
+        if (!preview && o.id === selected) circle(c, o.x, o.y, 34, '#c0fa6822', '#c0fa68', 3);
+        sprite(o, o);
+      }
+    if (f)
+      for (const [a, l] of f.paths) {
+        if (!preview) route(a, l, 0, a === S()?.actions[choice], true);
+        else if (t < 0.98 && (!show.open || arrows)) {
+          const p = travel(a.k) ? stride(t, l.start, l.end) : t * (1.22 - 0.22 * t);
+          c.globalAlpha = limit((1 - t) * 6, 0, 0.83);
+          route(a, l, p, false, false);
+          c.globalAlpha = 1;
+        }
+      }
+    for (const o of D().items)
+      if (player(o)) {
+        const p = pos.get(o.id);
+        if (!preview && (o.id === selected || o.id === actor))
+          circle(c, p.x, p.y, 35, '#c0fa6835', '#c0fa68', 4);
+        if (preview && f?.s.actions.some((a) => a.who === o.id)) {
+          const radius = 34 + 3 * Math.sin(Math.PI * t);
+          circle(c, p.x, p.y, radius, '#daff7d21', '#d6ff88b0', 2.5);
+        }
+        sprite(o, p);
+      }
+    if (ball) {
+      const owner = preview && f ? f.kick?.who || f.owner : f?.owner || plan.frames[0]?.owner;
+      const moving = f?.kick && !travel(f.kick.k);
+      // The ball leaves and arrives beside the token, but crosses the pitch on the guide.
+      const blend = (x) => x * x * (3 - 2 * x);
+      const offset = owner ? (moving ? blend(Math.max(0, 1 - t * 6, f.kick.target ? 6 * t - 5 : 0)) : 1) : 0;
+      const bp = { x: ball.x, y: ball.y + limit(H - 15 - ball.y, 0, 32) * offset };
+      sprite({ kind: 'ball' }, bp);
+    }
+    if (drag?.ghost) line(c, drag.start, drag.ghost, '#ddff9c', 4);
+  }
+  function later() {
+    if (!drawPending)
+      drawPending = requestAnimationFrame(() => {
+        drawPending = 0;
+        draw();
+      });
+  }
+  function fit(focus) {
+    zoom = 1;
+    ox = oy = 0;
+    if (focus) {
+      const pts = [...D().items];
+      for (const f of plan.frames)
+        for (const l of f.paths.values()) for (let j = 0; j <= 16; j++) pts.push(l.at(j / 16));
+      if (pts.length) {
+        const xs = pts.map((p) => p.x),
+          ys = pts.map((p) => p.y);
+        const min = Math.min(...xs),
+          max = Math.max(...xs),
+          top = Math.min(...ys),
+          bottom = Math.max(...ys);
+        zoom = limit(Math.min(W / (max - min + 170), H / (bottom - top + 170)), 1, 2.1);
+        ox = limit(W / 2 - (zoom * (min + max)) / 2, W * (1 - zoom), 0);
+        oy = limit(H / 2 - (zoom * (top + bottom)) / 2, H * (1 - zoom), 0);
+      }
+    }
+    background();
+    draw();
+  }
+  let lastLabel = '',
+    lastUpdate = -Infinity;
+  function controls(force = false) {
+    if (!force && Math.abs(time - lastUpdate) < 65) return;
+    lastUpdate = time;
+    const f = preview ? current() : frame();
+    const stepName = f ? 'Fase ' + (f.index + 1) + ' / ' + plan.frames.length : '';
+    if ($('#currentStep').textContent !== stepName) $('#currentStep').textContent = stepName;
+    const text = f ? f.s.cue || f.s.actions.map(cue).join(' · ') : '';
+    if (text !== lastLabel) {
+      $('#caption').textContent = text;
+      lastLabel = text;
+    }
+    $('#time').value = time;
+    $('#clock').textContent = (time / 1000).toFixed(1) + ' / ' + (plan.duration / 1000).toFixed(1) + ' s';
+    btn('play').textContent = running ? 'Pausa' : time >= plan.duration && time ? 'Rivedi' : 'Avvia';
+    btn('loop').classList.toggle('on', loop);
+    btn('speed').textContent = String(speed).replace('.', ',') + '×';
+    btn('reset').textContent = preview && !show.open ? 'Modifica' : 'Inizio';
+  }
+  function pause() {
+    running = false;
+    cancelAnimationFrame(raf);
+    controls(true);
+  }
+  function play() {
+    if (!plan.duration || running) return;
+    if (time >= plan.duration) time = 0;
+    preview = running = true;
+    actor = null;
+    drag = null;
+    background();
+    draw();
+    controls(true);
+    let last = performance.now();
+    function tick(now) {
+      if (!wrap.isConnected || !running) return;
+      const dt = limit(now - last, 0, 64);
+      last = now;
+      const stopAt = show.open && stepByStep ? current()?.end : null;
+      time += dt * speed;
+      if (stopAt && time >= stopAt) {
+        time = stopAt;
+        draw();
+        pause();
+        return;
+      }
+      if (time >= plan.duration) {
+        if (loop) time %= plan.duration;
+        else {
+          time = plan.duration;
+          draw();
+          pause();
+          return;
+        }
+      }
+      draw();
+      controls();
+      raf = requestAnimationFrame(tick);
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  $('#time').oninput = (e) => {
+    const n = Number(e.target.value);
+    pause();
+    preview = true;
+    time = limit(n, 0, plan.duration);
+    background();
+    draw();
+    controls(true);
+  };
+  let previousView;
+  function theatre() {
+    previousView = [zoom, ox, oy];
+    pause();
+    show.append(field, deck);
+    $('#showTitle').textContent = D().title || doc.title || 'Esercizio ' + (di + 1);
+    show.showModal();
+    resize();
+    fit(true);
+    play();
+  }
+  show.onclose = () => {
+    pause();
+    $('#workspace').append(field, deck);
+    [zoom, ox, oy] = previousView;
+    resize();
+    background();
+    draw();
+    controls(true);
+  };
+  function selectTool(k) {
+    stop();
+    selected = actor = null;
+    choice = -1;
+    tool = k;
+    if (moves.includes(k)) tab = 'motion';
+    else if (['red', 'blue', 'keeper', 'ball'].includes(k)) tab = 'people';
+    else if (k !== 'select') tab = 'gear';
+    if (!moves.includes(k) && k !== 'select') si = -1;
+
+    refresh();
+  }
+  function addPhase() {
+    D().steps.splice(++si, 0, { cue: '', seconds: 0, actions: [] });
+    choice = -1;
+  }
+  function item(k, p) {
+    if (D().items.length >= 90) return hint('Limite di 90 elementi per esercizio.');
+    if (k === 'ball' && D().steps.some((s) => s.actions.some((a) => withBall(a.k))))
+      return hint('Il pallone segue automaticamente chi esegue il primo passaggio, tiro o conduzione.');
+    if (k === 'ball' && D().items.some((o) => o.kind === 'ball'))
+      return hint('Il pallone è già in campo. Usa Sposta.');
+    snapshot();
+    const o = { kind: k, id: uid(), ...p };
+    if (player(o)) {
+      o.num = 1;
+      while (D().items.some((q) => q.kind === k && q.num === o.num)) o.num++;
+    }
+    D().items.push(o);
+    selected = o.id;
+    refresh();
+  }
+  function nearest(p, onlyPlayers = false, positionsMap = positions()) {
+    let best = null,
+      delta = limit((22 * (wide ? H : W)) / (field.clientWidth * zoom), 26, 50);
+    for (const o of D().items) {
+      if (onlyPlayers && !player(o)) continue;
+      const q = positionsMap.get(o.id) || o;
+      const v = dist(p, q);
+      if (v < delta) {
+        delta = v;
+        best = o;
+      }
+    }
+    return best;
+  }
+  function finishAction(p) {
+    const start = actor;
+    if (!start) return;
+    const k = tool;
+    const dest = k === 'pass' ? nearest(p, true) : null;
+    if (k === 'pass' && (!dest || dest.id === start)) return hint('Tocca un compagno diverso per ricevere.');
+    const conflict = S()?.actions.some((a) => a.who === start || (withBall(k) && withBall(a.k)));
+    const add = si < 0 || conflict;
+    const src = add ? frame()?.after || plan.final : positions();
+    const end = dest ? src.get(dest.id) : snap(p);
+    if (dist(src.get(start), end) < 14) return hint('Scegli una destinazione più lontana.');
+    const prior = add ? frame() || plan.frames.at(-1) : plan.frames[si - 1];
+    const holder = prior?.kick
+      ? prior.kick.k === 'carry'
+        ? prior.kick.who
+        : prior.kick.target
+      : prior?.owner;
+    if (
+      withBall(k) &&
+      holder &&
+      holder !== start &&
+      D()
+        .steps.slice(0, si < 0 ? D().steps.length : si + (add ? 1 : 0))
+        .some((s) => s.actions.some((a) => withBall(a.k)))
+    ) {
+      actor = null;
+      later();
+      return hint(
+        'La palla è di ' + label(holder) + '. Seleziona chi la possiede o aggiungi prima un passaggio.',
+      );
+    }
+    snapshot();
+    if (add) {
+      if (si < 0) si = D().steps.length - 1;
+      addPhase();
+    }
+    const a = { k, who: start, to: { x: end.x, y: end.y }, target: dest?.id || null };
+    choice = S().actions.push(a) - 1;
+    actor = null;
+    selected = null;
+    tool = 'select';
+    refresh();
+    hint('Trascina il punto centrale per curvare. Aggiungi un’altra azione simultanea o premi ＋ Fase.');
+  }
+  function snap(p) {
+    return grid ? point(Math.round(p.x / 40) * 40, Math.round((p.y - 20) / 40) * 40 + 20) : point(p.x, p.y);
+  }
+  function local(e) {
+    const r = canvas.getBoundingClientRect();
+    return wide
+      ? { x: ((e.clientY - r.top) * W) / r.height, y: H - ((e.clientX - r.left) * H) / r.width }
+      : { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
+  }
+  const world = (p) => ({ x: (p.x - ox) / zoom, y: (p.y - oy) / zoom });
+  function gesture() {
+    const [a, b] = pointers.values();
+    return { center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, length: Math.max(1, dist(a, b)) };
+  }
+  canvas.onpointerdown = (e) => {
+    if (show.open || busy || e.button !== 0) return;
+    if (preview) {
+      stop();
+      refresh();
+      return;
+    }
+    canvas.setPointerCapture(e.pointerId);
+    const q = local(e),
+      p = world(q);
+    pointers.set(e.pointerId, q);
+    if (pointers.size >= 2) {
+      const { center, length } = gesture();
+      pinch = { base: world(center), length, zoom };
+      drag = null;
+      return;
+    }
+    const picked = nearest(p, moves.includes(tool));
+    drag = { id: e.pointerId, start: p, original: q, ox, oy, picked };
+    if (tool === 'select' && S()) {
+      let best = 32 / Math.sqrt(zoom);
+      for (const [a, l] of frame().paths) {
+        const index = S().actions.indexOf(a);
+        for (const [control, v] of [
+          ['curve', a.curve || l.at(0.5)],
+          ['to', a.target ? null : a.to],
+        ]) {
+          if (v && dist(v, p) < best && (!picked || index === choice)) {
+            best = dist(v, p);
+            drag.handle = { a, control, index };
+          }
+        }
+        if (!picked && !drag.handle)
+          for (let i = 1; i < 25; i++) if (dist(l.at(i / 25), p) < 16) drag.route = index;
+      }
+    }
+  };
+  canvas.onpointermove = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const q = local(e);
+    pointers.set(e.pointerId, q);
+    if (pinch && pointers.size >= 2) {
+      const { center, length } = gesture();
+      zoom = limit((pinch.zoom * length) / pinch.length, 1, 4);
+      ox = limit(center.x - pinch.base.x * zoom, W * (1 - zoom), 0);
+      oy = limit(center.y - pinch.base.y * zoom, H * (1 - zoom), 0);
+      background();
+      later();
+      return;
+    }
+    if (!drag || drag.id !== e.pointerId) return;
+    const p = world(q),
+      v = drag;
+    if (!v.moved && dist(q, v.original) < 7) return;
+    if (!v.moved) {
+      v.moved = true;
+      if (tool === 'select' && (v.handle || (v.picked && si < 0))) {
+        snapshot();
+        v.edit = true;
+        if (v.handle) {
+          choice = v.handle.index;
+          selected = null;
+        } else {
+          selected = v.picked.id;
+          v.origin = { ...v.picked };
+        }
+      }
+    }
+    if (v.edit) {
+      if (v.handle) v.handle.a[v.handle.control] = snap(p);
+      else
+        Object.assign(v.picked, snap({ x: v.origin.x + p.x - v.start.x, y: v.origin.y + p.y - v.start.y }));
+      plan = compile(D());
+    } else if (moves.includes(tool)) v.ghost = p;
+    else if (tool === 'select') {
+      ox = limit(v.ox + q.x - v.original.x, W * (1 - zoom), 0);
+      oy = limit(v.oy + q.y - v.original.y, H * (1 - zoom), 0);
+      background();
+    }
+    later();
+  };
+  function release(e, cancel) {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size < 2) pinch = null;
+    const v = drag;
+    if (!v || v.id !== e.pointerId) return;
+    drag = null;
+    if (cancel || v.edit) return refresh();
+    const p = world(local(e));
+    if (moves.includes(tool)) {
+      if (!actor) {
+        if (!v.picked) {
+          later();
+          return hint('Tocca un giocatore per iniziare.');
+        }
+        actor = v.picked.id;
+        toolUI();
+        draw();
+        if (!v.moved) return;
+      }
+      finishAction(p);
+      later();
+    } else if (tool !== 'select') item(tool, snap(p));
+    else if (!v.moved) {
+      selected = v.handle ? null : v.picked?.id || null;
+      choice = v.handle?.index ?? v.route ?? -1;
+      refresh();
+      if (selected && si >= 0) hint('Per spostare la posizione iniziale scegli Partenza.');
+    }
+  }
+  canvas.onpointerup = (e) => release(e, false);
+  canvas.onpointercancel = (e) => release(e, true);
+  function load(row) {
+    doc = row;
+    di = 0;
+    si = -1;
+    undo = [];
+    redo = [];
+    clear();
+    modified(false);
+    refresh();
+    fit(false);
+  }
+  function lock(value) {
+    busy = value;
+    $('.shell').inert = value;
+    $('#records').inert = value;
+  }
+  async function save(copy = false) {
+    if (!doc.title.trim() || !doc.day) {
+      $('#session').open = true;
+      $(doc.title.trim() ? '#date' : '#name').focus();
+      return status('Inserisci il nome e la data della seduta.');
+    }
+    lock(true);
+    status('Salvataggio…');
+    const row = {
+      title: doc.title.trim(),
+      day: doc.day,
+      drills: doc.drills,
+      edited_at: new Date().toISOString(),
+    };
+    try {
+      const update = doc.revision && !copy;
+      const q = update
+        ? db
+            .from(table)
+            .update({ ...row, revision: doc.revision + 1 })
+            .eq('id', doc.id)
+            .eq('revision', doc.revision)
+        : db.from(table).insert({ ...row, id: copy ? uid() : doc.id });
+      const { data, error } = await q.select('id,revision').maybeSingle();
+      if (error) throw error;
+      if (!data) return status('Seduta cambiata altrove. Usa Salva copia per conservare le modifiche.');
+      Object.assign(doc, data);
+      modified(false);
+      status(
+        'Seduta salvata · ' + new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+      );
+    } catch {
+      status('Salvataggio non riuscito. Le modifiche sono ancora aperte. Riprova.');
+    } finally {
+      lock(false);
+    }
+  }
+  async function library() {
+    pause();
+    if (!archive.open) archive.showModal();
+    const records = $('#records');
+    records.textContent = 'Caricamento…';
+    try {
+      const { data, error } = await db
+        .from(table)
+        .select('id,title,day,revision')
+        .order('day', { ascending: false })
+        .order('edited_at', { ascending: false });
+      if (error) throw error;
+      records.innerHTML =
+        data
+          .map(
+            (r) =>
+              '<div class="record row">' +
+              B(
+                'open:' + r.id,
+                '<strong>' +
+                  safe(r.title) +
+                  '</strong><br><small>' +
+                  safe(r.day.split('-').reverse().join('/')) +
+                  '</small>',
+                'grow',
+              ) +
+              B('del:' + r.id + ':' + r.revision, 'Elimina', 'danger') +
+              '</div>',
+          )
+          .join('') || '<p class="muted">Ancora nessuna seduta salvata.</p>';
+    } catch {
+      records.textContent = 'Archivio non disponibile. Riprova.';
+    }
+  }
+  async function archived(cmd) {
+    const [op, id, revision] = cmd.split(':');
+    if (op === 'open' && dirty && !confirm('Lasciare le modifiche non salvate?')) return;
+    if (op === 'del' && !confirm('Eliminare questa seduta dall’archivio?')) return;
+    lock(true);
+    try {
+      const query = db.from(table);
+      const { data, error } =
+        op === 'open'
+          ? await query.select('id,title,day,revision,drills').eq('id', id).single()
+          : await query.delete().eq('id', id).eq('revision', Number(revision)).select('id').single();
+      if (error || !data) throw error;
+      if (op === 'open') {
+        archive.close();
+        load(data);
+      } else {
+        if (doc.id === id) {
+          if (dirty) {
+            doc.id = uid();
+            delete doc.revision;
+          } else load(blank());
+        }
+        await library();
+      }
+    } catch {
+      $('#records').textContent = 'Operazione non riuscita. Riapri l’archivio.';
+    } finally {
+      lock(false);
+    }
+  }
+  root.addEventListener('input', (e) => {
+    const { id, value } = e.target;
+    if (!['name', 'date', 'title', 'notes', 'cue', 'minutes', 'seconds', 'number'].includes(id)) return;
+    if (['minutes', 'seconds', 'number'].includes(id)) {
+      mark(true);
+      return;
+    }
+    if (id === 'name') doc.title = value;
+    if (id === 'date') doc.day = value;
+    if (id === 'title') D().title = value;
+    if (id === 'notes') D().notes = value;
+    if (id === 'cue') S().cue = value;
+    modified();
+    updateHead();
+    controls(true);
+  });
+  root.addEventListener('change', (e) => {
+    const { id, value } = e.target;
+    if (!['minutes', 'seconds', 'number'].includes(id)) return;
+    snapshot();
+    if (id === 'minutes') D().minutes = limit(Math.round(+value || 1), 1, 180);
+    if (id === 'seconds') S().seconds = value ? limit(+value, 0.4, 30) : 0;
+    if (id === 'number' && object(selected)) object(selected).num = limit(Math.round(+value || 1), 1, 99);
+    stop();
+    refresh();
+  });
+  root.addEventListener('click', (e) => {
+    const k = e.target.closest('button')?.dataset.b;
+    if (!k || busy) return;
+    const o = object(selected);
+    if (k === 'arrows') {
+      arrows = !arrows;
+      btn(k).classList.toggle('active', arrows);
+      draw();
+      return;
+    }
+    if (k === 'byStep') {
+      stepByStep = !stepByStep;
+      btn(k).classList.toggle('active', stepByStep);
+      return;
+    }
+    if (k === 'play') return running ? pause() : play();
+    if (k === 'reset') {
+      stop();
+      preview = show.open;
+      actor = null;
+      toolUI();
+      background();
+      draw();
+      controls(true);
+      return;
+    }
+    if (k === 'loop') {
+      loop = !loop;
+      controls(true);
+      return;
+    }
+    if (k === 'speed') {
+      const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+      speed = rates[(rates.indexOf(speed) + 1) % rates.length];
+      controls(true);
+      return;
+    }
+    if (k === 'cinema' && !show.open) return theatre();
+    if (k === 'closeShow') return show.close();
+    if (k === 'closeArchive') return archive.close();
+    if (k === 'library') return library();
+    if (k === 'save' || k === 'copy') return save(k === 'copy');
+    if (k.startsWith('open:') || k.startsWith('del:')) return archived(k);
+    if (k === 'new') {
+      if (!dirty || confirm('Lasciare le modifiche non salvate?')) load(blank());
+      return;
+    }
+    if (k === 'fit') {
+      fit(zoom === 1);
+      return;
+    }
+    if (k === 'grid') {
+      grid = !grid;
+      refresh();
+      return;
+    }
+    if (k === 'undo' || k === 'redo') return k === 'undo' ? restore(undo, redo) : restore(redo, undo);
+    if (k.startsWith('t-')) {
+      selectTool(k.slice(2));
+      if (field.getBoundingClientRect().top < 0) field.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (['gear', 'people', 'motion'].includes(k)) {
+      tab = k;
+      toolUI();
+      return;
+    }
+    stop();
+    const n = Number(k.slice(1));
+    if (k === 'lines') {
+      snapshot();
+      D().lines = D().lines === 'full' ? 'plain' : 'full';
+    }
+    if (k === 'add' || k === 'duplicate') {
+      if (doc.drills.length >= 40) return status('Massimo 40 esercizi per seduta.');
+      snapshot();
+      const next = k === 'duplicate' ? structuredClone(D()) : drill();
+      doc.drills.splice(++di, 0, next);
+      si = -1;
+      clear();
+      zoom = 1;
+      ox = oy = 0;
+    }
+    if (k === 'removeDrill' && doc.drills.length > 1 && confirm('Eliminare questo esercizio?')) {
+      snapshot();
+      doc.drills.splice(di, 1);
+      di = Math.max(0, di - 1);
+      si = -1;
+      clear();
+    }
+    if (/^d\d+$/.test(k)) {
+      di = n;
+      si = -1;
+      clear();
+      zoom = 1;
+      ox = oy = 0;
+    }
+    if (/^s\d+$/.test(k) || k === 'setup') {
+      si = k === 'setup' ? -1 : n;
+      clear();
+    }
+    if (k === 'plusStep' || k === 'advance') {
+      clear();
+      tab = 'motion';
+      if (si < 0) si = D().steps.length - 1;
+      if (!S() || S().actions.length) {
+        snapshot();
+        addPhase();
+      }
+    }
+    if (k === 'deleteStep') {
+      snapshot();
+      D().steps.splice(si, 1);
+      si--;
+      clear();
+    }
+    if (k === 'backStep' || k === 'nextStep') {
+      snapshot();
+      const s = D().steps.splice(si, 1)[0];
+      si += k === 'backStep' ? -1 : 1;
+      D().steps.splice(si, 0, s);
+      clear();
+    }
+    if (/^x\d+$/.test(k)) {
+      snapshot();
+      S().actions.splice(n, 1);
+      clear();
+    }
+    if (/^a\d+$/.test(k)) {
+      clear();
+      choice = n;
+    }
+    if (o && k === 'remove') {
+      const linked = D().steps.some((s) => s.actions.some((a) => a.who === o.id || a.target === o.id));
+      if (!linked || confirm('Rimuovere il giocatore e le sue azioni?')) {
+        snapshot();
+        D().items = D().items.filter((q) => q.id !== o.id);
+        for (const s of D().steps) s.actions = s.actions.filter((a) => a.who !== o.id && a.target !== o.id);
+        clear();
+      }
+    }
+    if (o && k === 'clone' && D().items.length < 90) {
+      const q = point(o.x + (o.x > W - 100 ? -65 : 65), o.y);
+      si = -1;
+      return item(o.kind, { ...q, angle: o.angle || 0, scale: o.scale || 1 });
+    }
+    if (o && k === 'rotate') {
+      snapshot();
+      o.angle = ((o.angle || 0) + 15) % 360;
+    }
+    if (o && k.startsWith('size')) {
+      snapshot();
+      o.scale = limit((o.scale || 1) + (k === 'sizeUp' ? 0.2 : -0.2), 0.5, 2);
+    }
+    refresh();
+  });
+  const observer = new ResizeObserver(() => {
+    if (!wrap.isConnected) {
+      observer.disconnect();
+      return;
+    }
+    const orientation = show.open
+      ? matchMedia('(orientation:landscape)').matches
+      : matchMedia('(min-width:781px)').matches;
+    if (orientation !== wide) {
+      resize();
+      background();
+      draw();
+    }
+  });
+  resize();
+  refresh();
+  observer.observe(field);
+}
