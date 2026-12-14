@@ -1,4 +1,4 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=2';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=3';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
@@ -242,9 +242,12 @@ function compile(d) {
     const before = new Map(pos),
       paths = new Map();
     for (const a of s.actions.filter((a) => travel(a.k))) {
+      const from = before.get(a.who);
+      const offset = a.k === 'carry' && Number.isFinite(a.controlOffset?.x) && Number.isFinite(a.controlOffset?.y)
+        ? point(from.x + limit(a.controlOffset.x,-85,85), from.y + limit(a.controlOffset.y,-85,85)) : null;
       const line = stationKind[a.k]
-        ? exerciseRoute(a, before.get(a.who), before)
-        : path(before.get(a.who), before.get(a.destinationId) || a.to, a.curve);
+        ? exerciseRoute(a, from, before)
+        : path(from, offset || before.get(a.destinationId) || a.to, a.curve);
       paths.set(a, line);
       pos.set(a.who, line.b);
     }
@@ -256,12 +259,12 @@ function compile(d) {
       ...s.actions.map(
         (a) =>
           (paths.get(a).length * 1000) /
-          { run: 135, carry: 108, pass: 303, shot: 445, slalom: 120, weaveBall: 106, skip: 85, hops: 100 }[
+          ({ run: 135, carry: 108, pass: 303, shot: 445, slalom: 120, weaveBall: 106, skip: 85, hops: 100 }[
             a.k
-          ],
+          ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
     );
-    const duration = s.seconds ? s.seconds * 1000 : limit(length, 850, 9000);
+    const duration = s.seconds ? s.seconds * 1000 : limit(length, s.actions.some(a => a.k === 'run' && a.pace > 1) ? 550 : 850, 9000);
     const kicks = new Map();
     let conflict = false;
     for (const action of s.actions.filter((a) => withBall(a.k))) {
@@ -928,8 +931,12 @@ export function openBoard(host, db, profile, mark) {
       clear();
       si = start;
       refresh();
-      resetWritten(steps.length + (steps.length===1 ? ' fase aggiunta' : ' fasi aggiunte') + '. Puoi modificarle in Sequenza.');
-      status('Esercizio aggiunto. Premi Salva per conservarlo.');
+      resetWritten(steps.length + (steps.length===1 ? ' fase creata' : ' fasi create') + '. Puoi modificarle in Sequenza.');
+      status('Esercizio creato. Premi Salva per conservarlo.');
+      $('#writtenText').blur();
+      time = plan.frames[start]?.start || 0;
+      field.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+      play();
     } catch (e) {
       resetWritten(e instanceof RangeError ? e.message : 'Non riesco ad aggiungere l’esercizio. Riprova.');
     }

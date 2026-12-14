@@ -63,3 +63,43 @@ test('long ground rods are distinct from upright poles',()=>{
   const [a]=actions(build('Rosso 1 salta le aste a terra 1 e 2',items));
   assert.deepEqual(a.stations,['groundPole1','groundPole2']);
 });
+
+const longerBoard=()=>[
+  item('red',1,220,780),item('keeper',1,320,38),item('coach',1,510,255),
+  ...[1,2,3,4].map(n=>item('disc',n,220,710-n*42)),
+  ...[1,2,3,4].map(n=>item('cone',n,310,540-n*34)),
+  ...[4,2,1].map((n,j)=>item('ring',n,340+j*7,320-j*34)),
+  item('ball',1,520,260),item('ball',2,45,810),
+];
+
+test('dictated screenshot: 4 discs, numbered sprints, 3 actual rings, receive, control, shoot',()=>{
+  const text='Il calciatore 1 parte, fa slalom tra i 4 cinesini. Poi scstto verso cono 1, 2,3,4 tre salti tra i cerchi riceve palla dal mister, controllo orientato verso destra e tiro.';
+  const items=longerBoard(), a=actions(build(text,items,{stationEnd:(action)=>action.to}));
+  assert.deepEqual(a.map(s=>s.k),['slalom','run','run','run','run','hops','pass','carry','shot']);
+  assert.deepEqual(a[0].stations,['disc1','disc2','disc3','disc4']);
+  assert.deepEqual(a.slice(1,5).map(s=>s.destinationId),['cone1','cone2','cone3','cone4']);
+  assert.ok(a.slice(1,5).every(s=>s.pace===1.55));
+  assert.deepEqual(a[5].stations,['ring4','ring2','ring1']);
+  assert.deepEqual([a[6].who,a[6].target],['coach1','red1']);
+  assert.deepEqual(a.slice(6).map(s=>s.ballId),['ball1','ball1','ball1']);
+  assert.deepEqual(a[7].controlOffset,{x:56,y:0});
+  assert.equal(a[7].to.x,a[6].to.x+56);
+  assert.deepEqual(a[8].to,{x:320,y:18});
+});
+
+test('rejects missing/wrong counts or control without a pass, distinct from equipment numbers',()=>{
+  const items=longerBoard();
+  assert.throws(()=>build('Rosso 1 fa slalom tra i 3 cinesini',items), /indica i numeri dei 3/);
+  assert.throws(()=>build('Rosso 1 fa quattro salti tra i cerchi',items), /Servono 4.*ce ne sono 3/);
+  assert.throws(()=>build('Rosso 1 scatta verso cono 5',items), /Manca cono 5/);
+  assert.throws(()=>build('Rosso 1 controllo orientato verso destra',items), /Prima fai arrivare la palla/);
+});
+
+test('control can carry a numbered ball left and does not change the supplied layout',()=>{
+  const items=longerBoard(), before=structuredClone(items);
+  const a=actions(build('Rosso 1 riceve palla 2 dal mister, controllo orientato a sinistra e tiro',items));
+  assert.deepEqual(a.map(s=>s.ballId),['ball2','ball2','ball2']);
+  assert.deepEqual(a[1].controlOffset,{x:-56,y:0});
+  assert.equal(a[1].to.x,a[0].to.x-56);
+  assert.deepEqual(items,before);
+});
