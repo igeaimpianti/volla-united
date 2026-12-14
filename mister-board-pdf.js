@@ -95,7 +95,7 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
   const markerColors={red:c.red,blue:c.blue,green:rgb(.10,.43,.22),yellow:rgb(.79,.58,.02),white:rgb(.45,.49,.56),purple:rgb(.39,.21,.63),orange:rgb(.74,.30,.03),keeper:rgb(.34,.26,.06),coach:rgb(.17,.18,.20),ball:rgb(.23,.25,.29)};
   const placement=(x,z)=>({x,z});
   function field(d){
-    const fw=width,fh=fw*640/920, bottom=y-fh-12, left=margin;
+    const fw=460,fh=fw*640/920, bottom=y-fh-8, left=margin+(width-fw)/2;
     const to=p=>placement(left+(920-p.y)*fw/920,bottom+(640-p.x)*fh/640);
     rect(left,bottom,fw,fh,c.pitch);
     page.drawRectangle({x:left+10,y:bottom+10,width:fw-20,height:fh-20,borderWidth:1,borderColor:c.lines});
@@ -171,7 +171,7 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
       if(y<110)continuation();
       paragraph('SEQUENZA',{heavy:true,after:3});
       for(const [i,p] of d.phases.entries()){
-        if(y<90)continuation();
+        if(y<76)continuation();
         paragraph(String(i+1).padStart(2,'0')+'  '+p,{indent:6,after:5});
       }
     }else paragraph('Nessuna fase programmata. Il campo mostra la disposizione iniziale.');
