@@ -4,9 +4,10 @@ const W = 640,
   limit = (x, a, b) => Math.max(a, Math.min(x, b)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const player = (o) => o && ['red', 'blue', 'keeper'].includes(o.kind);
-const stationKind = { slalom: 'cone', skip: 'ladder', hops: 'ring' };
+const stationKind = { slalom: 'cone', weaveBall: 'cone', skip: 'ladder', hops: 'ring' };
 const moves = ['run', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
-  withBall = (k) => ['carry', 'pass', 'shot'].includes(k),
+  dribbles = (k) => k === 'carry' || k === 'weaveBall',
+  withBall = (k) => dribbles(k) || k === 'pass' || k === 'shot',
   travel = (k) => k !== 'pass' && k !== 'shot';
 const names = {
   select: 'Sposta',
@@ -22,6 +23,7 @@ const names = {
   ladder: 'Scaletta',
   gate: 'Ostacolo',
   slalom: 'Slalom',
+  weaveBall: 'Slalom con palla',
   skip: 'Skip',
   hops: 'Salti nei cerchi',
   run: 'Corsa',
@@ -33,9 +35,10 @@ const tone = {
   red: '#ff3559',
   blue: '#3c9bff',
   keeper: '#ffd349',
-  slalom: '#ffd797',
-  skip: '#fff178',
-  hops: '#77efff',
+  slalom: '#ffffff',
+  weaveBall: '#ffdb57',
+  skip: '#ffffff',
+  hops: '#ffffff',
   run: '#ffffff',
   carry: '#ffdb57',
   pass: '#67efff',
@@ -150,7 +153,7 @@ function exerciseRoute(action, start, objects) {
     for (let j = 1; j <= 16; j++) {
       const t = j / 16;
       const coord = (k) =>
-        action.k !== 'slalom'
+        !['slalom', 'weaveBall'].includes(action.k)
           ? lerp(b[k], c[k], t)
           : 0.5 *
             (2 * b[k] +
@@ -219,7 +222,9 @@ function compile(d) {
       ...s.actions.map(
         (a) =>
           (paths.get(a).length * 1000) /
-          { run: 135, carry: 108, pass: 303, shot: 445, slalom: 120, skip: 85, hops: 100 }[a.k],
+          { run: 135, carry: 108, pass: 303, shot: 445, slalom: 120, weaveBall: 106, skip: 85, hops: 100 }[
+            a.k
+          ],
       ),
     );
     const duration = s.seconds ? s.seconds * 1000 : limit(length, 850, 9000);
@@ -258,7 +263,7 @@ function compile(d) {
     }
     balls = balls.map((b) => {
       const a = kicks.get(b.id),
-        owner = a ? (a.k === 'carry' ? a.who : a.target) : b.owner;
+        owner = a ? (dribbles(a.k) ? a.who : a.target) : b.owner;
       const p = pos.get(owner) || (a ? paths.get(a).b : b);
       return { id: b.id, owner, x: p.x, y: p.y };
     });
@@ -284,14 +289,29 @@ function sample(f, t) {
     if (!a) return { ...b, ...(ownerPos ? { x: ownerPos.x, y: ownerPos.y + 30 } : {}) };
     const origin = f.before.get(a.who);
     const start = b.owner ? { x: origin.x, y: origin.y + 30 } : b;
-    const dest = a.k === 'carry' ? pos.get(a.who) : f.paths.get(a).at(t * (1.22 - 0.22 * t));
-    const grip = a.k === 'carry' ? 1 : Math.max(1 - 5 * t, a.target ? 5 * t - 4 : 0, 0);
+    const dest = dribbles(a.k) ? pos.get(a.who) : f.paths.get(a).at(t * (1.22 - 0.22 * t));
+    const grip = dribbles(a.k) ? 1 : Math.max(1 - 5 * t, a.target ? 5 * t - 4 : 0, 0);
     const blend = limit(t * 7, 0, 1),
       smooth = blend * blend * (3 - 2 * blend);
+    let footX = 0,
+      footY = 30 * grip;
+    if (dribbles(a.k)) {
+      const line = f.paths.get(a),
+        progress = stride(t, line.start, line.end);
+      const past = line.at(Math.max(0, progress - 0.015)),
+        next = line.at(Math.min(1, progress + 0.015));
+      const heading = Math.atan2(next.y - past.y, next.x - past.x);
+      const turn = Math.atan2(Math.sin(heading - Math.PI / 2), Math.cos(heading - Math.PI / 2));
+      const fade = Math.min(t * 8, (1 - t) * 8, 1),
+        angle = Math.PI / 2 + turn * fade;
+      const lead = 30 + 5 * fade * Math.sin((progress * line.length) / 10);
+      footX = lead * Math.cos(angle);
+      footY = lead * Math.sin(angle);
+    }
     return {
       id: b.id,
-      x: lerp(start.x, dest.x, smooth),
-      y: lerp(start.y, dest.y + 30 * grip, smooth),
+      x: lerp(start.x, dest.x + footX, smooth),
+      y: lerp(start.y, dest.y + footY, smooth),
       spin: t * f.paths.get(a).length * 2,
     };
   });
@@ -325,6 +345,7 @@ dialog{background:#101720;color:#fff;border:1px solid #364355;padding:16px;borde
 #show .field{align-self:center;justify-self:center;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;background:transparent;box-shadow:none}
 #show canvas{object-fit:contain}
 #show .deck{min-width:0}
+#legend{display:none}#show #legend{display:flex;justify-content:center;gap:12px;color:#d6e5e9;font-size:11px;margin:0 0 7px}#legend span:before{content:'';display:inline-block;width:17px;border-top:2px solid #67efff;margin-right:3px;vertical-align:middle}#legend span:nth-child(2):before{border-top:2px dashed white}#legend span:nth-child(3):before{border-top:3px dotted #ffdb57}#show #legend[hidden]{display:none}
 #show #caption{min-height:2.7em;display:grid;align-content:center}
 #show .clock{white-space:nowrap}
 #show .bar{margin:2px 0}
@@ -570,7 +591,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="work"><div class="card stage">
  <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
- <div class="deck"><div id="currentStep"></div><div id="caption" class="note"></div>
+ <div class="deck"><div id="legend"><span>Passaggio</span><span>Corsa</span><span>Guida palla</span></div><div id="currentStep"></div><div id="caption" class="note"></div>
  <div class="bar"><span class="clock" id="clock"></span><input aria-label="Posizione" type="range" min="0" step="1" id="time" class="grow"></div>
  <div class="bar">${B('play', 'Avvia', 'primary grow')}${B('reset', 'Inizio')}${B('speed', '1×')}${B('loop', 'Ripeti')}${B('cinema', 'Mostra', 'active')}</div></div></div>
  <div id="warning" role="alert" style="color:#ffb482;font-weight:650"></div><div class="hint" id="hint" role="status"></div>
@@ -694,6 +715,7 @@ export function openBoard(host, db, profile, mark) {
       ' · ' +
       {
         slalom: 'slalom tra i coni',
+        weaveBall: 'guida la palla tra i coni',
         skip: 'skip sulla scaletta',
         hops: 'salta nei cerchi',
         run: 'corri',
@@ -776,6 +798,7 @@ export function openBoard(host, db, profile, mark) {
             ' → ' +
             ({
               slalom: 'tocca l’ultimo cono della fila.',
+              weaveBall: 'tocca l’ultimo cono da superare con la palla.',
               skip: 'tocca la scaletta.',
               hops: 'tocca l’ultimo cerchio della fila.',
             }[tool] ||
@@ -868,25 +891,27 @@ export function openBoard(host, db, profile, mark) {
     c.restore();
   }
   function route(a, l, from, active, edit) {
+    const until = edit ? 1 : Math.min(1, from + 110 / Math.max(1, l.length));
     const color = tone[a.k];
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    c.setLineDash(a.k === 'run' ? [11, 11] : a.k === 'carry' ? [3, 8] : []);
+    c.setLineDash(['run', 'slalom', 'skip', 'hops'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
     c.lineWidth = active ? 6 : 4;
     c.strokeStyle = color;
     c.beginPath();
     const start = l.at(from);
     c.moveTo(start.x, start.y);
     for (let i = 1; i <= 32; i++) {
-      const p = l.at(lerp(from, 1, i / 32));
+      const p = l.at(lerp(from, until, i / 32));
       c.lineTo(p.x, p.y);
     }
     c.stroke();
     c.setLineDash([]);
-    const last = l.at(0.94),
-      angle = Math.atan2(l.b.y - last.y, l.b.x - last.x);
-    c.translate(l.b.x, l.b.y);
+    const tip = l.at(until),
+      last = l.at(Math.max(from, until - 0.02)),
+      angle = Math.atan2(tip.y - last.y, tip.x - last.x);
+    c.translate(tip.x, tip.y);
     c.rotate(angle);
     c.fillStyle = color;
     c.beginPath();
@@ -1470,6 +1495,7 @@ export function openBoard(host, db, profile, mark) {
     if (k === 'arrows') {
       arrows = !arrows;
       btn(k).classList.toggle('active', arrows);
+      $('#legend').hidden = !arrows;
       draw();
       return;
     }
