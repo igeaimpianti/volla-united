@@ -47,10 +47,15 @@ const coords = p => ({x:p.x,y:p.y});
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 const display = o => `${pretty[o.kind] || o.kind}${Number.isInteger(Number(o.num)) && Number(o.num)>0 ? ' '+o.num : ''}`;
 const err = text => { throw new RangeError(text); };
+class ChoiceNeeded extends RangeError{
+  constructor(message, choices){super(message);this.choices=choices;}
+}
+const choose = (message, options) => { throw new ChoiceNeeded(message, options.slice(0,8)); };
+const qualify = (ref, items) => items.map(o=>({label:display(o), phrase:ref.phrase, last:ref.other===true, replace:display(o)}));
 const numbered = (a,b) => (Number(a.num)||99)-(Number(b.num)||99);
 function actorReference(text) {
   const match = new RegExp(`\\b(${aWords})\\b(?:\\s+(?:n(?:umero)?\\s*)?(\\d{1,2})\\b)?`).exec(text);
-  return match && {word:match[1],num:match[2],kind:actorKinds[match[1]] || 'generic',index:match.index,length:match[0].length};
+  return match && {word:match[1],num:match[2],kind:actorKinds[match[1]] || 'generic',index:match.index,length:match[0].length,phrase:match[0]};
 }
 function numberList(text, kind) {
   const segments = [...text.matchAll(/\d{1,2}(?:\s*(?:-|al|a)\s*\d{1,2})?/g)];
@@ -75,7 +80,7 @@ function equipmentFor(clause) {
   const quantity = new RegExp(String.raw`\b(${countToken})\s+$`).exec(before);
   const repetitions = new RegExp(String.raw`\b(${countToken})\s+(?:salti|saltelli)\b`).exec(before);
   const count=amount(quantity?.[1] ?? repetitions?.[1]);
-  return {kind,numbers,count};
+  return {kind,numbers,count,phrase:found[1]};
 }
 function splitInstructions(raw){
   const separators=new RegExp(`[\\n;.!]+|[, ]+poi\\b|,\\s*(?=(?:${aWords})(?:\\s+\\d{1,2})?\\s+${commandWords}\\b|${commandWords}\\b)|\\s+e\\s+(?=(?:${aWords})(?:\\s+\\d{1,2})?\\s+${commandWords}\\b|${commandWords}\\b)`,'gi');
@@ -89,7 +94,7 @@ function getActor(ref,items) {
   const matches = items.filter(o=>(ref.kind==='generic' ? outfieldKinds.includes(o.kind) : o.kind===ref.kind) && (ref.num===undefined || Number(o.num)===Number(ref.num)));
   const actorName = pretty[ref.kind] || 'il calciatore';
   if(!matches.length)err(`Non trovo ${actorName}${ref.num ? ' '+ref.num : ''}: posizionalo sul campo o correggi il numero.`);
-  if(matches.length>1)err(`Quale giocatore? Specifica ${matches.slice(0,4).map(o=>`«${display(o)}»`).join(' o ')}.`);
+  if(matches.length>1)choose(`Quale giocatore? Sceglilo qui sotto.`,qualify(ref,matches));
   return matches[0];
 }
 function chooseStations(items, reference, start, mode) {
@@ -120,7 +125,11 @@ function chooseStations(items, reference, start, mode) {
     return order;
   }
   if(mode==='single') {
-    if(candidates.length!==1)err(`Ci sono più ${kind==='goal' || kind==='miniGoal' ? 'porte' : 'attrezzi simili'}. Scrivi anche il numero (es. «${display(candidates[0])}»).`);
+    if(candidates.length!==1){
+      const what=kind==='goal'||kind==='miniGoal'?'porta':(pretty[kind]||'attrezzo').toLowerCase();
+      const names=candidates.map(o=>({label:display(o),phrase:reference.phrase,replace:display(o)}));
+      choose(`Quale ${what}? Ce n’è più di uno sul campo.`,names);
+    }
     return candidates;
   }
   if(candidates.length>16)err(`Indica i numeri degli attrezzi per scegliere la fila, per esempio «${pretty[kind]} 1-4».`);
@@ -169,9 +178,14 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
     if(!available.length || !numberedBall.size)err('Piazza almeno un pallone nel punto da cui deve partire.');
     const free=available.filter(b=>!b.owner||b.owner===a.who);
     const explicit = /\b(?:pallone|palla)\s+(?:n(?:umero)?\s*)?(\d{1,2})\b/.exec(text);
-    const ball=explicit
-      ? free.find(b=>numberedBall.get(b.id)===Number(explicit[1]))
-      : free.find(b=>b.owner===a.who)||free.sort((a1,b)=>distance(a1,origin)-distance(b,origin))[0];
+    const held=free.find(b=>b.owner===a.who);
+    const byDistance=free.slice().sort((x,y)=>distance(x,origin)-distance(y,origin));
+    if(!explicit&&!held&&byDistance.length>1){
+      const nearby=byDistance.filter(b=>distance(b,origin)-distance(byDistance[0],origin)<=14);
+      if(nearby.length>1)choose('Quale pallone? Sono quasi alla stessa distanza.',nearby
+        .filter(b=>numberedBall.has(b.id)).map(b=>({label:'Pallone '+numberedBall.get(b.id),append:'palla '+numberedBall.get(b.id)})));
+    }
+    const ball=explicit ? free.find(b=>numberedBall.get(b.id)===Number(explicit[1])) : held||byDistance[0];
     if(!ball)err(explicit ? `Pallone ${explicit[1]} assente o già assegnato a un altro giocatore.`
       : 'Non c’è un pallone libero: inseriscine un altro o aggiungi il passaggio mancante.');
     if(ball.id!=='auto')a.ballId=ball.id;
@@ -187,7 +201,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
       if(!current){
         const only=items.filter(o=>outfieldKinds.includes(o.kind));
         if(only.length===1)current=only[0];
-        else if(only.length>1)err(`Chi inizia? Scrivi ${only.slice(0,4).map(o=>`«${display(o)}»`).join(' o ')}.`);
+        else if(only.length>1)choose('Chi inizia?',only.map(o=>({label:display(o),prefix:display(o)})));
         else err('Metti almeno un calciatore sul campo e indica chi inizia.');
       }
       const action=hasPrefix?instruction.slice(prefix.length).trim():instruction;
@@ -207,10 +221,10 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         Object.assign(incoming,a.to);
         phase(a,`${display(current)} controlla verso ${right?'destra':'sinistra'}`,0.65);continue;
       }
-      if(/^(?:(?:fa|fai|gioca)\s+(?:(?:un|l)\s+)?)?uno-due(?:\s+palla\s+\d{1,2})?\s+con\b/.test(action)){
+      if(/^(?:(?:fa|fai|gioca)\s+(?:(?:un|l)\s+)?)?uno-due\s+con\b/.test(action)){
         const ref=actorReference(action);
         if(!ref)err('Con chi fa l’uno-due? Per esempio «uno-due con Blu 2».');
-        const other=getActor(ref,items);
+        const other=getActor({...ref,other:true},items);
         if(other.id===current.id)err('Per l’uno-due serve un compagno diverso.');
         const out={k:'pass',who:current.id,target:other.id,to:coords(pos.get(other.id))};
         useBall(out,action); phase(out,`${display(current)} serve ${display(other)}`);
@@ -224,8 +238,12 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const coaches=items.filter(o=>o.kind==='coach');
         const owners=items.filter(o=>o.id!==current.id && available.some(b=>b.owner===o.id));
         const loneCoach=coaches.length===1 && available.some(b=>!b.owner&&distance(b,pos.get(coaches[0].id))<=68);
-        const sender=ref ? getActor(ref,items) : owners.length===1 ? owners[0] : !owners.length && loneCoach ? coaches[0] : null;
-        if(!sender)err('Da chi riceve? Scrivi, per esempio, «dal Mister» o «da Blu 2».');
+        const sender=ref ? getActor({...ref,other:true},items) : owners.length===1 ? owners[0] : !owners.length && loneCoach ? coaches[0] : null;
+        if(!sender){
+          const possible=items.filter(o=>o.id!==current.id&&(o.kind==='coach'||outfieldKinds.includes(o.kind)||o.kind==='keeper'));
+          if(possible.length)choose('Da chi riceve il pallone?',possible.map(o=>({label:display(o),append:'da '+display(o)})));
+          err('Da chi riceve? Posiziona prima il compagno o il mister sul campo.');
+        }
         if(sender.id===current.id)err('Il passaggio deve partire da un altro giocatore.');
         const ringRef=equipmentFor(action);
         let ring=null;
@@ -248,7 +266,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
       if(/^(?:pass(?!a\s+(?:tra|fra|in mezzo))\w*|serv\w*)/.test(action)){
         const ref=actorReference(action);
         if(!ref)err('Indica chi riceve, per esempio «passa a Blu 2».');
-        const target=getActor(ref,items);
+        const target=getActor({...ref,other:true},items);
         if(target.id===current.id)err('Scegli un compagno diverso per ricevere.');
         const a={k:'pass',who:current.id,target:target.id,to:coords(pos.get(target.id))};
         useBall(a,action); phase(a,`${display(current)} passa a ${display(target)}`);current=target;continue;
@@ -262,6 +280,22 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const lower = /\bin basso\b/.test(action) || (!/\bin alto\b/.test(action) &&
           (Math.abs(origin.y-current.y)>24 ? origin.y>current.y : origin.y>460));
         const [goal]=defaultGoal ? [{kind:'goal',x:320,y:lower?902:18}] : chooseStations(items,goalRef,origin,'single');
+        // Infer a necessary delivery only when the field makes it unambiguous: the runner
+        // does not already have a ball and a single mister has a ball placed beside him.
+        const requested=/\b(?:pallone|palla)\s+(?:n(?:umero)?\s*)?(\d{1,2})\b/.exec(action);
+        const eligible=available.filter(b=>!requested || numberedBall.get(b.id)===Number(requested[1]));
+        const local=eligible.some(b=>b.owner===current.id || (!b.owner&&distance(b,origin)<=68));
+        if(!local){
+          const coaches=items.filter(o=>o.kind==='coach' && o.id!==current.id);
+          const sender=coaches.length===1 ? coaches[0] : null;
+          if(sender && distance(pos.get(sender.id),origin)>72 &&
+            eligible.some(b=>b.owner===sender.id || (!b.owner&&distance(b,pos.get(sender.id))<=50))){
+            const pass={k:'pass',who:sender.id,target:current.id,to:coords(origin)};
+            useBall(pass,action);
+            receivedHoop.set(current.id,items.find(o=>o.kind==='ring'&&distance(origin,o)<=ringRadius(o)));
+            phase(pass,`${display(sender)} serve ${display(current)} prima del tiro`);
+          }
+        }
         const allGear=items.filter(o=>gearBounds[o.kind]);
         const lastHoop=receivedHoop.get(current.id);
         const trail=latestEquipment.get(current.id)||[];
@@ -336,6 +370,18 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         phase(a,`${display(current)} · ${cue}: ${row.map(display).join(', ')}`);
       }
     } catch (error) {
+      if(error instanceof ChoiceNeeded){
+        const choices=error.choices.map(o=>{
+          const word=o.phrase && new RegExp('(^|\\s)'+o.phrase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|\\s|,)','i');
+          const occurrences=word?[...clause.matchAll(new RegExp(word.source,'gi'))]:[];
+          const m=o.last?occurrences.at(-1):occurrences[0];
+          const line=o.prefix?o.prefix+' '+clause:o.append?clause+' '+o.append:m
+            ? clause.slice(0,m.index)+m[1]+o.replace+clause.slice(m.index+m[0].length)
+            : clause+' '+o.replace;
+          return {label:o.label,text:clauses.map((c,k)=>k===i?line:c).join('.\n')};
+        });
+        throw new ChoiceNeeded(`Azione ${i+1}: ${error.message}`,choices);
+      }
       if(error instanceof RangeError)err(`Azione ${i+1}: ${error.message}`);
       throw error;
     }

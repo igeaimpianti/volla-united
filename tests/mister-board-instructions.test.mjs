@@ -123,7 +123,7 @@ test('receiving in a hoop automatically exits with the same ball before shooting
 
 test('if the player has to catch in a hoop ask which one instead of guessing',()=>{
   const items=board().concat(item('ring',4,330,200),item('ring',6,450,190));
-  assert.throws(()=>build('Riceve palla nel cerchio e tira',items), /più attrezzi|numero/);
+  assert.throws(()=>build('Riceve palla nel cerchio e tira',items), /Quale cerchio/);
   const a=actions(build('Riceve palla nel cerchio 6 e tira',items));
   assert.equal(a[0].destinationId,'ring6');
   assert.equal(a[2].k,'carry');
@@ -169,4 +169,35 @@ test('same behaviour for low hurdles and ground poles, but no redundant touch if
     const clear=actions(build('Salta '+label+' 1, riceve dal Mister e poi tira',items,{stationEnd:()=>({x:345,y:145})}));
     assert.deepEqual(clear.map(s=>s.k),['hops','pass','shot']);
   }
+});
+
+test('coach pass is inferred from the board only when there is no nearby ball for the runner',()=>{
+  const a=actions(build('Passa in mezzo ai coni e tira',board().filter(o=>o.num!==2 || o.kind!=='ball')));
+  assert.deepEqual(a.map(s=>s.k),['slalom','pass','carry','shot']);
+  assert.equal(a[1].who,'coach1');
+  assert.equal(a.at(-1).ballId,'ball1');
+});
+test('tappable choice keeps the rest of the circuit and recompiles immediately',()=>{
+ const items=board().concat([item('ring',4,330,200),item('ring',6,450,190)]);
+ let choices;
+ try{build('Riceve palla nel cerchio e tira',items);}catch(e){choices=e.choices;}
+ assert.deepEqual(choices.map(c=>c.label),['Cerchio 4','Cerchio 6']);
+ const a=actions(build(choices[1].text,items));
+ assert.deepEqual(a.map(s=>s.k),['run','pass','carry','shot']);
+ assert.equal(a[0].destinationId,'ring6');
+});
+test('when two balls are equally plausible ask which one and preserve ownership',()=>{
+ const items=board().filter(o=>o.kind!=='ball').concat([item('ball',1,542,410),item('ball',2,563,414)]);
+ let choices;
+ try{build('Rosso 1 riceve palla dal Mister e tira',items);}catch(e){choices=e.choices;}
+ assert.deepEqual(new Set(choices.map(c=>c.label)),new Set(['Pallone 1','Pallone 2']));
+ const a=actions(build(choices.find(c=>c.label==='Pallone 2').text,items));
+ assert.ok(a.every(s=>s.ballId==='ball2'));
+});
+test('resolve the recipient, not the already numbered sender, when both are red',()=>{
+ const items=board().concat(item('red',2,315,590));
+ let choices;
+ try{build('Rosso 1 passa a rosso',items);}catch(e){choices=e.choices;}
+ const a=actions(build(choices.find(c=>c.label==='Rosso 2').text,items));
+ assert.equal(a[0].who,'red1');assert.equal(a[0].target,'red2');
 });
