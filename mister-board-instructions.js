@@ -6,13 +6,14 @@ const actorKinds = {
 };
 const stationKinds = {
   cono:'cone', coni:'cone', birillo:'cone', birilli:'cone', paletto:'pole', paletti:'pole',
+  'asta a terra':'groundPole', 'aste a terra':'groundPole', 'asta lunga':'groundPole', 'aste lunghe':'groundPole',
   asta:'pole', aste:'pole', cinesino:'disc', cinesini:'disc', scaletta:'ladder', scalette:'ladder',
   scala:'ladder', scale:'ladder', cerchio:'ring', cerchi:'ring', ostacolo:'hurdle', ostacoli:'hurdle',
   porta:'goal', porte:'goal', porticina:'miniGoal', porticine:'miniGoal',
 };
 const pretty = {
   red:'Rosso', blue:'Blu', green:'Verde', yellow:'Giallo', white:'Bianco', keeper:'Portiere', coach:'Mister',
-  cone:'Cono', pole:'Paletto', disc:'Cinesino', ladder:'Scaletta', ring:'Cerchio', gate:'Ostacolo', hurdle:'Ostacolo',
+  groundPole:'Asta a terra', cone:'Cono', pole:'Paletto', disc:'Cinesino', ladder:'Scaletta', ring:'Cerchio', gate:'Ostacolo', hurdle:'Ostacolo',
   goal:'Porta', miniGoal:'Porticina',
 };
 const aWords = [...Object.keys(actorKinds),'calciatore','giocatore','ragazzo','atleta'].join('|'), sWords = Object.keys(stationKinds).join('|');
@@ -166,9 +167,9 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
       }else if(/\b(?:skip\w*|scalett[ae]|scale?)\b/.test(action)){
         kind='skip'; equipment=ref || {kind:'ladder',numbers:[]}; cue='skip';
         if(equipment.kind!=='ladder')err('Per lo skip indica una scaletta.');
-      }else if(/\b(?:salt\w*|cerchi?o?|ostacol\w*)\b/.test(action)){
+      }else if(/\b(?:salt\w*|cerchi?o?|ostacol\w*|ast[ae] (?:a terra|lung[ah]e?))\b/.test(action)){
         kind='hops'; equipment=ref || {kind:'ring',numbers:[]}; cue='salti';
-        if(!['ring','gate','hurdle'].includes(equipment.kind))err('Per i salti indica cerchi o ostacoli.');
+        if(!['ring','gate','hurdle','groundPole'].includes(equipment.kind))err('Per i salti indica cerchi, aste a terra o ostacoli.');
       }else if(/\b(?:corsa|corre|corri|conduc\w*|conduzione|guida\w*)\b/.test(action)){
         kind=/\b(?:conduc\w*|conduzione|guida\w*)\b/.test(action)?'carry':'run';
         if(!ref)err('Indica dove arrivare, per esempio «corre fino al Cono 3».');

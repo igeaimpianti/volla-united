@@ -57,3 +57,9 @@ test('continue existing exercise using prior ball possession without mutating st
 test('a scripted pass needs a placed ball',()=>{
   assert.throws(()=>build(story,board().filter(o=>o.kind!=='ball')),/Piazza almeno un pallone/);
 });
+
+test('long ground rods are distinct from upright poles',()=>{
+  const items=board().concat(item('pole',1,442,470),item('groundPole',1,220,500),item('groundPole',2,220,455));
+  const [a]=actions(build('Rosso 1 salta le aste a terra 1 e 2',items));
+  assert.deepEqual(a.stations,['groundPole1','groundPole2']);
+});

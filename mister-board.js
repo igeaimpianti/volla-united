@@ -1,4 +1,4 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=1';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=2';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
@@ -6,10 +6,10 @@ const W = 640,
   limit = (x, a, b) => Math.max(a, Math.min(x, b)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const actorKinds = ['red', 'blue', 'green', 'yellow', 'white', 'keeper', 'coach'];
-const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'mannequin', 'rebound', 'mat', 'target'];
+const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'mannequin', 'rebound', 'mat', 'target', 'groundPole'];
 const player = (o) => o && actorKinds.includes(o.kind);
 const numberedGear = (o) => o && (gearKinds.includes(o.kind) || o.kind === 'ball');
-const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle'] };
+const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle', 'groundPole'] };
 function displayNumber(o, items) {
   if (Number.isInteger(o.num) && o.num > 0) return o.num;
   const same = items.filter(q => q.kind === o.kind);
@@ -41,6 +41,7 @@ const names = {
   disc: 'Cinesino',
   cone: 'Cono',
   pole: 'Paletto',
+  groundPole: 'Asta a terra',
   goal: 'Porta',
   ring: 'Cerchio',
   ladder: 'Scaletta',
@@ -546,6 +547,11 @@ function marker(o) {
   } else if (k === 'gate') {
     line(c, { x: -30, y: 0 }, { x: 30, y: 0 }, '#ffd83b', 7);
     for (const x of [-30, 30]) line(c, { x, y: -9 }, { x, y: 9 }, '#fff', 6);
+  } else if (k === 'groundPole') {
+    line(c, {x:-57,y:4}, {x:57,y:4}, '#132739a0', 11);
+    line(c, {x:-57,y:0}, {x:57,y:0}, '#f8aa36', 8);
+    line(c, {x:-56,y:-2}, {x:56,y:-2}, '#ffd964', 2);
+    for(const x of [-55,55]) circle(c,x,0,4,'#fff2a1');
   } else if (k === 'hurdle') {
     line(c, { x: -24, y: -7 }, { x: 24, y: -7 }, '#ff8d51', 7);
     for (const x of [-23, 23]) line(c, { x, y: -7 }, { x: x + 7, y: 12 }, '#f6f7fb', 5);
@@ -597,6 +603,7 @@ const icons = {
   ladder: '<path d="M6 2v20M18 2v20M6 4h12M6 9h12M6 14h12M6 19h12" stroke="#ffd74c"/>',
   coach: '<path d="M5 8h14l2 5-7 3H6l-3-4z" fill="#9b7bff"/><circle cx="7" cy="12" r="2"/>',
   miniGoal: '<path d="M4 19V9h16v10M4 13h16M9 9v9M15 9v9"/>',
+  groundPole: '<path d="M3 16l18-8" stroke="#ffd964" stroke-width="4"/><circle cx="3" cy="16" r="1"/><circle cx="21" cy="8" r="1"/>',
   hurdle: '<path d="M4 7h16M4 7l4 11h4m8-11-3 11h4" stroke="#ff9d5a"/>',
   mannequin: '<circle cx="12" cy="4" r="2"/><path d="M7 8h10v13H7zm5 0v13" stroke="#ffd44a"/>',
   rebound: '<path d="M6 4h12v14H6zM6 9h12m-12 5h12m-6-10v14M6 18l-3 3m15-3 3 3" stroke="#66dcff"/>',
@@ -1371,7 +1378,13 @@ export function openBoard(host, db, profile, mark) {
     for (const o of D().items) {
       if (onlyPlayers && !player(o)) continue;
       const q = positionsMap.get(o.id) || o;
-      const v = dist(p, q);
+      let v = dist(p,q);
+      if (o.kind === 'groundPole') {
+        const a = ((o.angle || 0) * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a);
+        const len = 56 * (o.scale || 1), along = limit((p.x-q.x)*dx + (p.y-q.y)*dy, -len, len);
+        const offset = Math.hypot(p.x-q.x-along*dx,p.y-q.y-along*dy);
+        v = Math.min(v, offset + 13);
+      }
       if (v < delta) {
         delta = v;
         best = o;
