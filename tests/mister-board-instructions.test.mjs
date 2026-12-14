@@ -11,17 +11,19 @@ const board=()=>[
 const story='il calciatore parte fa slalom sta coni, skif su scaletta riceve palla dal misterne calcia in porta';
 const actions=phases=>phases.map(p=>p.actions[0]);
 
-test('the exact dictated example compiles into four independent editable phases',()=>{
+test('the exact dictated example adds clearance at the end of the ladder',()=>{
   const items=board(), pristine=structuredClone(items);
   const a=actions(build(story,items,{stationEnd:(a)=>a.k==='skip'?{x:220,y:370}:a.to}));
-  assert.deepEqual(a.map(s=>s.k),['slalom','skip','pass','shot']);
+  assert.deepEqual(a.map(s=>s.k),['slalom','skip','pass','carry','shot']);
   assert.deepEqual(a[0].stations,['cone1','cone2','cone3']);
   assert.deepEqual(a[1].stations,['ladder1']);
   assert.equal(a[2].who,'coach1');
   assert.equal(a[2].target,'red1');
   assert.equal(a[2].ballId,'ball1');
   assert.equal(a[3].ballId,'ball1');
-  assert.deepEqual(a[3].to,{x:320,y:18});
+  assert.ok(a[3].to.y<343);
+  assert.equal(a[4].ballId,'ball1');
+  assert.deepEqual(a[4].to,{x:320,y:18});
   assert.deepEqual(items,pristine);
 });
 
@@ -136,7 +138,7 @@ test('a completed oriented touch already outside the hoop does not add another e
 
 test('natural phrasing and an unambiguous layout, no formal labels needed',()=>{
   const a=actions(build('Serpeggia in mezzo ai coni. In seguito si fa servire dal mister e conclude a rete.',board()));
-  assert.deepEqual(a.map(s=>s.k),['slalom','pass','shot']);
+  assert.deepEqual(a.map(s=>s.k),['slalom','pass','carry','shot']);
   assert.equal(a[1].who,'coach1');
 });
 
@@ -146,4 +148,25 @@ test('an uno-due is a give and return, not a simultaneous action',()=>{
   assert.deepEqual(a.map(s=>s.k),['pass','pass','shot']);
   assert.deepEqual(a.slice(0,2).map(s=>[s.who,s.target]),[['red1','blue2'],['blue2','red1']]);
   assert.throws(()=>build('Rosso 1 corre verso cono 1 mentre Blu 2 scatta verso cono 2',items),/insieme/);
+});
+
+test('after rotated ladders the extra touch clears the real end of the ladder',()=>{
+  const items=board().map(o=>o.kind==='ladder'?{...o,x:340,y:230,angle:90,scale:1.5}:o);
+  const a=actions(build('Skip sulla scaletta, riceve dal Mister e dopo calcia in porta',items,{stationEnd:()=>({x:428,y:230})}));
+  assert.deepEqual(a.map(s=>s.k),['skip','pass','carry','shot']);
+  const p=a[2].to;
+  assert.ok(Math.hypot(Math.max(0,Math.abs(p.x-340)-81),Math.max(0,Math.abs(p.y-230)-25.5))>=33);
+  assert.equal(a[2].ballId,a[3].ballId);
+});
+
+test('same behaviour for low hurdles and ground poles, but no redundant touch if clear',()=>{
+  for(const kind of ['hurdle','groundPole']){
+    const items=board().concat(item(kind,1,345,240));
+    const label=kind==='hurdle'?'ostacolo':'asta a terra';
+    const a=actions(build('Salta '+label+' 1, riceve dal Mister e poi tira',items));
+    assert.deepEqual(a.map(s=>s.k),['hops','pass','carry','shot']);
+    assert.ok(a[2].controlOffset.y<0);
+    const clear=actions(build('Salta '+label+' 1, riceve dal Mister e poi tira',items,{stationEnd:()=>({x:345,y:145})}));
+    assert.deepEqual(clear.map(s=>s.k),['hops','pass','shot']);
+  }
 });

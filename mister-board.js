@@ -1,4 +1,4 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=4';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=5';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,

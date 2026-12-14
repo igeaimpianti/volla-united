@@ -18,7 +18,23 @@ const pretty = {
 };
 const aWords = [...Object.keys(actorKinds),'calciatore','giocatore','ragazzo','atleta'].join('|'), sWords = Object.keys(stationKinds).join('|');
 const outfieldKinds = ['red','blue','green','yellow','white'];
-const ringRadius = o => 21*Math.max(.5,Math.min(2,Number(o.scale)||1));
+const gearScale = o => Math.max(.5,Math.min(2,Number(o.scale)||1));
+const ringRadius = o => 21*gearScale(o);
+const gearBounds = {
+  cone:[18], disc:[14], pole:[12], ring:[21], target:[23],
+  ladder:[17,54], gate:[31,11], hurdle:[27,14], groundPole:[57,5],
+  mannequin:[14,30], rebound:[34,17], mat:[28,19],
+};
+function distanceFromGear(p,o) {
+  const shape=gearBounds[o.kind];
+  if(!shape) return Infinity;
+  const scale=gearScale(o);
+  if(shape.length===1)return distance(p,o)-shape[0]*scale;
+  const a=(Number(o.angle)||0)*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
+  const x=p.x-o.x, y=p.y-o.y;
+  const dx=Math.abs(x*c+y*s)-shape[0]*scale, dy=Math.abs(y*c-x*s)-shape[1]*scale;
+  return Math.hypot(Math.max(0,dx),Math.max(0,dy))+Math.min(0,Math.max(dx,dy));
+}
 const fieldPoint = (x,y) => ({x:Math.max(24,Math.min(616,x)),y:Math.max(24,Math.min(896,y))});
 const counts = {uno:1,una:1,un:1,due:2,tre:3,quattro:4,cinque:5,sei:6,sette:7,otto:8,nove:9,dieci:10,dodici:12};
 const countWords = Object.keys(counts).filter(word => !['uno','una','un'].includes(word)).join('|');
@@ -133,7 +149,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
     .replace(/\bscstto\b/gi,'scatto').replace(/\bscstta\b/gi,'scatta')
     .replace(/\bmel\s+cerchio\b/gi,'nel cerchio').replace(/\bper calciate\b/gi,'per calciare')
     .replace(/\b(?:sfreccia|accelera|parte a tutta)\b/gi,'scatta')
-    .replace(/\b(?:in seguito|successivamente|dopodiché|dopodiche)\b/gi,'poi')
+    .replace(/\b(?:in seguito|successivamente|dopodiché|dopodiche|a quel punto|e subito dopo|e dopo)\b/gi,'poi')
     .replace(/\b(?:si fa servire|si fa dare (?:la )?palla|gli arriva (?:la )?palla)\b/gi,'riceve palla')
     .replace(/\b(?:si porta la palla|si porta il pallone)\b/gi,'conduce palla')
     .replace(/\b(?:conclude|calcia|tira)\s+a (?:rete|porta)\b/gi,'tira in porta')
@@ -145,7 +161,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
   const pos=new Map(items.map(o=>[o.id,coords(positions?.get(o.id)||o)]));
   let available=(balls?.length ? balls : items.filter(o=>o.kind==='ball')).map(o=>({...o}));
   let current=null;
-  const receivedHoop = new Map();
+  const receivedHoop = new Map(), latestEquipment = new Map();
   const steps=[];
   const phase=(a,cue,seconds=0)=>steps.push({actions:[a],seconds,cue});
   const numberedBall = new Map(items.filter(o=>o.kind==='ball').map(o=>[o.id,Number(o.num)]));
@@ -246,31 +262,34 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const lower = /\bin basso\b/.test(action) || (!/\bin alto\b/.test(action) &&
           (Math.abs(origin.y-current.y)>24 ? origin.y>current.y : origin.y>460));
         const [goal]=defaultGoal ? [{kind:'goal',x:320,y:lower?902:18}] : chooseStations(items,goalRef,origin,'single');
-        const rings=items.filter(o=>o.kind==='ring');
+        const allGear=items.filter(o=>gearBounds[o.kind]);
         const lastHoop=receivedHoop.get(current.id);
-        const within=rings.filter(o=>distance(origin,o)<=ringRadius(o)+(lastHoop?.id===o.id?30:0));
-        if(within.length){
-          // Make the first touch leave the hoop before striking. A clear player/ball sprite
-          // matters more than just moving the center a pixel beyond the edge.
+        const trail=latestEquipment.get(current.id)||[];
+        const relevant=new Set([...trail.map(o=>o.id),lastHoop?.id]);
+        const touching=allGear.filter(o=>distanceFromGear(origin,o)<=0 || (relevant.has(o.id)&&distanceFromGear(origin,o)<33));
+        if(touching.length){
+          // Leave enough room for both athlete and ball before striking, including rotated gear.
           const aim=Math.atan2(goal.y-origin.y,goal.x-origin.x);
           let out;
-          for(const dAngle of [0,.45,-.45,.85,-.85,1.3,-1.3,Math.PI]){
-            for(let step=34;step<=85;step+=3){
+          for(const dAngle of [0,.40,-.40,.80,-.80,1.25,-1.25,1.70,-1.70,2.1,-2.1,Math.PI]){
+            for(let step=16;step<=85;step+=3){
               const p=fieldPoint(origin.x+step*Math.cos(aim+dAngle),origin.y+step*Math.sin(aim+dAngle));
-              if(distance(origin,p)>28&&rings.every(r=>distance(p,r)>=ringRadius(r)+33)){
+              if(distance(origin,p)>14&&allGear.every(o=>distanceFromGear(p,o)>=33)){
                 out=p; break;
               }
             }
             if(out)break;
           }
-          if(!out)err('Da che lato può uscire dal cerchio? Distanzia gli attrezzi o indica un controllo per liberare spazio.');
+          if(!out)err('Non c’è spazio per uscire prima del tiro. Distanzia gli attrezzi o indica un controllo verso il lato libero.');
           const dribble={k:'carry',who:current.id,target:null,to:out,controlOffset:{x:out.x-origin.x,y:out.y-origin.y}};
           if(!available.some(b=>b.owner===current.id || (!b.owner&&distance(b,origin)<=68)))
-            err('Prima fai arrivare la palla nel cerchio, poi posso simulare l’uscita e il tiro.');
+            err('Fai arrivare il pallone al giocatore prima dell’uscita e del tiro.');
           useBall(dribble,action,origin);
           pos.set(current.id,out);
           Object.assign(available.find(b=>b.id===dribble.ballId),out);
-          phase(dribble,`${display(current)} esce dal cerchio con la palla`,0.65);
+          const gear=touching.find(o=>o.id===lastHoop?.id)||touching.sort((a,b)=>distanceFromGear(origin,a)-distanceFromGear(origin,b))[0];
+          const from={ring:'dal cerchio',ladder:'dalla scaletta',groundPole:'dall’asta a terra',hurdle:'dall’ostacolo',gate:'dall’ostacolo',cone:'dalla zona dei coni',disc:'dalla zona dei cinesini',pole:'dalla zona dei paletti'};
+          phase(dribble,`${display(current)} esce ${from[gear.kind]||'dalla zona dell’attrezzo'} con la palla`,0.65);
         }
         const a={k:'shot',who:current.id,target:null,to:coords(goal)};
         if(goal.id)a.destinationId=goal.id;
@@ -300,6 +319,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
           if(distance(from,a.to)<1)err(`L’atleta è già su ${display(destination)}.`);
           if(sprint&&kind==='run')a.pace=1.55;
           pos.set(current.id,a.to);
+          latestEquipment.set(current.id,[destination]);
           if(kind==='carry')useBall(a,action,from);
           phase(a,`${display(current)} ${kind==='carry'?'conduce la palla':sprint?'scatta':'corre'} fino a ${display(destination)}`);
         }
@@ -311,6 +331,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const a={k:kind,who:current.id,target:null,to:coords(row.at(-1)),stations:row.map(o=>o.id)};
         const p=stationEnd?.(a,pos.get(current.id))||a.to;
         pos.set(current.id,coords(p));
+        latestEquipment.set(current.id,row);
         if(kind==='weaveBall')useBall(a,action,origin);
         phase(a,`${display(current)} · ${cue}: ${row.map(display).join(', ')}`);
       }
