@@ -1,4 +1,5 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=5';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=6';
+import { makeBoardPayload, planToCommands } from './mister-board-ai.js?v=1';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
@@ -665,7 +666,7 @@ export function openBoard(host, db, profile, mark) {
  <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Fa slalom tra i coni, riceve palla dal mister dentro il cerchio e tira in porta."></textarea></label>
  <div class="row">${B('writtenVoice', '🎙 Detta')}${B('writtenPreview', 'Anteprima')}${B('writtenAdd', 'Esegui comando', 'primary')}</div>
  <div id="voiceHelp" class="muted" role="status" hidden></div>
- <p id="writtenStatus" role="status"></p><ol id="writtenPhases" hidden></ol></details>
+ <p id="writtenStatus" role="status"></p><ol id="writtenPhases" hidden></ol><p id="writtenPrivacy" class="muted" hidden>Interpretazione con IA: a OpenAI vanno solo la descrizione e gli oggetti numerati della lavagna. Non scrivere nomi o dati dei ragazzi.</p></details>
  <div class="work"><div class="card stage">
  <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
@@ -894,22 +895,59 @@ export function openBoard(host, db, profile, mark) {
     $('#writtenPhases').replaceChildren();
     $('#writtenPhases').hidden = true;
   }
-  function writtenSteps() {
-    const d = D(), source = $('#writtenText').value.trim();
-    const items = d.items.map(o => ({...o, num:displayNumber(o,d.items)}));
-    const steps = buildWrittenExercise(source, items, {
+  let aiAvailable=false, aiStatusPending=false, aiReading=false, interpreted=null;
+  async function checkWrittenAi(){
+    if(aiStatusPending||aiAvailable||!db.functions?.invoke)return;
+    aiStatusPending=true;
+    try {
+      const {data,error}=await db.functions.invoke('training-interpret',{body:{action:'status'}});
+      aiAvailable=!error&&data?.enabled===true;
+      $('#writtenPrivacy').hidden=!aiAvailable;
+    } catch {} finally {aiStatusPending=false;}
+  }
+  $('#written').addEventListener('toggle', e => { if(e.target.open)void checkWrittenAi(); });
+  const numberedItems = d => d.items.map(o => ({...o, num:displayNumber(o,d.items)}));
+  async function writtenSteps() {
+    const d = D(), source = $('#writtenText').value.trim(), items=numberedItems(d);
+    let canonical=source, online=false;
+    const build = instructions => buildWrittenExercise(instructions,items,{
       positions:plan.final, balls:plan.finalBalls,
       stationEnd:(action,start)=>exerciseRoute(action,start,plan.final).b
     });
+    if(aiAvailable){
+      const payload=makeBoardPayload(source,items,plan.final,plan.finalBalls);
+      const signature=JSON.stringify(payload), control=new AbortController();
+      const timer=setTimeout(()=>control.abort(),21000);
+      try {
+        if(interpreted?.signature===signature){canonical=interpreted.canonical;online=true;}
+        else {
+          const outcome=await db.functions.invoke('training-interpret',{body:{action:'interpret',...payload},signal:control.signal}).catch(()=>null);
+          if(!wrap.isConnected || D()!==d || $('#writtenText').value.trim()!==source ||
+            JSON.stringify(makeBoardPayload(source,numberedItems(d),plan.final,plan.finalBalls))!==signature)
+            throw new RangeError('La lavagna è cambiata. Premi di nuovo «Esegui comando».');
+          if(outcome&&!outcome.error&&outcome.data?.plan){
+            canonical=planToCommands(outcome.data.plan,payload); online=true;
+          }
+        }
+      } finally {clearTimeout(timer);}
+    }
+    const steps=build(canonical);
+    if(online)interpreted={signature:JSON.stringify(makeBoardPayload(source,items,plan.final,plan.finalBalls)),canonical};
     if (d.steps.length + steps.length > 100) throw new RangeError('Dividi il lavoro in più esercizi: qui ci sarebbero oltre 100 fasi.');
     if (compile({...d,steps:[...d.steps,...steps]}).frames.some(f=>f.conflict))
       throw new RangeError('Un passaggio resta senza pallone. Controlla la fase indicata sul campo o aggiungi un pallone libero.');
-    return {source,steps};
+    return {source,steps,online};
   }
-  function showWritten() {
-    resetWritten();
+  function lockWritten(value){
+    aiReading=value;
+    for(const k of ['writtenPreview','writtenAdd','writtenVoice'])btn(k).disabled=value;
+    if(value&&aiAvailable)resetWritten('Sto collegando la descrizione alla lavagna…');
+  }
+  async function showWritten() {
+    if(aiReading)return;
+    resetWritten();lockWritten(true);
     try {
-      const {steps} = writtenSteps();
+      const {steps}=await writtenSteps();
       for (const phase of steps) {
         const li = document.createElement('li');
         li.textContent = phase.cue;
@@ -919,11 +957,13 @@ export function openBoard(host, db, profile, mark) {
       $('#writtenStatus').textContent = 'Anteprima: ' + steps.length + (steps.length===1 ? ' fase' : ' fasi') + '. Non ho ancora modificato la lavagna.';
     } catch (e) {
       $('#writtenStatus').textContent = e instanceof RangeError ? e.message : 'Non riesco a leggere l’esercizio. Controlla le istruzioni.';
-    }
+    } finally {lockWritten(false);}
   }
-  function addWritten() {
+  async function addWritten() {
+    if(aiReading)return;
+    lockWritten(true);
     try {
-      const {source,steps} = writtenSteps();
+      const {source,steps,online}=await writtenSteps();
       snapshot();
       const start = D().steps.length;
       D().steps.push(...steps);
@@ -932,14 +972,14 @@ export function openBoard(host, db, profile, mark) {
       si = start;
       refresh();
       resetWritten(steps.length + (steps.length===1 ? ' fase creata' : ' fasi create') + '. Puoi modificarle in Sequenza.');
-      status('Esercizio creato. Premi Salva per conservarlo.');
+      status((online?'Esercizio interpretato e verificato sulla lavagna.':'Esercizio creato.')+' Premi Salva per conservarlo.');
       $('#writtenText').blur();
       time = plan.frames[start]?.start || 0;
       field.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
       play();
     } catch (e) {
       resetWritten(e instanceof RangeError ? e.message : 'Non riesco ad aggiungere l’esercizio. Riprova.');
-    }
+    } finally {lockWritten(false);}
   }
   function meta() {
     if (writtenDrill !== D()) {

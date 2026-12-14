@@ -207,7 +207,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         Object.assign(incoming,a.to);
         phase(a,`${display(current)} controlla verso ${right?'destra':'sinistra'}`,0.65);continue;
       }
-      if(/^(?:(?:fa|fai|gioca)\s+(?:(?:un|l)\s+)?)?uno-due\s+con\b/.test(action)){
+      if(/^(?:(?:fa|fai|gioca)\s+(?:(?:un|l)\s+)?)?uno-due(?:\s+palla\s+\d{1,2})?\s+con\b/.test(action)){
         const ref=actorReference(action);
         if(!ref)err('Con chi fa l’uno-due? Per esempio «uno-due con Blu 2».');
         const other=getActor(ref,items);
