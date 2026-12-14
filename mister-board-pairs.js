@@ -140,15 +140,46 @@ export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDu
     .replace(/\b(blu|rosso|rossa)(?=(?:partono|parte|fanno|fa|calcia|tirano|tira)\b)/g,'$1 ')
     .replace(/\bcontemporanemente\b/g,'contemporaneamente');
   const hasSlalom=/\b(?:slalom|zig[ -]?zag)\b/.test(text);
-  if(!hasSlalom || !duelWords.test(text) || !/\b(?:entrambi|tutti e due|insieme|stessa cosa|ripet[ie])\b/.test(text))return null;
+  if(!duelWords.test(text))return null;
+  if(!hasSlalom){
+    if(/\b(?:scalett\w*|cerchi\w*|ricev\w*|passagg\w*|passa|mister)\b/.test(text))bad('Per questo comando inserisci prima la preparazione, poi descrivi il duello in una nuova istruzione.');
+    const matches=readPairs(text,items);
+    if(matches.length!==1)bad('Per un duello singolo indica una coppia alla volta.');
+    const {red,blue}=matches[0];
+    const pos=new Map(items.map(o=>[o.id,coords(positions?.get(o.id)||o)]));
+    const states=balls?.length?balls:items.filter(o=>o.kind==='ball');
+    const who='(rosso|blu)(?:\\s*\\d+)?';
+    const attack=new RegExp('\\b'+who+'\\s+(?:attacca|conduce|supera|punta|tira|ha (?:la )?palla)').exec(text);
+    const defend=new RegExp('\\b'+who+'\\s+(?:pressa|difende|contrasta|marca|aggredisce|va sul|esce sul)').exec(text);
+    const held=states.filter(b=>b.owner===red.id||b.owner===blue.id);
+    const holder=new Set(held.map(b=>b.owner)).size===1?held[0]:null;
+    const byName=word=>word==='rosso'?red:blue;
+    if(attack&&defend&&attack[1]===defend[1])bad('Indica due ruoli diversi: chi attacca e chi difende?');
+    let attacker=attack?byName(attack[1]):defend?(byName(defend[1])===red?blue:red):holder?(holder.owner===red.id?red:blue):null;
+    if(!attacker){
+      const available=states.filter(b=>!b.owner);
+      const near=p=>Math.min(Infinity,...available.map(b=>distance(b,pos.get(p.id))));
+      if(Math.abs(near(red)-near(blue))>35)attacker=near(red)<near(blue)?red:blue;
+      else bad('Indica chi attacca, per esempio «1vs1: Blu 1 attacca, Rosso 1 pressa, poi Blu 1 tira».');
+    }
+    const defender=attacker===red?blue:red;
+    const ball=assignStarts([attacker],states,pos).get(attacker.id),goal=goalFor(text,items);
+    const result=buildDuel({red:defender,blue:attacker,positions:pos,fieldGoal:goal,ballId:ball});
+    if(/\b(?:tir\w*|calci\w*|conclud\w*)\b/.test(text))result.push(actionPhase([{k:'shot',who:attacker.id,ballId:ball,to:coords(goal),destinationId:goal.id}],label(attacker)+' tira in porta.'));
+    return result;
+  }
   if(!/\b(?:palla|pallone)\b/.test(text))bad('Scrivi «slalom con la palla» per questo circuito a coppie.');
   const shotWords=/\b(?:tira|tiro|tirare|calci\w*|conclud\w*)\b/;
   const duelAt=duelWords.exec(text).index, firstPart=text.slice(0,duelAt), lastPart=text.slice(duelAt).split(repeatWords)[0];
   const redShoots=shotWords.test(firstPart);
   if(!shotWords.test(lastPart))bad('Dopo l’1 contro 1 chi tira? Indica il tiro del Blu dopo aver superato il Rosso.');
-  if(redShoots && !/(?:\brosso\b|\brossa\b)/.test(firstPart))bad('Chi tira prima del duello? Indica il Rosso che deve tirare.');
-  if(/\b(?:il\s+)?rosso\s+(?:deve\s+)?(?:saltarl[oa]|superarl[oa])\b/.test(lastPart))
-    bad('Chi conduce nell’uno contro uno? Indica il Blu se deve superare il Rosso.');
+  
+  const role=/(rosso|blu)(?:\s*\d+)?\s+(?:deve\s+)?(?:attacc\w*|super\w*|saltarl\w*|punt\w*|tir\w*|calci\w*)/.exec(lastPart);
+  const marker=/(rosso|blu)(?:\s*\d+)?\s+(?:press\w*|difend\w*|contrast\w*|va sul|esce sul)/.exec(lastPart);
+  if(role&&marker&&role[1]===marker[1])bad('Chi porta palla e chi difende nel duello?');
+  const redAttacks=role?role[1]==='rosso':marker?.[1]==='blu';
+  const blueFirst=/(?:blu)(?:\s*\d+)?\s+(?:prima\s+)?(?:tira|calcia|conclude)/.test(firstPart);
+  if(redShoots && blueFirst===!redAttacks)bad('Dopo il primo tiro, indica come il giocatore riceve un altro pallone per il duello.');
   if(typeof buildDuel!=='function')bad('Il duello non è disponibile in questa versione della lavagna.');
   const pairs=readPairs(text,items);
   const pos=new Map(items.map(o=>[o.id,coords(positions?.get(o.id)||o)]));
@@ -174,11 +205,12 @@ export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDu
       return move;
     });
     phases.push(actionPhase(a,'Coppia '+(i+1)+' · '+label(red)+' e '+label(blue)+': slalom con i propri palloni.'));
-    if(redShoots)shot(red,reserved.get(red.id));
-    const duels=buildDuel({red,blue,positions:pos,fieldGoal,ballId:reserved.get(blue.id)});
+    const attacker=redAttacks?red:blue,defender=redAttacks?blue:red;
+    if(redShoots)shot(defender,reserved.get(defender.id));
+    const duels=buildDuel({red:defender,blue:attacker,positions:pos,fieldGoal,ballId:reserved.get(attacker.id)});
     if(!duels || (Array.isArray(duels)&&!duels.length))bad('Non riesco a costruire il duello con queste posizioni.');
     phases.push(...(Array.isArray(duels)?duels:[duels]));
-    shot(blue,reserved.get(blue.id));
+    shot(attacker,reserved.get(attacker.id));
   }
   return phases;
 }

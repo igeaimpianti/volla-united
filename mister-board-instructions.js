@@ -1,23 +1,23 @@
 /* Compile plain Italian instructions into existing editable board phases. No remote service. */
 const actorKinds = {
-  rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',
+  viola:'purple',arancione:'orange',arancioni:'orange',rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',
   giallo:'yellow', gialli:'yellow', bianco:'white', bianchi:'white',
   portiere:'keeper', portieri:'keeper', mister:'coach', allenatore:'coach',
 };
 const stationKinds = {
-  cono:'cone', coni:'cone', birillo:'cone', birilli:'cone', paletto:'pole', paletti:'pole',
+  bandierina:'flag',bandierine:'flag',panca:'bench',panche:'bench',sagoma:'mannequin',sagome:'mannequin',tappetino:'mat',rimbalzatore:'rebound',cono:'cone', coni:'cone', birillo:'cone', birilli:'cone', paletto:'pole', paletti:'pole',
   'asta a terra':'groundPole', 'aste a terra':'groundPole', 'asta lunga':'groundPole', 'aste lunghe':'groundPole',
   asta:'pole', aste:'pole', cinesino:'disc', cinesini:'disc', scaletta:'ladder', scalette:'ladder',
   scala:'ladder', scale:'ladder', cerchio:'ring', cerchi:'ring', ostacolo:'hurdle', ostacoli:'hurdle',
   porta:'goal', porte:'goal', porticina:'miniGoal', porticine:'miniGoal',
 };
 const pretty = {
-  red:'Rosso', blue:'Blu', green:'Verde', yellow:'Giallo', white:'Bianco', keeper:'Portiere', coach:'Mister',
+  purple:'Viola',orange:'Arancione',bench:'Panca',flag:'Bandierina',red:'Rosso', blue:'Blu', green:'Verde', yellow:'Giallo', white:'Bianco', keeper:'Portiere', coach:'Mister',
   groundPole:'Asta a terra', cone:'Cono', pole:'Paletto', disc:'Cinesino', ladder:'Scaletta', ring:'Cerchio', gate:'Ostacolo', hurdle:'Ostacolo',
   goal:'Porta', miniGoal:'Porticina',
 };
 const aWords = [...Object.keys(actorKinds),'calciatore','giocatore','ragazzo','atleta'].join('|'), sWords = Object.keys(stationKinds).join('|');
-const outfieldKinds = ['red','blue','green','yellow','white'];
+const outfieldKinds = ['red','blue','green','yellow','white','purple','orange'];
 const gearScale = o => Math.max(.5,Math.min(2,Number(o.scale)||1));
 const ringRadius = o => 21*gearScale(o);
 const gearBounds = {
@@ -308,7 +308,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
           // Leave enough room for both athlete and ball before striking, including rotated gear.
           const aim=Math.atan2(goal.y-origin.y,goal.x-origin.x);
           let out;
-          for(const dAngle of [0,.40,-.40,.80,-.80,1.25,-1.25,1.70,-1.70,2.1,-2.1,Math.PI]){
+          for(const dAngle of [0,.40,-.40,.80,-.80,1.25,-1.25,1.45,-1.45]){
             for(let step=16;step<=85;step+=3){
               const p=fieldPoint(origin.x+step*Math.cos(aim+dAngle),origin.y+step*Math.sin(aim+dAngle));
               if(distance(origin,p)>14&&allGear.every(o=>distanceFromGear(p,o)>=33)){

@@ -1,4 +1,4 @@
-import {makeBoardPayload, planToCommands} from './mister-board-ai.js?v=1';
+import {makeBoardPayload, planToCommands} from './mister-board-ai.js?v=2';
 export {makeBoardPayload};
 
 const schema={

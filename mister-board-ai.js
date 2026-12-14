@@ -1,13 +1,13 @@
 // The model returns only object handles and supported actions; only the validated local compiler moves the board.
 export const labels = Object.freeze({
-  red:'Rosso',blue:'Blu',green:'Verde',yellow:'Giallo',white:'Bianco',keeper:'Portiere',coach:'Mister',
+  purple:'Viola',orange:'Arancione',flag:'Bandierina',bench:'Panca',red:'Rosso',blue:'Blu',green:'Verde',yellow:'Giallo',white:'Bianco',keeper:'Portiere',coach:'Mister',
   ball:'Pallone',disc:'Cinesino',cone:'Cono',pole:'Paletto',goal:'Porta',ring:'Cerchio',ladder:'Scaletta',
   gate:'Ostacolo',groundPole:'Asta a terra',hurdle:'Ostacolo basso',miniGoal:'Porticina',
   mannequin:'Sagoma',rebound:'Rimbalzatore',mat:'Tappetino',target:'Bersaglio'
 });
-const athletes = new Set(['red','blue','green','yellow','white','keeper','coach']);
+const athletes = new Set(['purple','orange','red','blue','green','yellow','white','keeper','coach']);
 const station = {
-  disc:'cinesini',cone:'coni',pole:'paletti',goal:'porta',ring:'cerchi',ladder:'scalette',
+  flag:'bandierine',bench:'panche',disc:'cinesini',cone:'coni',pole:'paletti',goal:'porta',ring:'cerchi',ladder:'scalette',
   gate:'ostacoli',hurdle:'ostacoli',groundPole:'aste a terra',miniGoal:'porticina'
 };
 const handlePattern=/^X(?:[1-9]|[1-8][0-9]|90)$/;

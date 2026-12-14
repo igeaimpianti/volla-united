@@ -1,14 +1,14 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=8';
-import { tryPairedCircuit } from './mister-board-pairs.js?v=1';
-import { makeBoardPayload, requestForDevice, deviceCommands } from './mister-board-device.js?v=1';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=10';
+import { tryPairedCircuit } from './mister-board-pairs.js?v=3';
+import { makeBoardPayload, requestForDevice, deviceCommands } from './mister-board-device.js?v=2';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
   H = 920,
   limit = (x, a, b) => Math.max(a, Math.min(x, b)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const actorKinds = ['red', 'blue', 'green', 'yellow', 'white', 'keeper', 'coach'];
-const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'mannequin', 'rebound', 'mat', 'target', 'groundPole'];
+const actorKinds = ['red', 'blue', 'green', 'yellow', 'white', 'purple','orange','keeper', 'coach'];
+const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'mannequin', 'rebound', 'mat', 'target', 'groundPole','bench','flag'];
 const player = (o) => o && actorKinds.includes(o.kind);
 const numberedGear = (o) => o && (gearKinds.includes(o.kind) || o.kind === 'ball');
 const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle', 'groundPole'] };
@@ -36,7 +36,7 @@ const names = {
   blue: 'Blu',
   green: 'Verde',
   yellow: 'Giallo',
-  white: 'Bianco',
+  purple:'Viola',orange:'Arancione',white: 'Bianco',
   coach: 'Mister',
   keeper: 'Portiere',
   ball: 'Pallone',
@@ -53,7 +53,7 @@ const names = {
   mannequin: 'Sagoma',
   rebound: 'Rimbalzatore',
   mat: 'Tappetino',
-  target: 'Bersaglio',
+  bench:'Panca',flag:'Bandierina',target:'Bersaglio',
   slalom: 'Slalom',
   weaveBall: 'Slalom con palla',
   skip: 'Skip',
@@ -68,7 +68,7 @@ const tone = {
   blue: '#3c9bff',
   green: '#58da89',
   yellow: '#ffe259',
-  white: '#e9f2f7',
+  purple:'#c98bff',orange:'#ff9c40',white:'#e9f2f7',
   coach: '#9b7bff',
   keeper: '#ffd349',
   slalom: '#ffffff',
@@ -114,76 +114,48 @@ function path(a, b, c) {
     },
   };
 }
-function buildDuel({red,blue,positions,fieldGoal,ballId}) {
-  const B0=positions.get(blue.id), R0=positions.get(red.id);
-  if(!B0 || !R0 || !fieldGoal || !ballId)throw new RangeError('Serve un pallone del Blu e una porta per l’uno contro uno.');
-  const gap=dist(B0,R0);
-  if(gap<46)throw new RangeError('I due giocatori si sovrappongono all’inizio del duello. Distanziali per creare l’uno contro uno.');
-  const delta=(p,q)=>({x:q.x-p.x,y:q.y-p.y});
-  const dot=(u,v)=>u.x*v.x+u.y*v.y;
-  const unit=(p,q)=>{const l=dist(p,q)||1;return {x:(q.x-p.x)/l,y:(q.y-p.y)/l};};
-  const move=(p,v,n)=>({x:p.x+v.x*n,y:p.y+v.y*n});
-  const axis=unit(B0,R0);
-  const side={x:-axis.y,y:axis.x};
-  const towardBall={x:-axis.x,y:-axis.y};
-  const inside = p => p.x>=26 && p.x<=W-26 && p.y>=26 && p.y<=H-26;
-  const name=o=>names[o.kind]+' '+o.num;
-  let best=null;
-  for(const sign of [-1,1]) for(const advance of [62,82,102]) for(const width of [66,91,117]){
-    // One forward route: approach, go around the pressing player, finish in shooting space.
-    const out=move(move(R0,axis,advance),side,sign*width*.43);
-    if(!inside(out))continue;
-    for(const flex of [0.63,.88,1.12]){
-      const blueBend=move(move(B0,axis,(gap+advance)*.50),side,sign*width*flex);
-      if(!inside(blueBend))continue;
-      const bp=path(B0,out,blueBend);
-      const blu=Array.from({length:25},(_,i)=>bp.at(i/24));
-      if(blu.slice(1).some((p,i)=>dot(delta(blu[i],p),axis)<0.2))continue;
-      const runIn=unit(blu[21],out);
-      const lineToGoal=unit(out,fieldGoal);
-      for(const trail of [58,72,89]) for(const shoulder of [23,45,65]){
-        // Finish on the inside shoulder and still facing the Blue runner, not moving away.
-        const redOut=move(move(out,runIn,-trail),side,-shoulder*sign);
-        if(!inside(redOut))continue;
-        for(const depth of [42,64,86,110,134]){
-          const redBend=move(move(R0,towardBall,Math.min(depth,gap*.38)),side,sign*8);
-          if(!inside(redBend))continue;
-          const rp=path(R0,redOut,redBend);
-          if(rp.length>bp.length*1.25 || rp.length<35)continue;
-          const closing=dot(unit(R0,rp.at(.10)),towardBall);
-          const earlyClose=gap-dist(rp.at(.16),B0);
-          if(closing<.65 || earlyClose<Math.min(18,gap*.14))continue;
-          const exitsTowardBall=dot(unit(rp.at(.90),redOut),unit(redOut,out));
-          if(exitsTowardBall<.35)continue;
-          let closest=Infinity, nearest=0;
-          for(let j=0;j<=24;j++){
-            const d=dist(blu[j],rp.at(j/24));
-            if(d<closest){closest=d;nearest=j;}
-            if(d<48)break;
-          }
-          if(closest<48||closest>124)continue;
-          if(gap>112 && (nearest<3||nearest>22))continue;
-          const goalCost=dist(out,fieldGoal)-dist(R0,fieldGoal);
-          // Prefer the side opening the shot, then minimize travel and keep a realistic duel gap.
-          const score=goalCost*.30 + bp.length*.31 + rp.length*.08 +
-            Math.abs(closest-63)*.85 - Math.min(earlyClose,32)*.46 - closing*13 - exitsTowardBall*9 - dot(runIn,lineToGoal)*16;
-          if(!best||score<best.score)best={score,blueBend,out,redBend,redOut,bp,rp};
-        }
+function buildDuel({red,blue,positions,fieldGoal,ballId}){
+  const attacker=positions.get(blue.id),defender=positions.get(red.id);
+  if(!attacker||!defender||!fieldGoal||!ballId)throw new RangeError('Indica attaccante, difensore, porta e pallone.');
+  const gap=dist(attacker,defender);
+  const unit=(a,b)=>{const l=dist(a,b)||1;return {x:(b.x-a.x)/l,y:(b.y-a.y)/l}};
+  const shift=(p,v,n)=>({x:p.x+v.x*n,y:p.y+v.y*n});
+  const inside=p=>p.x>=22&&p.x<=W-22&&p.y>=22&&p.y<=H-22;
+  const forward=unit(attacker,fieldGoal),normal={x:-forward.y,y:forward.x};
+  let best;
+  // Close the ball carrier down, then chase from the inside shoulder on the same side.
+  for(const advance of [Math.min(84,gap*.28),Math.min(45,gap*.16),0]){
+    const meeting=shift(attacker,forward,advance);
+    const near=unit(meeting,defender);
+    if(!inside(meeting)||(!near.x&&!near.y))continue;
+    const mark=shift(meeting,near,Math.min(58,gap));
+    if(!inside(mark)||dist(defender,mark)<Math.min(32,Math.max(0,gap-58)*.7))continue;
+    for(const side of [-1,1])for(const width of [64,90,116]){
+      const lead= Math.min(115,dist(meeting,fieldGoal)*.55);
+      const exit=shift(shift(meeting,forward,lead),normal,side*width);
+      const chase={x:mark.x+(exit.x-meeting.x)*.55,y:mark.y+(exit.y-meeting.y)*.55};
+      if(!inside(exit)||!inside(chase))continue;
+      let minGap=Infinity;
+      for(let j=0;j<=16;j++){
+        const t=j/16;
+        const sep=(a,b,c,d)=>Math.hypot(lerp(a.x,b.x,t)-lerp(c.x,d.x,t),lerp(a.y,b.y,t)-lerp(c.y,d.y,t));
+        minGap=Math.min(minGap,sep(attacker,meeting,defender,mark),sep(meeting,exit,mark,chase));
       }
+      if(minGap<Math.min(43,gap)-.1)continue;
+      const score=dist(exit,fieldGoal)+width*.15-advance*.55+Math.abs(minGap-48)*.3+Math.max(0,dist(exit,chase)-85)*.45;
+      if(!best||score<best.score)best={score,meeting,mark,exit,chase};
     }
   }
-  if(!best)throw new RangeError('Non c’è spazio per pressare e saltare il difensore: allontana le uscite degli slalom dal bordo.');
-  const phase={
-    seconds:Math.max(.85,Math.min(7,Math.max(best.bp.length/137,best.rp.length/154))),
-    cue:name(red)+' pressa subito · '+name(blue)+' lo supera e va al tiro',
-    actions:[
-      {k:'carry',who:blue.id,ballId,to:best.out,curve:best.blueBend},
-      {k:'run',who:red.id,to:best.redOut,curve:best.redBend,pace:1.55}
-    ]
-  };
-  positions.set(blue.id,best.out);
-  positions.set(red.id,best.redOut);
-  return phase;
+  if(!best)throw new RangeError('Avvicina il duello allo spazio libero, lasciando un lato per il dribbling.');
+  const {meeting,mark,exit,chase}=best;
+  const name=o=>names[o.kind]+' '+o.num;
+  const stage=(startA,endA,startD,endD,cue)=>({
+    cue,seconds:Math.max(.55,dist(startA,endA)/132,dist(startD,endD)/168),
+    actions:[{k:'carry',who:blue.id,to:endA,ballId},{k:'run',who:red.id,to:endD,pace:1.55}]
+  });
+  const result=[stage(attacker,meeting,defender,mark,name(red)+' esce sul portatore · '+name(blue)+' attacca'),
+    stage(meeting,exit,mark,chase,name(blue)+' supera '+name(red)+' e prepara il tiro')];
+  positions.set(blue.id,exit);positions.set(red.id,chase);return result;
 }
 function joinSpeed(a, b) {
   if (!a || !b || dist(a.b, b.a) > 0.01) return 0;
@@ -311,7 +283,8 @@ function compile(d) {
   const frames = [],
     tracks = new Map();
   let clock = 0;
-  for (const s of d.steps) {
+  let previousOffset = new Map();
+  for (const [phaseIndex,s] of d.steps.entries()) {
     const before = new Map(pos),
       paths = new Map();
     for (const a of s.actions.filter((a) => travel(a.k))) {
@@ -371,6 +344,26 @@ function compile(d) {
       }
       tracks.set(a.who, { line, duration, time: f.end });
     }
+    f.startOffsets=previousOffset;
+    const endOffsets=new Map();
+    for(const b of balls){
+      const action=kicks.get(b.id),owner=action?(dribbles(action.k)?action.who:action.target):b.owner;
+      if(!owner)continue;
+      let heading=previousOffset.get(b.id)||{x:0,y:30};
+      const next=d.steps[phaseIndex+1]?.actions.find(a=>a.who===owner&&withBall(a.k)&&(!a.ballId||a.ballId===b.id));
+      const here=pos.get(owner);
+      if(next&&!dribbles(next.k)){
+        const target=pos.get(next.target)||pos.get(next.destinationId)||next.to;
+        const length=dist(here,target)||1;
+        heading={x:30*(target.x-here.x)/length,y:30*(target.y-here.y)/length};
+      }else if(action&&dribbles(action.k)){
+        const line=paths.get(action),tail=line.at(.97),len=dist(tail,line.b);
+        if(len>.01)heading={x:(line.b.x-tail.x)*30/len,y:(line.b.y-tail.y)*30/len};
+      }
+      endOffsets.set(b.id,heading);
+    }
+    f.endOffsets=endOffsets;
+    previousOffset=endOffsets;
     balls = balls.map((b) => {
       const a = kicks.get(b.id),
         owner = a ? (dribbles(a.k) ? a.who : a.target) : b.owner;
@@ -396,34 +389,26 @@ function sample(f, t) {
   const balls = f.balls.map((b) => {
     const a = f.kicks.get(b.id),
       ownerPos = pos.get(b.owner);
-    if (!a) return { ...b, ...(ownerPos ? { x: ownerPos.x, y: ownerPos.y + 30 } : {}) };
-    const origin = f.before.get(a.who);
-    const start = b.owner ? { x: origin.x, y: origin.y + 30 } : b;
-    const dest = dribbles(a.k) ? pos.get(a.who) : f.paths.get(a).at(t * (1.22 - 0.22 * t));
-    const grip = dribbles(a.k) ? 1 : Math.max(1 - 5 * t, a.target ? 5 * t - 4 : 0, 0);
-    const blend = limit(t * 7, 0, 1),
-      smooth = blend * blend * (3 - 2 * blend);
-    let footX = 0,
-      footY = 30 * grip;
-    if (dribbles(a.k)) {
-      const line = f.paths.get(a),
-        progress = stride(t, line.start, line.end);
-      const past = line.at(Math.max(0, progress - 0.015)),
-        next = line.at(Math.min(1, progress + 0.015));
-      const heading = Math.atan2(next.y - past.y, next.x - past.x);
-      const turn = Math.atan2(Math.sin(heading - Math.PI / 2), Math.cos(heading - Math.PI / 2));
-      const fade = Math.min(t * 8, (1 - t) * 8, 1),
-        angle = Math.PI / 2 + turn * fade;
-      const lead = 30 + 5 * fade * Math.sin((progress * line.length) / 10);
-      footX = lead * Math.cos(angle);
-      footY = lead * Math.sin(angle);
+    const previous=f.startOffsets.get(b.id)||{x:0,y:30},end=f.endOffsets.get(b.id)||{x:0,y:0};
+    const mix=(u)=>u*u*(3-2*u);
+    if(!a){
+      if(!ownerPos)return b;
+      return {...b,x:ownerPos.x+lerp(previous.x,end.x,mix(t)),y:ownerPos.y+lerp(previous.y,end.y,mix(t))};
     }
-    return {
-      id: b.id,
-      x: lerp(start.x, dest.x + footX, smooth),
-      y: lerp(start.y, dest.y + footY, smooth),
-      spin: t * f.paths.get(a).length * 2,
-    };
+    const route=f.paths.get(a);
+    const origin=f.before.get(a.who);
+    const start=b.owner?{x:origin.x+previous.x,y:origin.y+previous.y}:b;
+    if(!dribbles(a.k)){
+      const flight=t*(1.22-.22*t),center=route.at(flight);
+      return {id:b.id,x:center.x+(start.x-origin.x)*(1-flight)+end.x*flight,
+        y:center.y+(start.y-origin.y)*(1-flight)+end.y*flight,spin:t*route.length*2};
+    }
+    const center=pos.get(a.who),progress=stride(t,route.start,route.end);
+    const past=route.at(Math.max(0,progress-.015)),ahead=route.at(Math.min(1,progress+.015));
+    const length=dist(past,ahead)||1,lead=30+4*Math.sin(progress*route.length/10);
+    const settle=mix(limit((t-.75)*4,0,1)),pickup=mix(limit(t*7,0,1));
+    return {id:b.id,x:center.x+lerp(start.x-origin.x,lerp(lead*(ahead.x-past.x)/length,end.x,settle),pickup),
+      y:center.y+lerp(start.y-origin.y,lerp(lead*(ahead.y-past.y)/length,end.y,settle),pickup),spin:t*route.length*2};
   });
   return { pos, balls };
 }
@@ -570,7 +555,7 @@ function marker(o) {
     const g = c.createLinearGradient(-18, -28, 14, 30);
     g.addColorStop(0, '#ffffff');
     g.addColorStop(0.22, tone[k]);
-    g.addColorStop(1, ({red:'#ad0933',blue:'#1144ab',green:'#12603d',yellow:'#d59f17',white:'#8fa9bb',coach:'#422b8d',keeper:'#ed940e'})[k]);
+    g.addColorStop(1, ({red:'#ad0933',blue:'#1144ab',purple:'#64369e',orange:'#a84608',green:'#12603d',yellow:'#d59f17',white:'#8fa9bb',coach:'#422b8d',keeper:'#ed940e'})[k]);
     c.shadowBlur = 15;
     c.shadowOffsetY = 8;
     c.shadowColor = '#02261ecc';
@@ -606,6 +591,10 @@ function marker(o) {
       c.fill();
       c.rotate((2 * Math.PI) / 3);
     }
+  } else if(k==='bench'){
+    c.fillStyle='#192e36';c.fillRect(-28,-17,7,34);c.fillRect(22,-17,7,34);c.fillStyle='#dca36d';for(const y of [-10,2])c.fillRect(-42,y,84,9);
+  } else if(k==='flag'){
+    line(c,{x:-9,y:25},{x:-9,y:-32},'#fafafa',4);c.beginPath();c.moveTo(-7,-32);c.lineTo(22,-23);c.lineTo(-7,-14);c.closePath();c.fillStyle='#ff5a48';c.fill();
   } else if (k === 'goal' || k === 'miniGoal' || k === 'rebound') {
     if (k !== 'goal') c.scale(.62, .72);
     c.fillStyle = '#132b3580';
@@ -668,7 +657,7 @@ function marker(o) {
   }
   return image;
 }
-const icons = {
+const icons = { bench:'<path d="M2 9h20v6H2zM5 15v4m14-4v4" stroke="#e9b880"/>',flag:'<path d="M5 22V2l14 5L5 12" stroke="#ff8566"/>',
   select: '<path d="M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3M9 19l3 3 3-3M19 9l3 3-3 3"/>',
   ball: '<circle cx="12" cy="12" r="9" fill="#fff"/><path d="M12 7l5 4-2 5H9l-2-5Z" fill="#101825"/>',
   cone: '<path d="M4 20L12 3l8 17Z" fill="#ff892b"/><path d="M8 13h8"/>',
