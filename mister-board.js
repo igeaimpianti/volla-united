@@ -452,6 +452,10 @@ const safe = (x) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const table = 'vu_coach_boards';
+const savedBatch = 40;
+const searchKey = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('it');
+const sessionOptions = ['Prima squadra','Juniores','Allievi','Giovanissimi','Esordienti','Pulcini','Primi calci','Piccoli amici'];
+const exerciseOptions = ['Tecnica individuale','Duelli','Finalizzazione','Coordinazione','Possesso palla','Tattica','Attivazione','Partita a tema'];
 const css = `
 :host{display:block;color:#f5f7fb;--bg:#11161e;--edge:#28313f;--lime:#c0fa68;--soft:#aab8ca;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;min-width:0}
 *{box-sizing:border-box}button,input,select,textarea{font:inherit;color:inherit;min-width:0}button,select,input,textarea{background:#1b2330;border:1px solid var(--edge);border-radius:11px;padding:9px 11px}button{cursor:pointer;min-height:42px;font-size:13px;font-weight:650;touch-action:manipulation;white-space:nowrap}button:hover{border-color:#6e8295}button:active{transform:scale(.97)}button:disabled{opacity:.34;cursor:default}button.on,.primary{background:var(--lime);color:#152509;border-color:transparent}.danger{color:#ff8797}input,textarea,select{width:100%;font-size:16px}label,small,.muted{color:var(--soft);font-size:12px}label{display:grid;gap:4px}h1,h2,p{margin:0}h1{font-size:clamp(20px,4vw,27px);letter-spacing:-.7px}h2{font-size:17px}b{font-variant-numeric:tabular-nums}strong{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #85defa}
@@ -738,18 +742,19 @@ export function openBoard(host, db, profile, mark) {
     B = button;
   root.innerHTML = `<style>${css}
  .written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
+ #exerciseArchive .picker-head{position:sticky;top:0;background:#101720;z-index:1;padding-bottom:8px}#exerciseArchive p{margin:8px 0}#exerciseArchive .record{border-top:1px solid #364355;border-bottom:0}#exerciseArchive .record>div{flex:1;min-width:0}#exerciseArchive .record small{display:block;color:var(--soft)}#browseMore[hidden],#exerciseSource[hidden],#exerciseSearch[hidden],#exerciseBack[hidden]{display:none}
  </style><div class="shell">
- <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('save', 'Salva', 'primary')}</div></div>
+ <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('pdfSession', 'PDF seduta')}${B('save', 'Salva', 'primary')}</div></div>
  <div class="live" id="status" role="status"></div>
  <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
  <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Categoria seduta<input id="sessionCategory" list="squadCategories" maxlength="60" placeholder="Es. Prima squadra"></label><label>Data<input id="date" type="date"></label></div>
  <div class="bar">${B('new', 'Nuova seduta')}${B('copy', 'Salva copia')}</div></details>
- <div class="row"><div id="drills" class="strip grow"></div>${B('add', '＋ Esercizio', 'small')}</div>
+ <div class="row"><div id="drills" class="strip grow"></div>${B('add', '＋ Esercizio', 'small')}${B('exerciseLibrary','Da archivio','small active')}</div>
  <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
- <div class="bar">${B('duplicate', 'Duplica')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
- <datalist id="squadCategories">${['Prima squadra','Juniores','Allievi','Giovanissimi','Esordienti','Pulcini','Primi calci','Piccoli amici'].map(x=>'<option>'+x+'</option>').join('')}</datalist>
- <datalist id="exerciseCategories">${['Tecnica individuale','Duelli','Finalizzazione','Coordinazione','Possesso palla','Tattica','Attivazione','Partita a tema'].map(x=>'<option>'+x+'</option>').join('')}</datalist>
+ <div class="bar">${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
+ <datalist id="squadCategories">${sessionOptions.map(x=>'<option>'+x+'</option>').join('')}</datalist>
+ <datalist id="exerciseCategories">${exerciseOptions.map(x=>'<option>'+x+'</option>').join('')}</datalist>
  <details class="card written" id="written"><summary>Spiega esercizio</summary>
  <p class="muted">Descrivi l’esercizio come lo spiegheresti in campo. La lavagna usa giocatori, palloni e attrezzi già posati. Se ce n’è più di uno, puoi indicare il numero.</p>
  <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Fa slalom tra i coni, riceve palla dal mister dentro il cerchio e tira in porta."></textarea></label>
@@ -773,13 +778,23 @@ export function openBoard(host, db, profile, mark) {
  <div class="muted">Tocca il campo per inserire. Trascina per spostare. Usa due dita per ingrandire e spostare la vista.</div>
  </div></div></div>
  <dialog id="archive"><div class="row spread"><h2>Le mie sedute</h2>${B('closeArchive', 'Chiudi')}</div><div id="records"></div></dialog>
+ <dialog id="exerciseArchive" aria-labelledby="exerciseArchiveTitle">
+ <div class="picker-head">
+ <div class="row spread"><h2 id="exerciseArchiveTitle">Aggiungi da archivio</h2>${B('closeExerciseArchive','Chiudi')}</div>
+ <p class="muted" id="exerciseArchiveHelp">Scegli una seduta già salvata. Copi solo l’esercizio che selezioni.</p>
+ <button type="button" data-b="exerciseBack" id="exerciseBack" hidden>← Tutte le sedute</button>
+ <label id="exerciseSearch" hidden>Cerca per nome o categoria<input id="exerciseQuery" type="search" autocomplete="off"></label>
+ </div>
+ <p id="exerciseSource" hidden></p><p id="exerciseLibraryStatus" role="status" aria-live="polite"></p>
+ <div id="exerciseRecords"></div><button type="button" data-b="exerciseMore" id="browseMore" hidden>Carica altre sedute</button>
+ </dialog>
  <dialog id="show"><div class="row spread"><div class="grow"><div class="cap" id="showSession"></div><strong id="showTitle"></strong><small id="showContext"></small></div><select id="showDrill" aria-label="Passa a un altro esercizio" style="width:auto;max-width:100%"></select>${B('arrows', 'Frecce', 'active')}${B('byStep', 'Per fase')}${B('closeShow', 'Esci')}</div></dialog>`;
   const grass = $('#grass'),
     canvas = $('#actors'),
     field = $('.field'),
     deck = $('.deck'),
     show = $('#show'),
-    archive = $('#archive');
+    archive = $('#archive'), exerciseArchive = $('#exerciseArchive');
   btn('undo').setAttribute('aria-label', 'Annulla');
   btn('redo').setAttribute('aria-label', 'Ripristina');
   const g = grass.getContext('2d'),
@@ -1757,6 +1772,44 @@ export function openBoard(host, db, profile, mark) {
     $('.shell').inert = value;
     $('#records').inert = value;
   }
+  async function exportPdf(whole){
+    const indices=whole?doc.drills.map((d,i)=>i):[di];
+    if(whole&&(!doc.title.trim()||!doc.category.trim())){
+      $('#session').open=true;$(doc.title.trim()?'#sessionCategory':'#name').focus();
+      return status('Indica nome e categoria della seduta prima di esportare il PDF.');
+    }
+    const incomplete=indices.find(i=>!doc.drills[i].title?.trim()||!doc.drills[i].category?.trim());
+    if(incomplete!==undefined){
+      clear();di=incomplete;si=-1;refresh();$('#drillDetails').open=true;
+      $(D().title?.trim()?'#exerciseCategory':'#title').focus();
+      return status('Completa nome e categoria dell’esercizio '+(di+1)+' per esportare.');
+    }
+    pause();lock(true);status('Preparazione del PDF…');
+    try{
+      const payload={whole,session:{title:doc.title,category:doc.category,day:doc.day},exercises:indices.map(i=>{
+        const d=doc.drills[i], first=compile(d).frames.find(f=>f.paths.size);
+        const title=d.title.trim(),category=d.category.trim(),notes=d.notes;
+        const actorLabel=id=>{const o=d.items.find(m=>m.id===id);return o?names[o.kind]+' '+displayNumber(o,d.items):'';};
+        return {title,category,notes,minutes:limit(Math.round(Number(d.minutes)||10),1,180),
+          items:d.items.filter(o=>!o.introduced).map(o=>({kind:o.kind,label:names[o.kind],num:displayNumber(o,d.items),x:o.x,y:o.y,angle:o.angle,scale:o.scale})),
+          paths:first?[...first.paths].map(([a,l])=>({kind:a.k,points:Array.from({length:17},(_,j)=>l.at(j/16))})):[],
+          phases:d.steps.map((phase,i)=>{
+            const description=phase.actions.map(a=>[actorLabel(a.who),names[a.k]||a.k,a.target?('→ '+actorLabel(a.target)):''].filter(Boolean).join(' ')).join(' · ');
+            return phase.cue?.trim()||description||'Fase '+(i+1)+' da completare';
+          })
+        };
+      })};
+      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=1');
+      const bytes=await makeCoachPdf(payload);
+      const filename=(whole?doc.title:D().title).trim().replace(/[\\/:*?"<>|]+/g,'-').slice(0,100)||'allenamento';
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      const link=document.createElement('a');link.href=url;link.download=filename+'.pdf';document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),120000);
+      status(whole?'PDF della seduta pronto.':'PDF dell’esercizio pronto.');
+    }catch{
+      status('Non riesco a creare il PDF. Controlla la connessione e riprova.');
+    }finally{lock(false);}
+  }
   async function save(copy = false) {
     if (!doc.title.trim() || !doc.day) {
       $('#session').open = true;
@@ -1837,6 +1890,113 @@ export function openBoard(host, db, profile, mark) {
       records.textContent = 'Archivio non disponibile. Riprova.';
     }
   }
+  let exerciseTicket=0, exerciseSessions=[], exerciseRows=[], pickedSession=null, exerciseOffset=0, exerciseHasMore=false, exerciseBusy=false;
+  const exerciseNotice=message=>{$('#exerciseLibraryStatus').textContent=message;};
+  function renderExerciseLibrary(){
+    const drillView=!!pickedSession, list=$('#exerciseRecords'), query=searchKey($('#exerciseQuery').value);
+    $('#exerciseBack').hidden=!drillView;
+    $('#exerciseSource').hidden=!drillView;
+    $('#exerciseSource').textContent=pickedSession?.title||'';
+    $('#exerciseSearch').hidden=!drillView;
+    $('#exerciseArchiveHelp').textContent=drillView
+      ? 'La copia mantiene campo, azioni, durata e note. L’originale non cambia.'
+      : 'Scegli una seduta già salvata. Copi solo l’esercizio che selezioni.';
+    $('#browseMore').hidden=drillView||!exerciseHasMore;
+    $('#browseMore').disabled=exerciseBusy;
+    list.replaceChildren();
+    const make=(title, detail, action, label)=>{
+      const row=document.createElement('div'), content=document.createElement('div'), name=document.createElement('strong'), sub=document.createElement('small'), button=document.createElement('button');
+      row.className='record row'; name.textContent=title; sub.textContent=detail;
+      button.type='button';button.className='active';button.dataset.b=action;button.textContent=label;button.disabled=exerciseBusy;
+      button.setAttribute('aria-label',label+': '+title);
+      content.append(name,sub);row.append(content,button);list.append(row);
+    };
+    if(drillView){
+      if(exerciseBusy)return;
+      exerciseRows.forEach((d,i)=>{
+        const title=(typeof d.title==='string'&&d.title.trim())||'Esercizio '+(i+1), category=(typeof d.category==='string'&&d.category.trim())||'Categoria da completare';
+        if(!query||searchKey(title+' '+category).includes(query))
+          make(title,[category,Number.isFinite(d.minutes)?d.minutes+' min':''].filter(Boolean).join(' · '),'insertExercise:'+i,'Aggiungi');
+      });
+      if(!list.children.length)exerciseNotice(query?'Nessun esercizio corrisponde alla ricerca.':'Questa seduta non contiene esercizi da aggiungere.');
+      else exerciseNotice('');
+    }else{
+      exerciseSessions.forEach((r,i)=>{
+        make(r.title||'Seduta senza nome',[r.category,r.day?.split('-').reverse().join('/')].filter(Boolean).join(' · '),'browseExercises:'+i,'Scegli');
+      });
+    }
+  }
+  async function fetchExerciseSessions(){
+    const ticket=++exerciseTicket;
+    exerciseBusy=true;exerciseNotice('Caricamento delle sedute…');renderExerciseLibrary();
+    try{
+      const {data,error}=await db.from(table).select('id,title,day,category:drills->0->>sessionCategory')
+        .order('day',{ascending:false}).order('edited_at',{ascending:false}).order('id').range(exerciseOffset,exerciseOffset+savedBatch-1);
+      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
+      if(error||!Array.isArray(data))throw error||new Error('archive');
+      const known=new Set(exerciseSessions.map(r=>r.id));
+      exerciseSessions.push(...data.filter(r=>!known.has(r.id)));
+      exerciseOffset+=data.length;exerciseHasMore=data.length===savedBatch;
+      exerciseNotice(exerciseSessions.length?'':'Non ci sono ancora sedute salvate. Salva una seduta per riutilizzarne gli esercizi.');
+    }catch{
+      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
+      exerciseHasMore=true;exerciseNotice('Non riesco a caricare le sedute. Riprova con «Carica altre sedute».');
+    }finally{
+      if(ticket===exerciseTicket&&exerciseArchive.open){exerciseBusy=false;renderExerciseLibrary();}
+    }
+  }
+  function openExerciseLibrary(){
+    pause();
+    exerciseOffset=0;exerciseSessions=[];exerciseRows=[];pickedSession=null;exerciseHasMore=false;
+    $('#exerciseQuery').value='';
+    if(!exerciseArchive.open)exerciseArchive.showModal();
+    return fetchExerciseSessions();
+  }
+  exerciseArchive.addEventListener('close',()=>{if(!exerciseArchive.open){exerciseTicket++;exerciseBusy=false;}});
+  async function browseExercises(i){
+    const row=exerciseSessions[i];
+    if(!row||exerciseBusy)return;
+    const ticket=++exerciseTicket;
+    pickedSession=row;exerciseRows=[];exerciseBusy=true;$('#exerciseQuery').value='';
+    exerciseNotice('Caricamento degli esercizi…');renderExerciseLibrary();
+    let failure=false;
+    try{
+      const {data,error}=await db.from(table).select('drills').eq('id',row.id).single();
+      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
+      if(error||!Array.isArray(data?.drills))throw error||new Error('drills');
+      exerciseRows=data.drills.filter(d=>d&&Array.isArray(d.items)&&Array.isArray(d.steps)).slice(0,40);
+    }catch{
+      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
+      failure=true;
+    }finally{
+      if(ticket===exerciseTicket&&exerciseArchive.open){
+        exerciseBusy=false;renderExerciseLibrary();
+        if(failure)exerciseNotice('Non riesco ad aprire questa seduta. Torna all’elenco per riprovare.');
+        else $('#exerciseQuery').focus({preventScroll:true});
+      }
+    }
+  }
+  function insertExercise(i){
+    if(exerciseBusy||!pickedSession||!exerciseRows[i])return;
+    const replace=doc.drills.length===1 && Object.keys(drill()).every(key=>JSON.stringify(D()[key])===JSON.stringify(drill()[key]))&&!D().instructionSource;
+    if(!replace&&doc.drills.length>=40){exerciseNotice('Questa seduta ha già 40 esercizi. Rimuovine uno prima di aggiungerne un altro.');return;}
+    const source=exerciseRows[i];
+    const next=structuredClone({...drill(), title:typeof source.title==='string'?source.title.slice(0,80):'', category:typeof source.category==='string'?source.category.slice(0,60):'', notes:typeof source.notes==='string'?source.notes.slice(0,2000):'', minutes:limit(Math.round(Number(source.minutes)||10),1,180), lines:source.lines==='plain'?'plain':'full', items:source.items,steps:source.steps,instructionSource:typeof source.instructionSource==='string'?source.instructionSource.slice(0,1400):''});
+    try{
+      if(next.items.length>90||next.steps.length>100)throw new Error('incompatible');
+      compile(next);
+    }catch{
+      exerciseNotice('Questo esercizio non è compatibile con la lavagna attuale. L’originale non è stato modificato.');return;
+    }
+    snapshot();
+    if(replace)doc.drills[0]=next;
+    else doc.drills.splice(++di,0,next);
+    si=-1;clear();exerciseArchive.close();refresh();fit(false);
+    if(!next.title.trim()||!next.category.trim()){
+      $('#drillDetails').open=true;$(next.title.trim()?'#exerciseCategory':'#title').focus();
+      status('Esercizio copiato. Completa nome e categoria, poi salva la seduta.');
+    }else status('Esercizio aggiunto. Premi Salva per conservarlo nella seduta.');
+  }
   async function archived(cmd) {
     const [op, id, revision] = cmd.split(':');
     if (op === 'open' && dirty && !confirm('Lasciare le modifiche non salvate?')) return;
@@ -1869,6 +2029,7 @@ export function openBoard(host, db, profile, mark) {
   }
   root.addEventListener('input', (e) => {
     const { id, value } = e.target;
+    if (id === 'exerciseQuery')return renderExerciseLibrary();
     if (id === 'writtenText') {
       if (voice) finishVoice(voice,'',true);
       resetWritten();
@@ -1952,6 +2113,15 @@ export function openBoard(host, db, profile, mark) {
     if (k === 'closeShow') return show.close();
     if (k === 'closeArchive') return archive.close();
     if (k === 'library') return library();
+    if(k==='pdfSession'||k==='pdfExercise')return exportPdf(k==='pdfSession');
+    if(k==='exerciseLibrary')return openExerciseLibrary();
+    if(k==='closeExerciseArchive')return exerciseArchive.close();
+    if(k==='exerciseBack'){
+      exerciseTicket++;exerciseBusy=false;pickedSession=null;exerciseRows=[];exerciseNotice('');return renderExerciseLibrary();
+    }
+    if(k==='exerciseMore'&&!exerciseBusy)return fetchExerciseSessions();
+    if(k.startsWith('browseExercises:'))return browseExercises(Number(k.split(':')[1]));
+    if(k.startsWith('insertExercise:'))return insertExercise(Number(k.split(':')[1]));
     if (k === 'save' || k === 'copy') return save(k === 'copy');
     if (k.startsWith('open:') || k.startsWith('del:')) return archived(k);
     if (k === 'new') {
