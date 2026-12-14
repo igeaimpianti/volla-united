@@ -1792,14 +1792,19 @@ export function openBoard(host, db, profile, mark) {
         const actorLabel=id=>{const o=d.items.find(m=>m.id===id);return o?names[o.kind]+' '+displayNumber(o,d.items):'';};
         return {title,category,notes,minutes:limit(Math.round(Number(d.minutes)||10),1,180),
           items:d.items.filter(o=>!o.introduced).map(o=>({kind:o.kind,label:names[o.kind],num:displayNumber(o,d.items),x:o.x,y:o.y,angle:o.angle,scale:o.scale})),
-          paths:first?[...first.paths].map(([a,l])=>({kind:a.k,points:Array.from({length:17},(_,j)=>l.at(j/16))})):[],
+          paths:first?[...first.paths].map(([a,l])=>{
+            // Draw the same route as the animation, with points close enough
+            // to trace each side of the obstacles at A4 scale.
+            const count=Math.max(16,Math.min(256,Math.ceil(l.length/3)));
+            return {kind:a.k,points:Array.from({length:count+1},(_,j)=>l.at(j/count))};
+          }):[],
           phases:d.steps.map((phase,i)=>{
             const description=phase.actions.map(a=>[actorLabel(a.who),names[a.k]||a.k,a.target?('→ '+actorLabel(a.target)):''].filter(Boolean).join(' ')).join(' · ');
             return phase.cue?.trim()||description||'Fase '+(i+1)+' da completare';
           })
         };
       })};
-      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=1');
+      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=2');
       const bytes=await makeCoachPdf(payload);
       const filename=(whole?doc.title:D().title).trim().replace(/[\\/:*?"<>|]+/g,'-').slice(0,100)||'allenamento';
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));

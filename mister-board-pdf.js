@@ -33,7 +33,7 @@ function wrap(value,font,size,max){
 }
 export async function makeCoachPdf({session,exercises,whole=false},dependency){
   if(!exercises.length)throw new RangeError('Seleziona almeno un esercizio.');
-  const {PDFDocument,StandardFonts,rgb}=dependency||await import('https://esm.sh/pdf-lib@1.17.1');
+  const {PDFDocument,StandardFonts,rgb,LineCapStyle}=dependency||await import('https://esm.sh/pdf-lib@1.17.1');
   const doc=await PDFDocument.create();
   const response=await fetch(new URL('./mvp-crest.png',import.meta.url),{credentials:'same-origin'});
   if(!response.ok)throw new Error('Logo non disponibile');
@@ -104,11 +104,17 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
     for(const x of [left+10,left+fw-73])page.drawRectangle({x,y:bottom+fh/2-53,width:63,height:106,borderColor:c.lines,borderWidth:.85});
     for(const p of d.paths){
       const color=p.kind==='shot'?c.red:p.kind==='pass'?c.blue:c.amber;
-      const coords=p.points.map(to);
-      for(let j=1;j<coords.length;j++){const a=coords[j-1],b=coords[j];line(a.x,a.z,b.x,b.z,color,1.35);}
-      const b=coords.at(-1),a=coords.at(-3),theta=Math.atan2(b.z-a.z,b.x-a.x);
-      if(Math.hypot(b.x-coords[0].x,b.z-coords[0].z)<3)continue;
-      for(const off of [-.47,.47])line(b.x,b.z,b.x-7*Math.cos(theta+off),b.z-7*Math.sin(theta+off),color,1.35);
+      const coords=p.points.map(to).filter((v,i,all)=>!i||Math.hypot(v.x-all[i-1].x,v.z-all[i-1].z)>.02);
+      if(coords.length<2)continue;
+      const svg=coords.map(({x,z},i)=>(i?'L':'M')+x.toFixed(2)+' '+(-z).toFixed(2)).join(' ');
+      const style={x:0,y:0,borderLineCap:LineCapStyle.Round};
+      page.drawSvgPath(svg,{...style,borderColor:c.white,borderWidth:3,borderOpacity:.9});
+      page.drawSvgPath(svg,{...style,borderColor:color,borderWidth:1.55,
+        borderDashArray:p.kind==='pass'?[4,2.4]:undefined});
+      const tip=coords.at(-1), from=coords.slice(0,-1).reverse().find(a=>Math.hypot(tip.x-a.x,tip.z-a.z)>5);
+      if(!from)continue;
+      const theta=Math.atan2(tip.z-from.z,tip.x-from.x);
+      for(const off of [-.47,.47])line(tip.x,tip.z,tip.x-7*Math.cos(theta+off),tip.z-7*Math.sin(theta+off),color,1.55);
     }
     for(const m of d.items){
       const p=to(m);
@@ -136,10 +142,12 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
       }
     }
     y=bottom-17;
-    txt(d.paths.length?'Prima fase illustrata  ·  Conduzione/corsa':'Disposizione di partenza',margin,y,9,false,c.slate);
+    txt(d.paths.length?'Prima fase illustrata':'Disposizione di partenza',margin,y,9,false,c.slate);
     if(d.paths.length){
-      line(margin+193,y+3,margin+205,y+3,c.blue,1.2);txt('Passaggio',margin+210,y,9,false,c.slate);
-      line(margin+266,y+3,margin+278,y+3,c.red,1.2);txt('Tiro',margin+283,y,9,false,c.slate);
+      line(margin+110,y+3,margin+122,y+3,c.amber,1.55);txt('Corsa / conduzione',margin+127,y,9,false,c.slate);
+      for(let j=0;j<3;j++)line(margin+221+j*5,y+3,margin+224+j*5,y+3,c.blue,1.55);
+      txt('Passaggio',margin+237,y,9,false,c.slate);
+      line(margin+294,y+3,margin+306,y+3,c.red,1.55);txt('Tiro',margin+311,y,9,false,c.slate);
     }
     y-=28;
   }
