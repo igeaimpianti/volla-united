@@ -116,46 +116,73 @@ function path(a, b, c) {
 function buildDuel({red,blue,positions,fieldGoal,ballId}) {
   const B0=positions.get(blue.id), R0=positions.get(red.id);
   if(!B0 || !R0 || !fieldGoal || !ballId)throw new RangeError('Serve un pallone del Blu e una porta per l’uno contro uno.');
-  if(dist(B0,R0)<46)throw new RangeError('I due giocatori si sovrappongono all’inizio del duello. Distanziali per creare l’uno contro uno.');
+  const gap=dist(B0,R0);
+  if(gap<46)throw new RangeError('I due giocatori si sovrappongono all’inizio del duello. Distanziali per creare l’uno contro uno.');
+  const delta=(p,q)=>({x:q.x-p.x,y:q.y-p.y});
+  const dot=(u,v)=>u.x*v.x+u.y*v.y;
   const unit=(p,q)=>{const l=dist(p,q)||1;return {x:(q.x-p.x)/l,y:(q.y-p.y)/l};};
-  const move=(p,v,n)=>point(p.x+v.x*n,p.y+v.y*n);
-  const approach=unit(B0,R0);
-  const side={x:-approach.y,y:approach.x};
-  const targetAxis=unit(R0,fieldGoal);
-  const forwardAlong=approach.x*targetAxis.x+approach.y*targetAxis.y;
-  const towardGoal=forwardAlong<-.55 ? approach : targetAxis;
-  const forward=unit({x:0,y:0},{x:approach.x+towardGoal.x*.38,y:approach.y+towardGoal.y*.38});
+  const move=(p,v,n)=>({x:p.x+v.x*n,y:p.y+v.y*n});
+  const axis=unit(B0,R0);
+  const side={x:-axis.y,y:axis.x};
+  const towardBall={x:-axis.x,y:-axis.y};
+  const inside = p => p.x>=26 && p.x<=W-26 && p.y>=26 && p.y<=H-26;
   const name=o=>names[o.kind]+' '+o.num;
-  const phases=[];
-  let R=R0, B=B0;
-  if(dist(B0,R0)>126){
-    R=move(R0,approach,-Math.min(32,(dist(B0,R0)-114)*.24));
-    B=move(R,approach,-91);
-    const actions=[{k:'carry',who:blue.id,ballId,to:B}];
-    if(dist(R,R0)>8)actions.push({k:'run',who:red.id,to:R});
-    phases.push({seconds:0,cue:name(blue)+' attacca; '+name(red)+' accorcia',actions});
-  }
   let best=null;
-  for(const sign of [-1,1]) for(const radius of [92,111,132]){
-    const bend=point(R.x+side.x*radius*sign,R.y+side.y*radius*sign);
-    const out=point(R.x+forward.x*82+side.x*sign*42,R.y+forward.y*82+side.y*sign*42);
-    const redOut=point(R.x-side.x*sign*23-approach.x*10,R.y-side.y*sign*23-approach.y*10);
-    if(dist(B,out)<56 || dist(R,bend)<75 || dist(out,redOut)<60)continue;
-    const dribble=path(B,out,bend), close=path(R,redOut);
-    let collision=false;
-    for(let i=0;i<=24;i++)if(dist(dribble.at(i/24),close.at(i/24))<44){collision=true;break;}
-    if(collision)continue;
-    const score=dist(out,fieldGoal)+dribble.length*.15;
-    if(!best||score<best.score)best={score,bend,out,redOut};
+  for(const sign of [-1,1]) for(const advance of [62,82,102]) for(const width of [66,91,117]){
+    // One forward route: approach, go around the pressing player, finish in shooting space.
+    const out=move(move(R0,axis,advance),side,sign*width*.43);
+    if(!inside(out))continue;
+    for(const flex of [0.63,.88,1.12]){
+      const blueBend=move(move(B0,axis,(gap+advance)*.50),side,sign*width*flex);
+      if(!inside(blueBend))continue;
+      const bp=path(B0,out,blueBend);
+      const blu=Array.from({length:25},(_,i)=>bp.at(i/24));
+      if(blu.slice(1).some((p,i)=>dot(delta(blu[i],p),axis)<0.2))continue;
+      const runIn=unit(blu[21],out);
+      const lineToGoal=unit(out,fieldGoal);
+      for(const trail of [58,72,89]) for(const shoulder of [23,45,65]){
+        // Finish on the inside shoulder and still facing the Blue runner, not moving away.
+        const redOut=move(move(out,runIn,-trail),side,-shoulder*sign);
+        if(!inside(redOut))continue;
+        for(const depth of [42,64,86,110,134]){
+          const redBend=move(move(R0,towardBall,Math.min(depth,gap*.38)),side,sign*8);
+          if(!inside(redBend))continue;
+          const rp=path(R0,redOut,redBend);
+          if(rp.length>bp.length*1.25 || rp.length<35)continue;
+          const closing=dot(unit(R0,rp.at(.10)),towardBall);
+          const earlyClose=gap-dist(rp.at(.16),B0);
+          if(closing<.65 || earlyClose<Math.min(18,gap*.14))continue;
+          const exitsTowardBall=dot(unit(rp.at(.90),redOut),unit(redOut,out));
+          if(exitsTowardBall<.35)continue;
+          let closest=Infinity, nearest=0;
+          for(let j=0;j<=24;j++){
+            const d=dist(blu[j],rp.at(j/24));
+            if(d<closest){closest=d;nearest=j;}
+            if(d<48)break;
+          }
+          if(closest<48||closest>124)continue;
+          if(gap>112 && (nearest<3||nearest>22))continue;
+          const goalCost=dist(out,fieldGoal)-dist(R0,fieldGoal);
+          // Prefer the side opening the shot, then minimize travel and keep a realistic duel gap.
+          const score=goalCost*.30 + bp.length*.31 + rp.length*.08 +
+            Math.abs(closest-63)*.85 - Math.min(earlyClose,32)*.46 - closing*13 - exitsTowardBall*9 - dot(runIn,lineToGoal)*16;
+          if(!best||score<best.score)best={score,blueBend,out,redBend,redOut,bp,rp};
+        }
+      }
+    }
   }
-  if(!best)throw new RangeError('Non c’è spazio per saltare il difensore: sposta la fine dello slalom più all’interno.');
-  phases.push({
-    seconds:0,cue:name(blue)+' salta '+name(red)+' in conduzione',
-    actions:[{k:'carry',who:blue.id,ballId,to:best.out,curve:best.bend},{k:'run',who:red.id,to:best.redOut}]
-  });
+  if(!best)throw new RangeError('Non c’è spazio per pressare e saltare il difensore: allontana le uscite degli slalom dal bordo.');
+  const phase={
+    seconds:Math.max(.85,Math.min(7,Math.max(best.bp.length/137,best.rp.length/154))),
+    cue:name(red)+' pressa subito · '+name(blue)+' lo supera e va al tiro',
+    actions:[
+      {k:'carry',who:blue.id,ballId,to:best.out,curve:best.blueBend},
+      {k:'run',who:red.id,to:best.redOut,curve:best.redBend,pace:1.55}
+    ]
+  };
   positions.set(blue.id,best.out);
   positions.set(red.id,best.redOut);
-  return phases;
+  return phase;
 }
 function joinSpeed(a, b) {
   if (!a || !b || dist(a.b, b.a) > 0.01) return 0;
@@ -859,7 +886,7 @@ export function openBoard(host, db, profile, mark) {
       btn('d' + di).offsetLeft - btn('d0').offsetLeft - 30,
     );
   }
-  let writtenDrill = null, voice = null;
+  let writtenDrill = null, voice = null, writtenFailure = null;
   const voiceFallback = 'Tocca il microfono della tastiera per dettare. Su iPhone, se non lo vedi: Impostazioni › Generali › Tastiera › Abilita dettatura.';
   function voiceNote(message) {
     const hint = $('#voiceHelp');
@@ -956,7 +983,8 @@ export function openBoard(host, db, profile, mark) {
     return {source,steps};
   }
   function writtenError(error, retry, fallback) {
-    resetWritten(error instanceof RangeError ? error.message : fallback);
+    const note=error instanceof RangeError ? error.message : fallback;
+    resetWritten(note+(writtenFailure===D()&&D().steps.length?' Il nuovo comando non è stato applicato.':''));
     if (!Array.isArray(error?.choices) || !error.choices.length) return;
     const field=$('#writtenText'), current=field.value, drill=D(), container=$('#writtenChoices');
     for (const option of error.choices) {
@@ -991,6 +1019,7 @@ export function openBoard(host, db, profile, mark) {
   function addWritten() {
     try {
       const {source,steps} = writtenSteps();
+      writtenFailure = null;
       snapshot();
       const start = D().steps.length;
       D().steps.push(...steps);
@@ -1005,6 +1034,8 @@ export function openBoard(host, db, profile, mark) {
       field.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
       play();
     } catch (e) {
+      if(running)pause();
+      writtenFailure = D();
       writtenError(e,addWritten,'Non riesco ad aggiungere l’esercizio. Riprova.');
     }
   }
@@ -1357,6 +1388,10 @@ export function openBoard(host, db, profile, mark) {
   }
   function play() {
     if (!plan.duration || running) return;
+    if (writtenFailure===D()){
+      resetWritten('Stai rivedendo la sequenza precedente. Il nuovo testo non è stato applicato.');
+      status('Riproduzione della sequenza precedente');
+    }
     if (time >= plan.duration) time = 0;
     preview = running = true;
     actor = null;
