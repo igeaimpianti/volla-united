@@ -4,9 +4,10 @@ const W = 640,
   limit = (x, a, b) => Math.max(a, Math.min(x, b)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const player = (o) => o && ['red', 'blue', 'keeper'].includes(o.kind);
-const moves = ['run', 'carry', 'pass', 'shot'],
-  withBall = (k) => k !== 'run',
-  travel = (k) => k === 'run' || k === 'carry';
+const stationKind = { slalom: 'cone', skip: 'ladder', hops: 'ring' };
+const moves = ['run', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
+  withBall = (k) => ['carry', 'pass', 'shot'].includes(k),
+  travel = (k) => k !== 'pass' && k !== 'shot';
 const names = {
   select: 'Sposta',
   red: 'Rosso',
@@ -20,6 +21,9 @@ const names = {
   ring: 'Cerchio',
   ladder: 'Scaletta',
   gate: 'Ostacolo',
+  slalom: 'Slalom',
+  skip: 'Skip',
+  hops: 'Salti nei cerchi',
   run: 'Corsa',
   carry: 'Conduzione',
   pass: 'Passaggio',
@@ -29,6 +33,9 @@ const tone = {
   red: '#ff3559',
   blue: '#3c9bff',
   keeper: '#ffd349',
+  slalom: '#ffd797',
+  skip: '#fff178',
+  hops: '#77efff',
   run: '#ffffff',
   carry: '#ffdb57',
   pass: '#67efff',
@@ -84,12 +91,113 @@ function stride(t, start, end) {
   const edge = (x, s) => s * x + ((v - s) * x * x) / (2 * w);
   return t < w ? edge(t, start) : t > 1 - w ? 1 - edge(1 - t, end) : (w * (start + v)) / 2 + (t - w) * v;
 }
+// The selected final marker sets the lane. Resolve equipment IDs again after dragging it.
+function stationTargets(items, kind, start, last) {
+  if (kind === 'skip') return [last.id];
+  const dx = last.x - start.x,
+    dy = last.y - start.y,
+    length = Math.hypot(dx, dy) || 1;
+  return items
+    .filter((o) => o.kind === stationKind[kind])
+    .map((o) => {
+      const x = o.x - start.x,
+        y = o.y - start.y;
+      return { o, along: (x * dx + y * dy) / length, side: Math.abs(x * dy - y * dx) / length };
+    })
+    .filter((v) => v.o === last || (v.along > 1 && v.along < length && v.side < 48))
+    .sort((a, b) => a.along - b.along)
+    .map((v) => v.o.id);
+}
+function exerciseRoute(action, start, objects) {
+  const stations = (action.stations || []).map((id) => objects.get(id)).filter(Boolean);
+  if (!stations.length) return path(start, action.to, action.curve);
+  const knots = [start],
+    rhythms = [];
+  function knot(p, beat) {
+    knots.push(point(p.x, p.y));
+    if (beat) rhythms.push(knots.length - 1);
+  }
+  const axis = (a, b) => {
+    const l = dist(a, b) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  };
+  const shift = (o, v, n) => ({ x: o.x + v.x * n, y: o.y + v.y * n });
+  if (action.k === 'skip') {
+    const o = stations[0],
+      theta = ((o.angle || 0) * Math.PI) / 180,
+      scale = o.scale || 1;
+    let v = { x: Math.sin(theta), y: -Math.cos(theta) };
+    if (dist(start, shift(o, v, -54 * scale)) > dist(start, shift(o, v, 54 * scale)))
+      v = { x: -v.x, y: -v.y };
+    for (let j = 0; j < 6; j++) knot(shift(o, v, (-45 + 18 * j) * scale), true);
+    knot(shift(o, v, 72 * scale));
+  } else if (action.k === 'hops') {
+    for (const o of stations) knot(o, true);
+  } else {
+    const v = axis(start, stations.at(-1)),
+      side = { x: -v.y, y: v.x };
+    stations.forEach((o, i) => knot(shift(o, side, (i % 2 ? -1 : 1) * (28 + 16 * (o.scale || 1))), true));
+    knot(shift(stations.at(-1), v, 48));
+  }
+  const pts = [start],
+    lengths = [0],
+    atKnot = [0];
+  for (let i = 0; i < knots.length - 1; i++) {
+    const a = knots[Math.max(0, i - 1)],
+      b = knots[i],
+      c = knots[i + 1],
+      d = knots[Math.min(knots.length - 1, i + 2)];
+    for (let j = 1; j <= 16; j++) {
+      const t = j / 16;
+      const coord = (k) =>
+        action.k !== 'slalom'
+          ? lerp(b[k], c[k], t)
+          : 0.5 *
+            (2 * b[k] +
+              (-a[k] + c[k]) * t +
+              (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t +
+              (-a[k] + 3 * b[k] - 3 * c[k] + d[k]) * t * t * t);
+      const p = point(coord('x'), coord('y'));
+      lengths.push(lengths.at(-1) + dist(pts.at(-1), p));
+      pts.push(p);
+    }
+    atKnot.push(lengths.at(-1));
+  }
+  const length = lengths.at(-1) || 0.001,
+    beats = [0, ...rhythms.map((i) => atKnot[i] / length), 1];
+  return {
+    a: start,
+    b: pts.at(-1),
+    length,
+    beats,
+    at(t) {
+      const distance = limit(t, 0, 1) * length;
+      let lo = 0,
+        hi = pts.length - 1;
+      while (hi - lo > 1) {
+        let m = (lo + hi) >> 1;
+        if (lengths[m] < distance) lo = m;
+        else hi = m;
+      }
+      const f = (distance - lengths[lo]) / (lengths[hi] - lengths[lo] || 1);
+      return { x: lerp(pts[lo].x, pts[hi].x, f), y: lerp(pts[lo].y, pts[hi].y, f) };
+    },
+  };
+}
+function pickBall(balls, action, origin, used) {
+  const free = balls.filter((b) => !used.has(b.id) && (!b.owner || b.owner === action.who));
+  if (action.ballId) return free.find((b) => b.id === action.ballId);
+  return (
+    free.find((b) => b.owner === action.who) ||
+    free.reduce((best, b) => (!best || dist(b, origin) < dist(best, origin) ? b : best), null)
+  );
+}
 function compile(d) {
   const pos = new Map(d.items.map((o) => [o.id, o]));
   const first = d.steps.flatMap((s) => s.actions).find((a) => withBall(a.k));
-  const loose = d.items.find((o) => o.kind === 'ball');
-  let owner = first?.who,
-    sphere = pos.get(owner) || loose;
+  let balls = d.items.filter((o) => o.kind === 'ball').map((o) => ({ ...o, owner: null }));
+  if (!balls.length && first) balls = [{ ...pos.get(first.who), id: 'auto', owner: first.who }];
+  const initialBalls = balls;
   const frames = [],
     tracks = new Map();
   let clock = 0;
@@ -97,21 +205,31 @@ function compile(d) {
     const before = new Map(pos),
       paths = new Map();
     for (const a of s.actions.filter((a) => travel(a.k))) {
-      const line = path(before.get(a.who), a.to, a.curve);
+      const line = stationKind[a.k]
+        ? exerciseRoute(a, before.get(a.who), before)
+        : path(before.get(a.who), a.to, a.curve);
       paths.set(a, line);
-      pos.set(a.who, a.to);
+      pos.set(a.who, line.b);
     }
-    const kick = s.actions.find((a) => withBall(a.k));
+
     for (const a of s.actions.filter((a) => !travel(a.k)))
       paths.set(a, path(before.get(a.who), pos.get(a.target) || a.to, a.curve));
     const length = Math.max(
       500,
       ...s.actions.map(
-        (a) => (paths.get(a).length * 1000) / { run: 135, carry: 108, pass: 303, shot: 445 }[a.k],
+        (a) =>
+          (paths.get(a).length * 1000) /
+          { run: 135, carry: 108, pass: 303, shot: 445, slalom: 120, skip: 85, hops: 100 }[a.k],
       ),
     );
     const duration = s.seconds ? s.seconds * 1000 : limit(length, 850, 9000);
-    const conflict = kick && owner && kick.who !== owner;
+    const kicks = new Map();
+    let conflict = false;
+    for (const action of s.actions.filter((a) => withBall(a.k))) {
+      const ball = pickBall(balls, action, before.get(action.who), kicks);
+      if (ball) kicks.set(ball.id, action);
+      else conflict = true;
+    }
     const f = {
       conflict,
       index: frames.length,
@@ -119,9 +237,8 @@ function compile(d) {
       after: new Map(pos),
       paths,
       s,
-      owner,
-      sphere,
-      kick,
+      balls,
+      kicks,
       start: clock,
       duration,
       end: clock + duration,
@@ -139,9 +256,13 @@ function compile(d) {
       }
       tracks.set(a.who, { line, duration, time: f.end });
     }
-    if (kick) owner = kick.k === 'carry' ? kick.who : kick.target;
-    sphere = pos.get(owner) || (kick ? paths.get(kick).b : sphere);
-    f.finish = sphere;
+    balls = balls.map((b) => {
+      const a = kicks.get(b.id),
+        owner = a ? (a.k === 'carry' ? a.who : a.target) : b.owner;
+      const p = pos.get(owner) || (a ? paths.get(a).b : b);
+      return { id: b.id, owner, x: p.x, y: p.y };
+    });
+    f.afterBalls = balls;
     frames.push(f);
     clock = f.end;
   }
@@ -150,17 +271,31 @@ function compile(d) {
     duration: clock,
     initial: frames[0]?.before || pos,
     final: pos,
-    ball: sphere,
-    firstBall: frames[0]?.sphere || sphere,
+    initialBalls,
+    finalBalls: balls,
   };
 }
 function sample(f, t) {
   const pos = new Map(f.before);
   for (const [a, line] of f.paths) if (travel(a.k)) pos.set(a.who, line.at(stride(t, line.start, line.end)));
-  const k = f.kick;
-  let ball = pos.get(f.owner) || f.sphere;
-  if (k) ball = k.k === 'carry' ? pos.get(k.who) : f.paths.get(k).at(t * (1.22 - 0.22 * t));
-  return { pos, ball };
+  const balls = f.balls.map((b) => {
+    const a = f.kicks.get(b.id),
+      ownerPos = pos.get(b.owner);
+    if (!a) return { ...b, ...(ownerPos ? { x: ownerPos.x, y: ownerPos.y + 30 } : {}) };
+    const origin = f.before.get(a.who);
+    const start = b.owner ? { x: origin.x, y: origin.y + 30 } : b;
+    const dest = a.k === 'carry' ? pos.get(a.who) : f.paths.get(a).at(t * (1.22 - 0.22 * t));
+    const grip = a.k === 'carry' ? 1 : Math.max(1 - 5 * t, a.target ? 5 * t - 4 : 0, 0);
+    const blend = limit(t * 7, 0, 1),
+      smooth = blend * blend * (3 - 2 * blend);
+    return {
+      id: b.id,
+      x: lerp(start.x, dest.x, smooth),
+      y: lerp(start.y, dest.y + 30 * grip, smooth),
+      spin: t * f.paths.get(a).length * 2,
+    };
+  });
+  return { pos, balls };
 }
 const uid = () => crypto.randomUUID();
 const drill = () => ({ title: '', minutes: 10, notes: '', items: [], steps: [], lines: 'full' });
@@ -317,13 +452,29 @@ function marker(o) {
     c.fillStyle = k === 'keeper' ? '#291903' : 'white';
     c.fillText(o.num, 0, 0, 40);
   } else if (k === 'ball') {
-    circle(c, 1, 3, 14, '#02261e66');
-    circle(c, 0, 0, 13, 'white', '#122435', 1.5);
-    for (let i = 0; i < 5; i++) {
-      circle(c, 0, -10, 2.7, '#122435');
-      c.rotate((Math.PI * 2) / 5);
+    circle(c, 1, 3, 17, '#08231e88');
+    const skin = c.createRadialGradient(-5, -7, 1, 1, 1, 17);
+    skin.addColorStop(0, '#fff');
+    skin.addColorStop(0.67, '#f2f6fd');
+    skin.addColorStop(1, '#93a8ba');
+    circle(c, 0, 0, 16, skin, '#173044', 1.3);
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.moveTo(-2, -3);
+      c.bezierCurveTo(1, -12, 8, -15, 13, -8);
+      c.quadraticCurveTo(7, -10, 5, -2);
+      c.closePath();
+      c.fillStyle = '#192e59';
+      c.fill();
+      c.beginPath();
+      c.moveTo(3, -4);
+      c.quadraticCurveTo(8, -13, 13, -7);
+      c.lineTo(10, -6);
+      c.quadraticCurveTo(7, -7, 5, -2);
+      c.fillStyle = i === 1 ? '#ff8b38' : '#4bd9f4';
+      c.fill();
+      c.rotate((2 * Math.PI) / 3);
     }
-    circle(c, 0, 0, 4.7, '#122435');
   } else if (k === 'goal') {
     c.fillStyle = '#132b3580';
     c.fillRect(-52, -17, 104, 34);
@@ -541,7 +692,15 @@ export function openBoard(host, db, profile, mark) {
     return (
       label(a.who) +
       ' · ' +
-      { run: 'corri', pass: 'passa a ' + label(a.target), shot: 'tira', carry: 'guida la palla' }[a.k]
+      {
+        slalom: 'slalom tra i coni',
+        skip: 'skip sulla scaletta',
+        hops: 'salta nei cerchi',
+        run: 'corri',
+        pass: 'passa a ' + label(a.target),
+        shot: 'tira',
+        carry: 'guida la palla',
+      }[a.k]
     );
   }
   function updateHead() {
@@ -578,7 +737,20 @@ export function openBoard(host, db, profile, mark) {
       .map((k) => B('t-' + k, glyph(k) + names[k], tool === k ? 'active' : ''))
       .join('');
     const left = $('#fast').scrollLeft;
-    $('#fast').innerHTML = ['select', 'red', 'blue', 'run', 'pass', 'carry', 'shot', 'disc']
+    $('#fast').innerHTML = [
+      'select',
+      'red',
+      'blue',
+      'ball',
+      'run',
+      'pass',
+      'slalom',
+      'skip',
+      'hops',
+      'carry',
+      'shot',
+      'disc',
+    ]
       .map((k) => B('t-' + k, names[k], tool === k ? 'on' : ''))
       .join('');
     $('#fast').scrollLeft = left;
@@ -595,14 +767,19 @@ export function openBoard(host, db, profile, mark) {
           : o.kind === 'ball'
             ? ''
             : B('rotate', '↻ 15°') + B('sizeDown', '−') + B('sizeUp', '＋')) +
-        (o.kind === 'ball' ? '' : B('clone', 'Duplica')) +
+        B('clone', 'Duplica') +
         B('remove', 'Elimina', 'danger');
     hint(
       moves.includes(tool)
         ? actor
           ? label(actor) +
             ' → ' +
-            (tool === 'pass' ? 'tocca il compagno che riceve.' : 'tocca la destinazione sul campo.')
+            ({
+              slalom: 'tocca l’ultimo cono della fila.',
+              skip: 'tocca la scaletta.',
+              hops: 'tocca l’ultimo cerchio della fila.',
+            }[tool] ||
+              (tool === 'pass' ? 'tocca il compagno che riceve.' : 'tocca la destinazione sul campo.'))
           : 'Tocca il giocatore per iniziare.'
         : tool === 'select'
           ? D().items.length
@@ -657,9 +834,7 @@ export function openBoard(host, db, profile, mark) {
     $('#warning').textContent = conflict
       ? 'Fase ' +
         (conflict.index + 1) +
-        ': la palla è di ' +
-        label(conflict.owner) +
-        '. Correggi il passaggio prima di avviare.'
+        ': aggiungi un pallone libero o modifica il giocatore che esegue il passaggio.'
       : '';
     btn('undo').disabled = !undo.length;
     btn('redo').disabled = !redo.length;
@@ -721,7 +896,7 @@ export function openBoard(host, db, profile, mark) {
     c.lineTo(-18, -10);
     c.fill();
     c.restore();
-    if (edit && active) {
+    if (edit && active && !stationKind[a.k]) {
       const p = a.curve || l.at(0.5);
       circle(c, p.x, p.y, 13, '#0e2031', color, 3);
       circle(c, p.x, p.y, 5, color);
@@ -735,11 +910,14 @@ export function openBoard(host, db, profile, mark) {
     base(c);
     let f = preview ? current() : frame(),
       pos = positions(),
-      ball = f?.sphere || (moves.includes(tool) ? plan.ball : plan.firstBall),
+      balls = (f?.balls || (moves.includes(tool) ? plan.finalBalls : plan.initialBalls)).map((b) => ({
+        ...b,
+        y: b.y + (b.owner ? 30 : 0),
+      })),
       t = 0;
     if (preview && f) {
       t = limit((time - f.start) / f.duration, 0, 1);
-      ({ pos, ball } = sample(f, t));
+      ({ pos, balls } = sample(f, t));
     }
     for (const o of D().items)
       if (!player(o) && o.kind !== 'ball') {
@@ -765,16 +943,43 @@ export function openBoard(host, db, profile, mark) {
           const radius = 34 + 3 * Math.sin(Math.PI * t);
           circle(c, p.x, p.y, radius, '#daff7d21', '#d6ff88b0', 2.5);
         }
-        sprite(o, p);
+        const action = preview && f?.s.actions.find((a) => a.who === o.id && ['skip', 'hops'].includes(a.k));
+        const track = action && f.paths.get(action);
+        if (track?.beats) {
+          const progress = stride(t, track.start, track.end);
+          const j = track.beats.findIndex((b) => b > progress);
+          const phase = j > 0 ? (progress - track.beats[j - 1]) / (track.beats[j] - track.beats[j - 1]) : 0;
+          const hop = action.k === 'hops' ? Math.sin(phase * Math.PI) : 0;
+          if (hop > 0.01) {
+            c.fillStyle = '#062d2277';
+            c.beginPath();
+            c.ellipse(p.x, p.y + 9, 22 - hop * 6, 10 - hop * 3, 0, 0, 2 * Math.PI);
+            c.fill();
+          }
+          const center = { x: p.x + (wide ? -1 : 0) * hop * 15, y: p.y - (wide ? 0 : 1) * hop * 15 };
+          sprite({ ...o, scale: 1 + hop * 0.12 }, center);
+          const v = track.at(Math.min(1, progress + 0.015)),
+            u = track.at(Math.max(0, progress - 0.015)),
+            angle = Math.atan2(v.y - u.y, v.x - u.x);
+          c.save();
+          c.translate(center.x, center.y);
+          c.rotate(angle);
+          for (const side of [-1, 1]) {
+            const step = action.k === 'skip' ? Math.sin(2 * Math.PI * phase) * side : 0;
+            c.beginPath();
+            c.ellipse(17 + step * 8, side * 12, 8, 4, 0, 0, Math.PI * 2);
+            c.fillStyle = '#f8fcff';
+            c.fill();
+            c.strokeStyle = '#14223a';
+            c.lineWidth = 1.5;
+            c.stroke();
+          }
+          c.restore();
+        } else sprite(o, p);
       }
-    if (ball) {
-      const owner = preview && f ? f.kick?.who || f.owner : f?.owner || plan.frames[0]?.owner;
-      const moving = f?.kick && !travel(f.kick.k);
-      // The ball leaves and arrives beside the token, but crosses the pitch on the guide.
-      const blend = (x) => x * x * (3 - 2 * x);
-      const offset = owner ? (moving ? blend(Math.max(0, 1 - t * 6, f.kick.target ? 6 * t - 5 : 0)) : 1) : 0;
-      const bp = { x: ball.x, y: ball.y + limit(H - 15 - ball.y, 0, 32) * offset };
-      sprite({ kind: 'ball' }, bp);
+    for (const b of balls) {
+      if (!preview && b.id === selected) circle(c, b.x, b.y, 23, '#c0fa6822', '#c0fa68', 3);
+      sprite({ kind: 'ball', angle: b.spin || 0 }, b);
     }
     if (drag?.ghost) line(c, drag.start, drag.ghost, '#ddff9c', 4);
   }
@@ -916,10 +1121,6 @@ export function openBoard(host, db, profile, mark) {
   }
   function item(k, p) {
     if (D().items.length >= 90) return hint('Limite di 90 elementi per esercizio.');
-    if (k === 'ball' && D().steps.some((s) => s.actions.some((a) => withBall(a.k))))
-      return hint('Il pallone segue automaticamente chi esegue il primo passaggio, tiro o conduzione.');
-    if (k === 'ball' && D().items.some((o) => o.kind === 'ball'))
-      return hint('Il pallone è già in campo. Usa Sposta.');
     snapshot();
     const o = { kind: k, id: uid(), ...p };
     if (player(o)) {
@@ -950,30 +1151,31 @@ export function openBoard(host, db, profile, mark) {
     const k = tool;
     const dest = k === 'pass' ? nearest(p, true) : null;
     if (k === 'pass' && (!dest || dest.id === start)) return hint('Tocca un compagno diverso per ricevere.');
-    const conflict = S()?.actions.some((a) => a.who === start || (withBall(k) && withBall(a.k)));
+    const count = Math.max(1, D().items.filter((o) => o.kind === 'ball').length);
+    const conflict =
+      S()?.actions.some((a) => a.who === start) ||
+      (withBall(k) && S()?.actions.filter((a) => withBall(a.k)).length >= count);
     const add = si < 0 || conflict;
     const src = add ? frame()?.after || plan.final : positions();
     const end = dest ? src.get(dest.id) : snap(p);
     if (dist(src.get(start), end) < 14) return hint('Scegli una destinazione più lontana.');
-    const prior = add ? frame() || plan.frames.at(-1) : plan.frames[si - 1];
-    const holder = prior?.kick
-      ? prior.kick.k === 'carry'
-        ? prior.kick.who
-        : prior.kick.target
-      : prior?.owner;
-    if (
-      withBall(k) &&
-      holder &&
-      holder !== start &&
-      D()
-        .steps.slice(0, si < 0 ? D().steps.length : si + (add ? 1 : 0))
-        .some((s) => s.actions.some((a) => withBall(a.k)))
-    ) {
+    let stations;
+    if (stationKind[k]) {
+      const matches = D()
+        .items.filter((o) => o.kind === stationKind[k])
+        .sort((a, b) => dist(p, a) - dist(p, b));
+      const last = matches[0];
+      if (!last || dist(p, last) > Math.max(45, (last.kind === 'ladder' ? 65 : 32) * (last.scale || 1)))
+        return hint('Tocca un attrezzo: ' + names[stationKind[k]] + '.');
+      stations = stationTargets(D().items, k, src.get(start), last);
+    }
+    const available = add ? frame()?.afterBalls || plan.finalBalls : frame()?.balls || plan.initialBalls;
+    const used = add ? new Map() : frame()?.kicks || new Map();
+    const ball = withBall(k) && pickBall(available, { who: start }, src.get(start), used);
+    if (withBall(k) && available.length && !ball) {
       actor = null;
       later();
-      return hint(
-        'La palla è di ' + label(holder) + '. Seleziona chi la possiede o aggiungi prima un passaggio.',
-      );
+      return hint('Aggiungi un pallone libero per questo giocatore.');
     }
     snapshot();
     if (add) {
@@ -981,11 +1183,15 @@ export function openBoard(host, db, profile, mark) {
       addPhase();
     }
     const a = { k, who: start, to: { x: end.x, y: end.y }, target: dest?.id || null };
+    if (stations) a.stations = stations;
+    if (ball && ball.id !== 'auto') a.ballId = ball.id;
     choice = S().actions.push(a) - 1;
     actor = null;
     selected = null;
     tool = 'select';
     refresh();
+    if (stations)
+      return hint('Percorso collegato agli attrezzi. Aggiungi un’altra azione oppure avvia la fase.');
     hint('Trascina il punto centrale per curvare. Aggiungi un’altra azione simultanea o premi ＋ Fase.');
   }
   function snap(p) {
@@ -1026,8 +1232,8 @@ export function openBoard(host, db, profile, mark) {
       for (const [a, l] of frame().paths) {
         const index = S().actions.indexOf(a);
         for (const [control, v] of [
-          ['curve', a.curve || l.at(0.5)],
-          ['to', a.target ? null : a.to],
+          ['curve', stationKind[a.k] ? null : a.curve || l.at(0.5)],
+          ['to', stationKind[a.k] || a.target ? null : a.to],
         ]) {
           if (v && dist(v, p) < best && (!picked || index === choice)) {
             best = dist(v, p);
@@ -1394,7 +1600,17 @@ export function openBoard(host, db, profile, mark) {
       if (!linked || confirm('Rimuovere il giocatore e le sue azioni?')) {
         snapshot();
         D().items = D().items.filter((q) => q.id !== o.id);
-        for (const s of D().steps) s.actions = s.actions.filter((a) => a.who !== o.id && a.target !== o.id);
+        for (const s of D().steps)
+          s.actions = s.actions
+            .filter(
+              (a) =>
+                a.who !== o.id && a.target !== o.id && (!a.stations || a.stations.some((id) => id !== o.id)),
+            )
+            .map((a) => {
+              if (a.ballId === o.id) delete a.ballId;
+              if (a.stations) a.stations = a.stations.filter((id) => id !== o.id);
+              return a;
+            });
         clear();
       }
     }
