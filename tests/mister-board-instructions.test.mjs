@@ -32,14 +32,16 @@ test('numbered goals and balls, reversed station range, and extra rings',()=>{
   assert.deepEqual(a[1].stations,['ring2','ring1']);
   assert.equal(a[2].ballId,'ball2');
   assert.equal(a[3].ballId,'ball2');
-  assert.equal(a[3].destinationId,'goal2');
+  assert.equal(a[3].k,'carry');
+  assert.equal(a[4].destinationId,'goal2');
+  assert.equal(a[4].ballId,'ball2');
 });
 
 test('extra bib colors, one-touch and missing or ambiguous references',()=>{
   const items=board().concat(item('green',1,310,500),item('white',1,200,600),item('yellow',2,380,500));
   const a=actions(build('Verde 1 passa a Bianco 1, poi passa a Giallo 2',items));
   assert.deepEqual(a.map(s=>[s.who,s.target]),[['green1','white1'],['white1','yellow2']]);
-  assert.throws(()=>build(story,items),/quale/);
+  assert.throws(()=>build(story,items),/quale/i);
   assert.throws(()=>build('Rosso 1 skip sulla scaletta 8',items),/Manca scaletta 8/);
   assert.throws(()=>build('Rosso 1 riceve palla 9 dal Mister',items),/Pallone 9/);
   assert.throws(()=>build('Rosso 1 fa qualcosa',items),/Non riconosco/);
@@ -102,4 +104,46 @@ test('control can carry a numbered ball left and does not change the supplied la
   assert.deepEqual(a[1].controlOffset,{x:-56,y:0});
   assert.equal(a[1].to.x,a[0].to.x-56);
   assert.deepEqual(items,before);
+});
+
+test('receiving in a hoop automatically exits with the same ball before shooting',()=>{
+  const items=board().concat(item('ring',4,340,220));
+  const result=build('Riceve palla mel cerchio e calcia a rete.',items);
+  const a=actions(result);
+  assert.deepEqual(a.map(s=>s.k),['run','pass','carry','shot']);
+  assert.equal(a[0].destinationId,'ring4');
+  assert.equal(a[1].who,'coach1');
+  assert.ok(a[2].to.y < 172,'exit toward the upper goal and beyond the hoop');
+  assert.ok(Math.hypot(a[2].to.x-340,a[2].to.y-220)>=54);
+  assert.ok(a.slice(1).every(s=>s.ballId==='ball1'));
+  assert.ok(a[3].to.y<50);
+});
+
+test('if the player has to catch in a hoop ask which one instead of guessing',()=>{
+  const items=board().concat(item('ring',4,330,200),item('ring',6,450,190));
+  assert.throws(()=>build('Riceve palla nel cerchio e tira',items), /più attrezzi|numero/);
+  const a=actions(build('Riceve palla nel cerchio 6 e tira',items));
+  assert.equal(a[0].destinationId,'ring6');
+  assert.equal(a[2].k,'carry');
+});
+
+test('a completed oriented touch already outside the hoop does not add another exit',()=>{
+  const items=board().concat(item('ring',4,340,220));
+  const a=actions(build('Riceve palla nel cerchio, controllo orientato a destra e tiro',items));
+  assert.deepEqual(a.map(s=>s.k),['run','pass','carry','shot']);
+  assert.ok(a[2].controlOffset.x>0);
+});
+
+test('natural phrasing and an unambiguous layout, no formal labels needed',()=>{
+  const a=actions(build('Serpeggia in mezzo ai coni. In seguito si fa servire dal mister e conclude a rete.',board()));
+  assert.deepEqual(a.map(s=>s.k),['slalom','pass','shot']);
+  assert.equal(a[1].who,'coach1');
+});
+
+test('an uno-due is a give and return, not a simultaneous action',()=>{
+  const items=board().concat(item('blue',2,380,500));
+  const a=actions(build('Rosso 1 fa uno-due con Blu 2 e tira in porta',items));
+  assert.deepEqual(a.map(s=>s.k),['pass','pass','shot']);
+  assert.deepEqual(a.slice(0,2).map(s=>[s.who,s.target]),[['red1','blue2'],['blue2','red1']]);
+  assert.throws(()=>build('Rosso 1 corre verso cono 1 mentre Blu 2 scatta verso cono 2',items),/insieme/);
 });

@@ -1,4 +1,4 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=3';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=4';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
@@ -661,8 +661,8 @@ export function openBoard(host, db, profile, mark) {
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
  <div class="bar">${B('duplicate', 'Duplica')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
  <details class="card written" id="written"><summary>Spiega esercizio</summary>
- <p class="muted">Disponi giocatori, attrezzi e il pallone nel punto da cui parte. Puoi indicare i loro numeri per scegliere quelli giusti.</p>
- <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Rosso 1 fa slalom tra i coni 1–3, poi skip sulla scaletta 1, riceve palla dal Mister e tira in Porta 1."></textarea></label>
+ <p class="muted">Descrivi l’esercizio come lo spiegheresti in campo. La lavagna usa giocatori, palloni e attrezzi già posati. Se ce n’è più di uno, puoi indicare il numero.</p>
+ <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Fa slalom tra i coni, riceve palla dal mister dentro il cerchio e tira in porta."></textarea></label>
  <div class="row">${B('writtenVoice', '🎙 Detta')}${B('writtenPreview', 'Anteprima')}${B('writtenAdd', 'Esegui comando', 'primary')}</div>
  <div id="voiceHelp" class="muted" role="status" hidden></div>
  <p id="writtenStatus" role="status"></p><ol id="writtenPhases" hidden></ol></details>

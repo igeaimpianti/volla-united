@@ -17,6 +17,9 @@ const pretty = {
   goal:'Porta', miniGoal:'Porticina',
 };
 const aWords = [...Object.keys(actorKinds),'calciatore','giocatore','ragazzo','atleta'].join('|'), sWords = Object.keys(stationKinds).join('|');
+const outfieldKinds = ['red','blue','green','yellow','white'];
+const ringRadius = o => 21*Math.max(.5,Math.min(2,Number(o.scale)||1));
+const fieldPoint = (x,y) => ({x:Math.max(24,Math.min(616,x)),y:Math.max(24,Math.min(896,y))});
 const counts = {uno:1,una:1,un:1,due:2,tre:3,quattro:4,cinque:5,sei:6,sette:7,otto:8,nove:9,dieci:10,dodici:12};
 const countWords = Object.keys(counts).filter(word => !['uno','una','un'].includes(word)).join('|');
 const countToken = String.raw`(?:\d{1,2}|${countWords})`;
@@ -67,10 +70,10 @@ function splitInstructions(raw){
   return text.split(separators).map(norm).filter(Boolean);
 }
 function getActor(ref,items) {
-  const matches = items.filter(o=>(ref.kind==='generic' ? ['red','blue','green','yellow','white'].includes(o.kind) : o.kind===ref.kind) && (ref.num===undefined || Number(o.num)===Number(ref.num)));
+  const matches = items.filter(o=>(ref.kind==='generic' ? outfieldKinds.includes(o.kind) : o.kind===ref.kind) && (ref.num===undefined || Number(o.num)===Number(ref.num)));
   const actorName = pretty[ref.kind] || 'il calciatore';
   if(!matches.length)err(`Non trovo ${actorName}${ref.num ? ' '+ref.num : ''}: posizionalo sul campo o correggi il numero.`);
-  if(matches.length>1)err(`Indica quale ${actorName.toLowerCase()} (per esempio «${display(matches[0])}»).`);
+  if(matches.length>1)err(`Quale giocatore? Specifica ${matches.slice(0,4).map(o=>`«${display(o)}»`).join(' o ')}.`);
   return matches[0];
 }
 function chooseStations(items, reference, start, mode) {
@@ -121,10 +124,20 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
   const source = String(input ?? '').trim();
   if(!source)err('Scrivi cosa vuoi far fare ai giocatori.');
   if(source.length>1400)err('Accorcia le istruzioni a 1.400 caratteri.');
+  // Don't silently flatten an instruction the timeline does not yet support.
+  if (/\b(?:contemporaneamente|nello stesso momento|in simultanea|mentre)\b/i.test(source))
+    err('Vuoi farli partire insieme? Aggiungi le due azioni nella stessa fase sulla lavagna.');
   const cleaned=source.replace(/\bfanslalok\b/gi,'fa slalom').replace(/\bslalok\b/gi,'slalom')
     .replace(/\btranconi\b/gi,'tra coni').replace(/\bcalcianin\b/gi,'calcia in')
     .replace(/\bskif\b/gi,'skip').replace(/\bmisterne\b/gi,'mister e')
     .replace(/\bscstto\b/gi,'scatto').replace(/\bscstta\b/gi,'scatta')
+    .replace(/\bmel\s+cerchio\b/gi,'nel cerchio').replace(/\bper calciate\b/gi,'per calciare')
+    .replace(/\b(?:sfreccia|accelera|parte a tutta)\b/gi,'scatta')
+    .replace(/\b(?:in seguito|successivamente|dopodiché|dopodiche)\b/gi,'poi')
+    .replace(/\b(?:si fa servire|si fa dare (?:la )?palla|gli arriva (?:la )?palla)\b/gi,'riceve palla')
+    .replace(/\b(?:si porta la palla|si porta il pallone)\b/gi,'conduce palla')
+    .replace(/\b(?:conclude|calcia|tira)\s+a (?:rete|porta)\b/gi,'tira in porta')
+    .replace(/\b(?:uno[ -]due|triangola)\s+con\b/gi,'uno-due con')
     .replace(/\bsta\s+coni\b/gi,'tra coni').replace(/\be\s+poi\b/gi,'poi')
     .replace(/(scalett[ae](?:\s+\d{1,2})?)\s+(riceve|ricevi|passa|calcia|tira)\b/gi,'$1 poi $2');
   const clauses=splitInstructions(cleaned);
@@ -132,6 +145,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
   const pos=new Map(items.map(o=>[o.id,coords(positions?.get(o.id)||o)]));
   let available=(balls?.length ? balls : items.filter(o=>o.kind==='ball')).map(o=>({...o}));
   let current=null;
+  const receivedHoop = new Map();
   const steps=[];
   const phase=(a,cue,seconds=0)=>steps.push({actions:[a],seconds,cue});
   const numberedBall = new Map(items.filter(o=>o.kind==='ball').map(o=>[o.id,Number(o.num)]));
@@ -154,7 +168,12 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
       const prefix=actorReference(instruction);
       const hasPrefix=prefix?.index===0;
       if(hasPrefix)current=getActor(prefix,items);
-      if(!current)err('Indica chi inizia, per esempio «Rosso 1».');
+      if(!current){
+        const only=items.filter(o=>outfieldKinds.includes(o.kind));
+        if(only.length===1)current=only[0];
+        else if(only.length>1)err(`Chi inizia? Scrivi ${only.slice(0,4).map(o=>`«${display(o)}»`).join(' o ')}.`);
+        else err('Metti almeno un calciatore sul campo e indica chi inizia.');
+      }
       const action=hasPrefix?instruction.slice(prefix.length).trim():instruction;
       const origin=pos.get(current.id);
       if(!action || /^parte$/.test(action))continue;
@@ -172,16 +191,45 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         Object.assign(incoming,a.to);
         phase(a,`${display(current)} controlla verso ${right?'destra':'sinistra'}`,0.65);continue;
       }
+      if(/^(?:(?:fa|fai|gioca)\s+(?:(?:un|l)\s+)?)?uno-due\s+con\b/.test(action)){
+        const ref=actorReference(action);
+        if(!ref)err('Con chi fa l’uno-due? Per esempio «uno-due con Blu 2».');
+        const other=getActor(ref,items);
+        if(other.id===current.id)err('Per l’uno-due serve un compagno diverso.');
+        const out={k:'pass',who:current.id,target:other.id,to:coords(pos.get(other.id))};
+        useBall(out,action); phase(out,`${display(current)} serve ${display(other)}`);
+        const back={k:'pass',who:other.id,target:current.id,to:coords(origin)};
+        useBall(back,action); phase(back,`${display(other)} chiude l’uno-due con ${display(current)}`);
+        continue;
+      }
       if(/^(?:ricev\w*|controll\w*)/.test(action)){
         const from=action.match(/\b(?:dal|dallo|da|dalla)\s+(.+)/);
         const ref=actorReference(from?.[1]||'');
-        if(!ref)err('Scrivi da chi riceve, per esempio «riceve palla dal Mister».');
-        const sender=getActor(ref,items);
+        const coaches=items.filter(o=>o.kind==='coach');
+        const owners=items.filter(o=>o.id!==current.id && available.some(b=>b.owner===o.id));
+        const loneCoach=coaches.length===1 && available.some(b=>!b.owner&&distance(b,pos.get(coaches[0].id))<=68);
+        const sender=ref ? getActor(ref,items) : owners.length===1 ? owners[0] : !owners.length && loneCoach ? coaches[0] : null;
+        if(!sender)err('Da chi riceve? Scrivi, per esempio, «dal Mister» o «da Blu 2».');
         if(sender.id===current.id)err('Il passaggio deve partire da un altro giocatore.');
-        const a={k:'pass',who:sender.id,target:current.id,to:coords(origin)};
-        useBall(a,action); phase(a,`${display(sender)} passa a ${display(current)}`);continue;
+        const ringRef=equipmentFor(action);
+        let ring=null;
+        if(ringRef?.kind==='ring'){
+          if(ringRef.numbers.length>1)err('In quale cerchio riceve? Indica un solo numero.');
+          const inside=items.filter(o=>o.kind==='ring'&&distance(origin,o)<=ringRadius(o));
+          ring=(!ringRef.numbers.length&&inside.length===1)
+            ? inside[0] : chooseStations(items,ringRef,origin,'single')[0];
+          if(distance(origin,ring)>ringRadius(ring)){
+            const run={k:'run',who:current.id,target:null,destinationId:ring.id,to:coords(ring)};
+            pos.set(current.id,run.to);
+            phase(run,`${display(current)} entra nel ${display(ring)}`);
+          }
+        }
+        const a={k:'pass',who:sender.id,target:current.id,to:coords(pos.get(current.id))};
+        useBall(a,action);
+        receivedHoop.set(current.id,ring || items.find(o=>o.kind==='ring'&&distance(a.to,o)<=ringRadius(o)));
+        phase(a,`${display(sender)} passa a ${display(current)}${ring ? ' nel '+display(ring) : ''}`);continue;
       }
-      if(/^(?:pass\w*|serv\w*)/.test(action)){
+      if(/^(?:pass(?!a\s+(?:tra|fra|in mezzo))\w*|serv\w*)/.test(action)){
         const ref=actorReference(action);
         if(!ref)err('Indica chi riceve, per esempio «passa a Blu 2».');
         const target=getActor(ref,items);
@@ -198,12 +246,38 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const lower = /\bin basso\b/.test(action) || (!/\bin alto\b/.test(action) &&
           (Math.abs(origin.y-current.y)>24 ? origin.y>current.y : origin.y>460));
         const [goal]=defaultGoal ? [{kind:'goal',x:320,y:lower?902:18}] : chooseStations(items,goalRef,origin,'single');
+        const rings=items.filter(o=>o.kind==='ring');
+        const lastHoop=receivedHoop.get(current.id);
+        const within=rings.filter(o=>distance(origin,o)<=ringRadius(o)+(lastHoop?.id===o.id?30:0));
+        if(within.length){
+          // Make the first touch leave the hoop before striking. A clear player/ball sprite
+          // matters more than just moving the center a pixel beyond the edge.
+          const aim=Math.atan2(goal.y-origin.y,goal.x-origin.x);
+          let out;
+          for(const dAngle of [0,.45,-.45,.85,-.85,1.3,-1.3,Math.PI]){
+            for(let step=34;step<=85;step+=3){
+              const p=fieldPoint(origin.x+step*Math.cos(aim+dAngle),origin.y+step*Math.sin(aim+dAngle));
+              if(distance(origin,p)>28&&rings.every(r=>distance(p,r)>=ringRadius(r)+33)){
+                out=p; break;
+              }
+            }
+            if(out)break;
+          }
+          if(!out)err('Da che lato può uscire dal cerchio? Distanzia gli attrezzi o indica un controllo per liberare spazio.');
+          const dribble={k:'carry',who:current.id,target:null,to:out,controlOffset:{x:out.x-origin.x,y:out.y-origin.y}};
+          if(!available.some(b=>b.owner===current.id || (!b.owner&&distance(b,origin)<=68)))
+            err('Prima fai arrivare la palla nel cerchio, poi posso simulare l’uscita e il tiro.');
+          useBall(dribble,action,origin);
+          pos.set(current.id,out);
+          Object.assign(available.find(b=>b.id===dribble.ballId),out);
+          phase(dribble,`${display(current)} esce dal cerchio con la palla`,0.65);
+        }
         const a={k:'shot',who:current.id,target:null,to:coords(goal)};
         if(goal.id)a.destinationId=goal.id;
         useBall(a,action); phase(a,`${display(current)} tira verso ${display(goal)}`);continue;
       }
       let kind, equipment, cue;
-      if(/\b(?:slalom|slal\w*|zig[ -]?zag)\b/.test(action)){
+      if(/\b(?:slalom|slal\w*|zig[ -]?zag)\b/.test(action) || (ref && ['cone','pole','disc'].includes(ref.kind) && /\b(?:passa|passare|serpeggia)\s+(?:tra|fra|in mezzo)\b/.test(action))){
         kind=/\b(?:palla|pallone)\b/.test(action)?'weaveBall':'slalom';
         equipment=ref || {kind:'cone',numbers:[]};
         if(!['cone','pole','disc'].includes(equipment.kind))err('Per lo slalom indica coni, paletti o cinesini.');
