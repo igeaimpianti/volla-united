@@ -91,6 +91,7 @@ function assignStarts(participants, ballStates, pos, prepareBall) {
   const candidates=participants.map(o=>{
     const list=ballStates.filter(b=>!b.owner||b.owner===o.id)
       .map(ball=>({ball,d:ball.owner===o.id?0:1+distance(ball,pos.get(o.id))}))
+      .filter(({d})=>d<=61)
       .sort((a,b)=>a.d-b.d).slice(0,participants.length);
     list.push({ball:{id:'missing-'+o.id},d:10000});
     return {o,list};
@@ -113,7 +114,7 @@ function assignStarts(participants, ballStates, pos, prepareBall) {
     const ball=ballStates.find(b=>b.id===answer.get(player.id));
     if(ball&&(ball.owner===player.id||distance(ball,pos.get(player.id))<=60))continue;
     if(!prepareBall)bad('Prepara un pallone alla partenza di '+label(player)+'.');
-    answer.set(player.id,prepareBall(player,ball,pos.get(player.id)));
+    answer.set(player.id,prepareBall(player,null,pos.get(player.id)));
   }
   return answer;
 }
@@ -156,8 +157,8 @@ export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDu
     const pos=new Map(items.map(o=>[o.id,coords(positions?.get(o.id)||o)]));
     const states=balls?.length?balls:items.filter(o=>o.kind==='ball');
     const who='(rosso|blu)(?:\\s*\\d+)?';
-    const attack=new RegExp('\\b'+who+'\\s+(?:attacca|conduce|supera|punta|tira|ha (?:la )?palla)').exec(text);
-    const defend=new RegExp('\\b'+who+'\\s+(?:pressa|difende|contrasta|marca|aggredisce|va sul|esce sul)').exec(text);
+    const attack=new RegExp('\\b'+who+'\\s+(?:attacca|conduce|(?:lo |la )?supera|(?:lo |la )?salta|punta|tira|ha (?:la )?palla)').exec(text);
+    const defend=new RegExp('\\b'+who+'\\s+(?:(?:lo )?pressa|difende|contrasta|marca|aggredisce|va sul|esce sul)').exec(text);
     const held=states.filter(b=>b.owner===red.id||b.owner===blue.id);
     const holder=new Set(held.map(b=>b.owner)).size===1?held[0]:null;
     const byName=word=>word==='rosso'?red:blue;
@@ -181,8 +182,8 @@ export function tryPairedCircuit(input,items,{positions,balls,stationEnd,buildDu
   const redShoots=shotWords.test(firstPart);
   if(!shotWords.test(lastPart))bad('Dopo l’1 contro 1 chi tira? Indica il tiro del Blu dopo aver superato il Rosso.');
   
-  const role=/(rosso|blu)(?:\s*\d+)?\s+(?:deve\s+)?(?:attacc\w*|super\w*|saltarl\w*|punt\w*|tir\w*|calci\w*)/.exec(lastPart);
-  const marker=/(rosso|blu)(?:\s*\d+)?\s+(?:press\w*|difend\w*|contrast\w*|va sul|esce sul)/.exec(lastPart);
+  const role=/(rosso|blu)(?:\s*\d+)?\s+(?:deve\s+)?(?:attacc\w*|(?:lo |la )?super\w*|(?:lo |la )?salt\w*|punt\w*|tir\w*|calci\w*)/.exec(lastPart);
+  const marker=/(rosso|blu)(?:\s*\d+)?\s+(?:(?:lo )?press\w*|difend\w*|contrast\w*|va sul|esce sul)/.exec(lastPart);
   if(role&&marker&&role[1]===marker[1])bad('Chi porta palla e chi difende nel duello?');
   const redAttacks=role?role[1]==='rosso':marker?.[1]==='blu';
   const blueFirst=/(?:blu)(?:\s*\d+)?\s+(?:prima\s+)?(?:tira|calcia|conclude)/.test(firstPart);

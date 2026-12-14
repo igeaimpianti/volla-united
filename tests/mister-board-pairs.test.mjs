@@ -45,7 +45,7 @@ test('existing ordinary Italian instructions are not hijacked',()=>{
 });
 test('fails early for missing players, balls, or two lanes',()=>{
  assert.throws(()=>tryPairedCircuit(input,board().filter(o=>o.id!=='blue4'),options),/Blu 4/);
- assert.throws(()=>tryPairedCircuit(input,board().filter(o=>!['ball2','ball4'].includes(o.id)),options),/pallone distinto/);
+ assert.throws(()=>tryPairedCircuit(input,board().filter(o=>!['ball2','ball4'].includes(o.id)),options),/pallone alla partenza/);
  const overlapping=board().map(o=>o.kind==='disc'?{...o,x:340,y:142+o.num*13}:o);
  assert.throws(()=>tryPairedCircuit(input,overlapping,options),/due corsie/);
 });
@@ -59,5 +59,24 @@ test('latest verbatim dictation recognises blupartono and starts both at the sam
 test('no extra red shot is invented when the coach asks only for the blue shot',()=>{
  const phases=tryPairedCircuit('Rosso 1 e Blu 3 fanno entrambi slalom con palla tra i cinesini poi 1 contro 1 e il Blu tira in porta',board(),options);
  assert.equal(phases.filter(p=>p.actions.some(a=>a.k==='shot')).length,1);
+ assert.equal(phases.at(-1).actions[0].who,'blue3');
+});
+
+
+test('handles the wording from the video and leaves unrelated balls where placed',()=>{
+ const text='Rosso 1 e Blu 3 fanno slalom tra i cinesini, ognuno con il suo pallone. Rosso 1 tira. Poi 1 contro 1: Rosso 1 pressa, Blu 3 lo supera e tira in porta.';
+ const newBalls=[];
+ const phases=tryPairedCircuit(text,board().filter(o=>o.kind!=='ball'||o.num===5),{
+   ...options,prepareBall(p,b){assert.equal(b,null);newBalls.push(p.id);return 'prepared-'+p.id;}
+ });
+ assert.deepEqual(newBalls.sort(),['blue3','red1']);
+ assert.deepEqual(phases[0].actions.map(a=>[a.who,a.ballId]),[['red1','prepared-red1'],['blue3','prepared-blue3']]);
+ assert.deepEqual(phases.flatMap(x=>x.actions).filter(a=>a.k==='shot').map(a=>a.who),['red1','blue3']);
+});
+
+test('accepts a dribbler beating his marker without repeating the role',()=>{
+ const phases=tryPairedCircuit('1 vs 1 tra Rosso 1 e Blu 3. Blu 3 lo salta e tira',[
+   item('red',1,560,824), item('blue',3,92,112), item('ball',3,100,124)
+ ],options);
  assert.equal(phases.at(-1).actions[0].who,'blue3');
 });

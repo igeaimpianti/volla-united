@@ -1,6 +1,5 @@
 import { buildWrittenExercise } from './mister-board-instructions.js?v=10';
-import { tryPairedCircuit } from './mister-board-pairs.js?v=4';
-import { makeBoardPayload, requestForDevice, deviceCommands } from './mister-board-device.js?v=2';
+import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
@@ -130,8 +129,11 @@ function buildDuel({red,blue,positions,fieldGoal,ballId}){
     if(!inside(meeting)||(!near.x&&!near.y))continue;
     const mark=shift(meeting,near,Math.min(58,gap));
     if(!inside(mark)||dist(defender,mark)<Math.min(32,Math.max(0,gap-58)*.7))continue;
-    for(const side of [-1,1])for(const width of [64,90,116]){
-      const lead= Math.min(115,dist(meeting,fieldGoal)*.55);
+    const space=dist(meeting,fieldGoal);
+    for(const side of [-1,1])for(const width of [Math.min(48,space*.36),Math.min(64,space*.45),Math.min(90,space*.49),Math.min(116,space*.55)]){
+      const lead=Math.min(115,space*.48);
+      // Avoid carrying wide and then turning back across the route to shoot.
+      if(lead*(space-lead)-width*width<=0 || width<18)continue;
       const exit=shift(shift(meeting,forward,lead),normal,side*width);
       const chase={x:mark.x+(exit.x-meeting.x)*.55,y:mark.y+(exit.y-meeting.y)*.55};
       if(!inside(exit)||!inside(chase))continue;
@@ -204,6 +206,7 @@ function exerciseRoute(action, start, objects) {
     return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
   };
   const shift = (o, v, n) => ({ x: o.x + v.x * n, y: o.y + v.y * n });
+  let slalomAxis;
   if (action.k === 'skip') {
     const o = stations[0],
       theta = ((o.angle || 0) * Math.PI) / 180,
@@ -218,6 +221,7 @@ function exerciseRoute(action, start, objects) {
   } else {
     const v = axis(start, stations.at(-1)),
       side = { x: -v.y, y: v.x };
+    slalomAxis=v;
     stations.forEach((o, i) => knot(shift(o, side, (i % 2 ? -1 : 1) * (28 + 16 * (o.scale || 1))), true));
     knot(shift(stations.at(-1), v, 48));
   }
@@ -239,7 +243,15 @@ function exerciseRoute(action, start, objects) {
               (-a[k] + c[k]) * t +
               (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t +
               (-a[k] + 3 * b[k] - 3 * c[k] + d[k]) * t * t * t);
-      const p = point(coord('x'), coord('y'));
+      let x=coord('x'),y=coord('y');
+      if(slalomAxis){
+        // Keep the side-to-side curve, but don't let spline overshoot send
+        // players backwards around the final cone before finishing the lane.
+        const ahead=(lerp(b.x,c.x,t)-x)*slalomAxis.x+(lerp(b.y,c.y,t)-y)*slalomAxis.y;
+        x+=ahead*slalomAxis.x;
+        y+=ahead*slalomAxis.y;
+      }
+      const p = point(x, y);
       lengths.push(lengths.at(-1) + dist(pts.at(-1), p));
       pts.push(p);
     }
@@ -360,7 +372,9 @@ function compile(d) {
       let heading=previousOffset.get(b.id)||{x:0,y:30};
       const next=d.steps[phaseIndex+1]?.actions.find(a=>a.who===owner&&withBall(a.k)&&(!a.ballId||a.ballId===b.id));
       const here=pos.get(owner);
-      if(next&&!dribbles(next.k)){
+      // A shot starts at the ball's actual last touch. Do not swivel it around a
+      // stationary player to line up the shot: the kick takes it straight to goal.
+      if(next?.k==='pass'){
         const target=pos.get(next.target)||pos.get(next.destinationId)||next.to;
         const length=dist(here,target)||1;
         heading={x:30*(target.x-here.x)/length,y:30*(target.y-here.y)/length};
@@ -408,6 +422,9 @@ function sample(f, t) {
     const start=b.owner?{x:origin.x+previous.x,y:origin.y+previous.y}:b;
     if(!dribbles(a.k)){
       const flight=t*(1.22-.22*t),center=route.at(flight);
+      if(a.k==='shot'){
+        return {id:b.id,x:lerp(start.x,route.b.x,flight),y:lerp(start.y,route.b.y,flight),spin:t*route.length*2};
+      }
       return {id:b.id,x:center.x+(start.x-origin.x)*(1-flight)+end.x*flight,
         y:center.y+(start.y-origin.y)*(1-flight)+end.y*flight,spin:t*route.length*2};
     }
@@ -720,7 +737,7 @@ export function openBoard(host, db, profile, mark) {
     btn = (id) => $('[data-b="' + id + '"]'),
     B = button;
   root.innerHTML = `<style>${css}
- #deviceAi>.row{flex-wrap:wrap}#deviceAi summary{font-size:13px}#devicePhases[hidden]{display:none}.written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
+ .written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
  </style><div class="shell">
  <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('save', 'Salva', 'primary')}</div></div>
  <div class="live" id="status" role="status"></div>
@@ -739,11 +756,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="row">${B('writtenVoice', '🎙 Detta')}${B('writtenPreview', 'Anteprima')}${B('writtenAdd', 'Esegui comando', 'primary')}</div>
  <div id="voiceHelp" class="muted" role="status" hidden></div>
  <p id="writtenStatus" role="status"></p><div id="writtenChoices" class="row" hidden></div><ol id="writtenPhases" hidden></ol>
- <details id="deviceAi"><summary>IA sul dispositivo · prova</summary>
- <p class="muted">Qwen elabora qui, senza inviare la descrizione a un servizio IA. Il primo avvio scarica circa 0,9 GB di dati: usa il Wi‑Fi. La modalità normale resta sempre disponibile.</p>
- <div class="row">${B('deviceLoad','Scarica e avvia')}${B('deviceTry','Interpreta con IA')}${B('deviceStop','Ferma IA')}${B('deviceAccept','Usa la sequenza','primary')}</div>
- <p id="deviceStatus" role="status" aria-live="polite"></p><ol id="devicePhases" hidden></ol>
- </details></details>
+ </details>
  <div class="work"><div class="card stage">
  <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
@@ -974,9 +987,9 @@ export function openBoard(host, db, profile, mark) {
     $('#writtenPhases').replaceChildren();
     $('#writtenPhases').hidden = true;
   }
-  function writtenSteps(canonical) {
+  function writtenSteps() {
     const d = D(), source = $('#writtenText').value.trim();
-    const commands=typeof canonical==='string'?canonical:source;
+    const commands=source;
     const items = d.items.map(o => ({...o, num:displayNumber(o,d.items)}));
     const added=[],supplies=[];
     const context={
@@ -1051,9 +1064,9 @@ export function openBoard(host, db, profile, mark) {
       writtenError(e,showWritten,'Non riesco a leggere l’esercizio. Controlla le istruzioni.');
     }
   }
-  function addWritten(canonical) {
+  function addWritten() {
     try {
-      const {source,steps,added} = writtenSteps(canonical);
+      const {source,steps,added} = writtenSteps();
       writtenFailure = null;
       snapshot();
       const start = D().steps.length;
@@ -1076,130 +1089,11 @@ export function openBoard(host, db, profile, mark) {
     } catch (e) {
       if(running)pause();
       writtenFailure = D();
-      writtenError(e,typeof canonical==='string'?()=>deviceNote('La proposta non è più valida: premi «Interpreta con IA» per aggiornarla.'):addWritten,'Non riesco ad aggiungere l’esercizio. Riprova.');
+      writtenError(e,addWritten,'Non riesco ad aggiungere l’esercizio. Riprova.');
     }
   }
-  let localWorker=null, localMode='off', localRequest=null, localWatch=0, localId=0, localObserver=null, localSuggestion=null;
-  const deviceNote=message=>{ $('#deviceStatus').textContent=message; };
-  function deviceControls(){
-    btn('deviceLoad').disabled=localMode!=='off';
-    btn('deviceTry').disabled=localMode!=='ready';
-    btn('deviceStop').disabled=localMode==='off';
-    btn('deviceAccept').disabled=localMode!=='ready'||!localSuggestion;
-  }
-  function forgetDeviceResult(){
-    localSuggestion=null;
-    $('#devicePhases').replaceChildren();
-    $('#devicePhases').hidden=true;
-    deviceControls();
-  }
-  function stopDevice(message='IA fermata. Puoi usare «Esegui comando» come prima.'){
-    clearTimeout(localWatch);
-    localObserver?.disconnect();
-    localObserver=null;
-    localWorker?.terminate();
-    localWorker=null;
-    localMode='off';
-    localRequest=null;
-    forgetDeviceResult();
-    deviceNote(message);
-  }
-  function boardPayload(){
-    const items=D().items.map(o=>({...o,num:displayNumber(o,D().items)}));
-    return makeBoardPayload($('#writtenText').value.trim(),items,plan.final,plan.finalBalls);
-  }
-  function loadDevice(){
-    if(localMode!=='off') return;
-    if(!('gpu' in navigator) || !isSecureContext) return deviceNote('WebGPU non è disponibile qui. Puoi continuare con «Esegui comando».');
-    localMode='loading';
-    deviceControls();
-    deviceNote('Controllo il dispositivo e preparo il modello…');
-    try {
-      const worker=new Worker(new URL('./mister-board-device-worker.js?v=2',import.meta.url),{type:'module'});
-      localWorker=worker;
-      localObserver=new MutationObserver(()=>{if(!wrap.isConnected)stopDevice('');});
-      localObserver.observe(document.body,{childList:true,subtree:true});
-      localWatch=setTimeout(()=>stopDevice('Il caricamento impiega troppo. Riprova su Wi-Fi oppure usa la modalità normale.'),240000);
-      worker.onerror=()=>{ if(localWorker===worker)stopDevice('Non riesco ad avviare Qwen su questo dispositivo. La modalità normale resta disponibile.'); };
-      worker.onmessage=({data})=>{
-        if(localWorker!==worker || !data)return;
-        if(data.kind==='progress' && localMode==='loading'){
-          const percent=Math.round(limit(Number(data.progress?.progress??data.progress)||0,0,1)*100);
-          deviceNote('Preparazione modello: '+percent+'%. Puoi fermarla in qualsiasi momento.');
-        }
-        if(data.kind==='ready' && localMode==='loading'){
-          clearTimeout(localWatch);
-          localMode='ready';
-          deviceNote('Qwen è pronto sul dispositivo. Scrivi l’esercizio e premi «Interpreta con IA».');
-          deviceControls();
-        }
-        if(data.kind==='error'){
-          if(data.id==null)stopDevice(['gpu','no-webgpu','unsupported-device'].includes(data.code)?'Il browser non ha risorse WebGPU sufficienti. Usa la modalità normale.':'Non ho potuto caricare il modello. Riprova su Wi-Fi o usa la modalità normale.');
-          else if(data.id===localRequest?.id){
-            if(data.code==='timeout')return stopDevice('Qwen ha impiegato troppo. Riprova con una frase corta o usa la modalità normale.');
-            clearTimeout(localWatch);
-            localRequest=null;
-            localMode='ready';
-            deviceNote('Qwen non ha prodotto una sequenza leggibile. Riprova con una frase più breve o usa «Esegui comando».');
-            deviceControls();
-          }
-        }
-        if(data.kind==='result' && data.id===localRequest?.id){
-          clearTimeout(localWatch);
-          const request=localRequest;
-          localRequest=null;
-          localMode='ready';
-          try {
-            if(D()!==request.drill || JSON.stringify(boardPayload())!==request.signature)
-              throw new RangeError('Hai cambiato il testo o il campo: avvia una nuova interpretazione.');
-            const canonical=deviceCommands(data.value,request.payload);
-            const {steps}=writtenSteps(canonical);
-            for(const phase of steps){
-              const row=document.createElement('li');
-              row.textContent=phase.cue;
-              $('#devicePhases').append(row);
-            }
-            $('#devicePhases').hidden=false;
-            localSuggestion={canonical,drill:D(),signature:request.signature};
-            deviceNote('La lavagna ha verificato la proposta. Rileggila e tocca «Usa la sequenza».');
-          } catch(e){
-            deviceNote(e instanceof RangeError?e.message:'La proposta non è verificabile. Nessuna modifica applicata.');
-          }
-          deviceControls();
-        }
-      };
-      worker.postMessage({kind:'load'});
-    } catch {stopDevice('L’IA sul dispositivo non si è avviata. Puoi usare la modalità normale.');}
-  }
-  function tryDevice(){
-    if(localMode!=='ready')return;
-    forgetDeviceResult();
-    try{
-      const payload=boardPayload();
-      const request=requestForDevice(payload), id=++localId;
-      localRequest={id,drill:D(),signature:JSON.stringify(payload),payload};
-      localMode='reading';
-      deviceControls();
-      deviceNote('Sto interpretando l’esercizio sul dispositivo…');
-      localWatch=setTimeout(()=>stopDevice('L’interpretazione è troppo lenta qui. Usa «Esegui comando» o riprova con una frase corta.'),65000);
-      localWorker.postMessage({kind:'infer',id,...request});
-    }catch(e){if(localMode==='reading')stopDevice('L’IA si è interrotta. Usa la modalità normale.');else deviceNote(e instanceof RangeError?e.message:'Non ho potuto leggere la disposizione.');}
-  }
-  function applyDevice(){
-    const suggestion=localSuggestion;
-    if(!suggestion)return;
-    try{
-      if(D()!==suggestion.drill || JSON.stringify(boardPayload())!==suggestion.signature)
-        throw new RangeError('Hai cambiato il campo o il testo. Premi di nuovo «Interpreta con IA».');
-      addWritten(suggestion.canonical);
-      $('#deviceAi').open=false;
-    } catch(e){deviceNote(e instanceof RangeError?e.message:'La proposta non è più valida.');}
-    finally{forgetDeviceResult();}
-  }
-  deviceControls();
   function meta() {
     if (writtenDrill !== D()) {
-      forgetDeviceResult();
       if (voice) finishVoice(voice, '', true);
       voiceNote('');
       writtenDrill = D();
@@ -1976,7 +1870,6 @@ export function openBoard(host, db, profile, mark) {
   root.addEventListener('input', (e) => {
     const { id, value } = e.target;
     if (id === 'writtenText') {
-      forgetDeviceResult();
       if (voice) finishVoice(voice,'',true);
       resetWritten();
       return;
@@ -2015,10 +1908,6 @@ export function openBoard(host, db, profile, mark) {
   root.addEventListener('click', (e) => {
     const k = e.target.closest('button')?.dataset.b;
     if (!k || busy) return;
-    if (k === 'deviceLoad') return loadDevice();
-    if (k === 'deviceTry') return tryDevice();
-    if (k === 'deviceStop') return stopDevice();
-    if (k === 'deviceAccept') return applyDevice();
     if (k === 'writtenVoice') return dictate();
     if (k === 'writtenPreview' || k === 'writtenAdd') {
       if (voice) { voiceNote('Termina la dettatura prima di continuare.'); return; }
