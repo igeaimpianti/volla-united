@@ -201,3 +201,9 @@ test('resolve the recipient, not the already numbered sender, when both are red'
  const a=actions(build(choices.find(c=>c.label==='Rosso 2').text,items));
  assert.equal(a[0].who,'red1');assert.equal(a[0].target,'red2');
 });
+
+test('numbers before shirt colours bind the correct player',()=>{
+ const items=board().concat(item('blue',3,300,450));
+ const a=actions(build('1 rosso passa a 3 blu',items));
+ assert.equal(a[0].who,'red1');assert.equal(a[0].target,'blue3');
+});

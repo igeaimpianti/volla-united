@@ -1,4 +1,5 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=7';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=8';
+import { tryPairedCircuit } from './mister-board-pairs.js?v=1';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
 const W = 640,
@@ -111,6 +112,50 @@ function path(a, b, c) {
       return { x: lerp(pts[l].x, pts[h].x, f), y: lerp(pts[l].y, pts[h].y, f) };
     },
   };
+}
+function buildDuel({red,blue,positions,fieldGoal,ballId}) {
+  const B0=positions.get(blue.id), R0=positions.get(red.id);
+  if(!B0 || !R0 || !fieldGoal || !ballId)throw new RangeError('Serve un pallone del Blu e una porta per l’uno contro uno.');
+  if(dist(B0,R0)<46)throw new RangeError('I due giocatori si sovrappongono all’inizio del duello. Distanziali per creare l’uno contro uno.');
+  const unit=(p,q)=>{const l=dist(p,q)||1;return {x:(q.x-p.x)/l,y:(q.y-p.y)/l};};
+  const move=(p,v,n)=>point(p.x+v.x*n,p.y+v.y*n);
+  const approach=unit(B0,R0);
+  const side={x:-approach.y,y:approach.x};
+  const targetAxis=unit(R0,fieldGoal);
+  const forwardAlong=approach.x*targetAxis.x+approach.y*targetAxis.y;
+  const towardGoal=forwardAlong<-.55 ? approach : targetAxis;
+  const forward=unit({x:0,y:0},{x:approach.x+towardGoal.x*.38,y:approach.y+towardGoal.y*.38});
+  const name=o=>names[o.kind]+' '+o.num;
+  const phases=[];
+  let R=R0, B=B0;
+  if(dist(B0,R0)>126){
+    R=move(R0,approach,-Math.min(32,(dist(B0,R0)-114)*.24));
+    B=move(R,approach,-91);
+    const actions=[{k:'carry',who:blue.id,ballId,to:B}];
+    if(dist(R,R0)>8)actions.push({k:'run',who:red.id,to:R});
+    phases.push({seconds:0,cue:name(blue)+' attacca; '+name(red)+' accorcia',actions});
+  }
+  let best=null;
+  for(const sign of [-1,1]) for(const radius of [92,111,132]){
+    const bend=point(R.x+side.x*radius*sign,R.y+side.y*radius*sign);
+    const out=point(R.x+forward.x*82+side.x*sign*42,R.y+forward.y*82+side.y*sign*42);
+    const redOut=point(R.x-side.x*sign*23-approach.x*10,R.y-side.y*sign*23-approach.y*10);
+    if(dist(B,out)<56 || dist(R,bend)<75 || dist(out,redOut)<60)continue;
+    const dribble=path(B,out,bend), close=path(R,redOut);
+    let collision=false;
+    for(let i=0;i<=24;i++)if(dist(dribble.at(i/24),close.at(i/24))<44){collision=true;break;}
+    if(collision)continue;
+    const score=dist(out,fieldGoal)+dribble.length*.15;
+    if(!best||score<best.score)best={score,bend,out,redOut};
+  }
+  if(!best)throw new RangeError('Non c’è spazio per saltare il difensore: sposta la fine dello slalom più all’interno.');
+  phases.push({
+    seconds:0,cue:name(blue)+' salta '+name(red)+' in conduzione',
+    actions:[{k:'carry',who:blue.id,ballId,to:best.out,curve:best.bend},{k:'run',who:red.id,to:best.redOut}]
+  });
+  positions.set(blue.id,best.out);
+  positions.set(red.id,best.redOut);
+  return phases;
 }
 function joinSpeed(a, b) {
   if (!a || !b || dist(a.b, b.a) > 0.01) return 0;
@@ -899,10 +944,12 @@ export function openBoard(host, db, profile, mark) {
   function writtenSteps() {
     const d = D(), source = $('#writtenText').value.trim();
     const items = d.items.map(o => ({...o, num:displayNumber(o,d.items)}));
-    const steps = buildWrittenExercise(source, items, {
+    const context={
       positions:plan.final, balls:plan.finalBalls,
-      stationEnd:(action,start)=>exerciseRoute(action,start,plan.final).b
-    });
+      stationEnd:(action,start)=>exerciseRoute(action,start,plan.final).b,
+      buildDuel
+    };
+    const steps=tryPairedCircuit(source,items,context) || buildWrittenExercise(source,items,context);
     if (d.steps.length + steps.length > 100) throw new RangeError('Dividi il lavoro in più esercizi: qui ci sarebbero oltre 100 fasi.');
     if (compile({...d,steps:[...d.steps,...steps]}).frames.some(f=>f.conflict))
       throw new RangeError('Un passaggio resta senza pallone. Controlla la fase indicata sul campo o aggiungi un pallone libero.');

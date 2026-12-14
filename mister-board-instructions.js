@@ -55,6 +55,9 @@ const qualify = (ref, items) => items.map(o=>({label:display(o), phrase:ref.phra
 const numbered = (a,b) => (Number(a.num)||99)-(Number(b.num)||99);
 function actorReference(text) {
   const match = new RegExp(`\\b(${aWords})\\b(?:\\s+(?:n(?:umero)?\\s*)?(\\d{1,2})\\b)?`).exec(text);
+  const inverse = new RegExp(`\\b(\\d{1,2})\\s+(${Object.keys(actorKinds).join('|')})\\b`).exec(text);
+  if(inverse&&(!match||inverse.index<match.index))
+    return {word:inverse[2],num:inverse[1],kind:actorKinds[inverse[2]],index:inverse.index,length:inverse[0].length,phrase:inverse[0]};
   return match && {word:match[1],num:match[2],kind:actorKinds[match[1]] || 'generic',index:match.index,length:match[0].length,phrase:match[0]};
 }
 function numberList(text, kind) {
