@@ -113,7 +113,15 @@ function path(a, b, c) {
     },
   };
 }
-function buildDuel({red,blue,positions,fieldGoal,ballId}){
+function duelingDirection(at,defender,goal){
+  const u=(a,b)=>{const d=dist(a,b)||1;return {x:(b.x-a.x)/d,y:(b.y-a.y)/d};};
+  const towardGoal=u(at,goal),towardDefender=u(at,defender);
+  const ahead=towardGoal.x*towardDefender.x+towardGoal.y*towardDefender.y;
+  // Point at the defender when he can be beaten going forward, never turn back for a marker behind.
+  const share=ahead>=.34 ? .88 : ahead>=-.05 ? .58 : 0;
+  return u({x:0,y:0},{x:towardGoal.x*(1-share)+towardDefender.x*share,y:towardGoal.y*(1-share)+towardDefender.y*share});
+}
+function buildDuel({red,blue,positions,fieldGoal,ballId,directed=false}){
   const attacker=positions.get(blue.id),defender=positions.get(red.id);
   if(!attacker||!defender||!fieldGoal||!ballId)throw new RangeError('Indica attaccante, difensore, porta e pallone.');
   const gap=dist(attacker,defender);
@@ -121,12 +129,15 @@ function buildDuel({red,blue,positions,fieldGoal,ballId}){
   const shift=(p,v,n)=>({x:p.x+v.x*n,y:p.y+v.y*n});
   const inside=p=>p.x>=22&&p.x<=W-22&&p.y>=22&&p.y<=H-22;
   const forward=unit(attacker,fieldGoal),normal={x:-forward.y,y:forward.x};
+  const approach=directed?duelingDirection(attacker,defender,fieldGoal):forward;
+  const goalGap=dist(attacker,fieldGoal);
+  const advances=directed?[Math.min(126,gap*.49,goalGap*.57),Math.min(84,gap*.33,goalGap*.43),Math.min(45,gap*.20,goalGap*.25),0]:[Math.min(84,gap*.28),Math.min(45,gap*.16),0];
   let best;
   // Prefer the existing direct bypass. If the defender is square in front,
   // open the dribble to the side before bringing the ball back toward goal.
   for(const arc of [0,30,46]){
-    for(const advance of [Math.min(84,gap*.28),Math.min(45,gap*.16),0]){
-      const meeting=shift(attacker,forward,advance);
+    for(const advance of advances){
+      const meeting=shift(attacker,approach,advance);
       const near=unit(meeting,defender);
       if(!inside(meeting)||(!near.x&&!near.y))continue;
       const mark=shift(meeting,near,Math.min(58,gap));
@@ -152,12 +163,13 @@ function buildDuel({red,blue,positions,fieldGoal,ballId}){
             Math.hypot(b.x-lerp(mark.x,chase.x,t),b.y-lerp(mark.y,chase.y,t)));
         }
         if(minGap<Math.min(43,gap)-.1)continue;
-        const score=dist(exit,fieldGoal)+width*.15-advance*.55+Math.abs(minGap-48)*.3+Math.max(0,dist(exit,chase)-85)*.45;
+        const score=dist(exit,fieldGoal)+width*.15-advance*(directed?1.1:.55)+Math.abs(minGap-48)*.3+Math.max(0,dist(exit,chase)-85)*.45;
         if(!best||score<best.score)best={score,meeting,mark,exit,chase,curve,durationDistance:bypass.length};
       }
     }
     if(best)break;
   }
+  if(!best&&directed)return buildDuel({red,blue,positions,fieldGoal,ballId});
   if(!best)throw new RangeError('Avvicina il duello allo spazio libero, lasciando un lato per il dribbling.');
   const {meeting,mark,exit,chase,curve,durationDistance}=best;
   const name=o=>names[o.kind]+' '+o.num;
@@ -165,9 +177,39 @@ function buildDuel({red,blue,positions,fieldGoal,ballId}){
     cue,seconds:Math.max(.55,distance/132,dist(startD,endD)/168),
     actions:[{k:'carry',who:blue.id,to:endA,ballId,...(bend?{curve:bend}:{})},{k:'run',who:red.id,to:endD,pace:1.55}]
   });
-  const result=[stage(attacker,meeting,defender,mark,name(red)+' esce sul portatore · '+name(blue)+' attacca'),
-    stage(meeting,exit,mark,chase,name(blue)+' supera '+name(red)+' e prepara il tiro',curve,durationDistance)];
+  const result=[stage(attacker,meeting,defender,mark,directed?name(blue)+' punta '+name(red)+' · '+name(red)+' chiude in pressione':name(red)+' esce sul portatore · '+name(blue)+' attacca'),
+    stage(meeting,exit,mark,chase,directed?name(blue)+' supera '+name(red):name(blue)+' supera '+name(red)+' e prepara il tiro',curve,durationDistance)];
   positions.set(blue.id,exit);positions.set(red.id,chase);return result;
+}
+function buildManualGoal(attempt){
+  const {blue:attacker,red:defender,positions,fieldGoal,ballId}=attempt;
+  const steps=buildDuel({...attempt,directed:true}), last=positions.get(attacker.id), marker=positions.get(defender.id);
+  const distance=dist(last,fieldGoal);
+  const name=o=>names[o.kind]+' '+o.num;
+  // On the regular pitch this is inside the box. Never shoot from the middle
+  // just because the beating-the-defender animation has finished.
+  if(distance>164){
+    const step=distance-132;
+    const finish=point(last.x+(fieldGoal.x-last.x)*step/distance,last.y+(fieldGoal.y-last.y)*step/distance);
+    const actions=[{k:'carry',who:attacker.id,to:finish,ballId}];
+    const distanceCovered=dist(last,finish);
+    // The defender pursues on the existing line rather than teleporting onto the run.
+    if(marker&&distanceCovered>15){
+      const dx=finish.x-last.x,dy=finish.y-last.y;
+      for(const pace of [.7,.85,.53]){
+        const trail=point(marker.x+dx*pace,marker.y+dy*pace);
+        const safe=Array.from({length:25},(_,j)=>j/24).every(t=>
+          Math.hypot(lerp(last.x,finish.x,t)-lerp(marker.x,trail.x,t),lerp(last.y,finish.y,t)-lerp(marker.y,trail.y,t))>=31);
+        if(safe){actions.push({k:'run',who:defender.id,to:trail,pace:1.55});positions.set(defender.id,trail);break;}
+      }
+    }
+    steps.push({cue:name(attacker)+' attacca l’area in conduzione',seconds:Math.max(.45,distanceCovered/143),actions});
+    positions.set(attacker.id,finish);
+  }
+  const shot={k:'shot',who:attacker.id,to:{x:fieldGoal.x,y:fieldGoal.y},ballId};
+  if(fieldGoal.id)shot.destinationId=fieldGoal.id;
+  steps.push({cue:'Gol: '+name(attacker)+' conclude vicino alla porta',seconds:0,actions:[shot]});
+  return steps;
 }
 function buildDefensiveStop({attacker,defender,positions,fieldGoal,ballId}){
   const at=positions.get(attacker.id), from=positions.get(defender.id);
@@ -175,8 +217,9 @@ function buildDefensiveStop({attacker,defender,positions,fieldGoal,ballId}){
   const gap=dist(at,from), goalGap=dist(at,fieldGoal);
   if(gap<28||goalGap<12)throw new RangeError('Lascia un po’ di spazio tra i giocatori e davanti alla porta.');
   let contact, mark;
-  for(const advance of [Math.min(90,gap*.38,goalGap*.55),Math.min(40,gap*.19,goalGap*.28),0]){
-    const target=point(at.x+(fieldGoal.x-at.x)*advance/goalGap,at.y+(fieldGoal.y-at.y)*advance/goalGap);
+  const direction=duelingDirection(at,from,fieldGoal);
+  for(const advance of [Math.min(118,gap*.45,goalGap*.55),Math.min(52,gap*.22,goalGap*.30),0]){
+    const target=point(at.x+direction.x*advance,at.y+direction.y*advance);
     const distance=dist(from,target);
     if(distance<29)continue;
     const final=point(target.x+(from.x-target.x)*30/distance,target.y+(from.y-target.y)*30/distance);
@@ -1881,12 +1924,7 @@ export function openBoard(host, db, profile, mark) {
     let steps;
     try{
       const stopped=$('#duelOutcome').value==='stop';
-      steps=stopped?buildDefensiveStop(attempt):buildDuel(attempt);
-      if(!stopped){
-        const shot={k:'shot',who:attack.id,to:{x:goal.x,y:goal.y},ballId:ball.id};
-        if(goal.id)shot.destinationId=goal.id;
-        steps.push({cue:'Gol: '+label(attack.id)+' conclude dopo aver superato '+label(defense.id),seconds:0,actions:[shot]});
-      }
+      steps=stopped?buildDefensiveStop(attempt):buildManualGoal(attempt);
       if(added.length&&draft.steps.length)steps[0].supplies=[{who:attack.id,id:ball.id,at:{x:ball.x,y:ball.y}}];
       if(draft.steps.length+steps.length>100)throw new RangeError('La sequenza è piena: apri un altro esercizio per il duello.');
       if(compile({...draft,items:[...draft.items,...added],steps:[...draft.steps,...steps]}).frames.some(f=>f.conflict))
