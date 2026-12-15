@@ -62,40 +62,21 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
     txt('TRAINING PRO',margin,791,9,true,rgb(.99,.52,.57));
     txt(kicker,margin,744,9,true,c.red);
     y=714;
-    for(const l of wrap(heading,bold,22,width)){txt(l,margin,y,22,true);y-=26;}
+    let headingSize=22, headingRows=wrap(heading,bold,headingSize,width);
+    while(headingRows.length>2&&headingSize>12){
+      headingRows=wrap(heading,bold,--headingSize,width);
+    }
+    for(const l of headingRows){txt(l,margin,y,headingSize,true);y-=headingSize+4;}
     y-=3;
     for(const l of wrap(detail,normal,10,width)){txt(l,margin,y,10,false,c.slate);y-=14;}
     line(margin,y-1,A4[0]-margin,y-1,c.soft,1);
     y-=26;
   }
-  const sessionTitle=session.title?.trim()||'Seduta senza nome';
   const date=dateLabel(session.day);
-  const summary=[session.category,date].filter(Boolean).join('  ·  ');
-  if(whole){
-    newPage('SCHEDA SEDUTA',sessionTitle,summary);
-    const total=exercises.reduce((a,d)=>a+d.minutes,0);
-    rect(margin,y-32,width,50,c.soft);
-    rect(margin,y-32,3,50,c.red);
-    txt(String(exercises.length).padStart(2,'0'),margin+16,y-10,23,true,c.ink);
-    txt('ESERCIZI',margin+53,y-8,9,true,c.slate);
-    txt(String(total),margin+160,y-10,23,true,c.ink);
-    txt('MINUTI',margin+213,y-8,9,true,c.slate);
-    y-=65;
-    txt('INDICE DELLA SEDUTA',margin,y,10,true,c.red);
-    y-=24;
-    exercises.forEach((d,i)=>{
-      const titleLines=wrap(d.title,bold,12,width-57);
-      if(y-(titleLines.length*16+35)<64)newPage('INDICE  /  CONTINUA',sessionTitle,summary);
-      txt(String(i+1).padStart(2,'0'),margin,y,12,true,c.red);
-      for(const row of titleLines){txt(row,margin+32,y,12,true);y-=16;}
-      txt([d.category,d.minutes+' min'].filter(Boolean).join(' · '),margin+32,y-1,10,false,c.slate);
-      y-=13;line(margin,y,A4[0]-margin,y,c.soft,1);y-=17;
-    });
-  }
   const markerColors={red:c.red,blue:c.blue,green:rgb(.10,.43,.22),yellow:rgb(.79,.58,.02),white:rgb(.45,.49,.56),purple:rgb(.39,.21,.63),orange:rgb(.74,.30,.03),keeper:rgb(.34,.26,.06),coach:rgb(.17,.18,.20),ball:rgb(.23,.25,.29)};
   const placement=(x,z)=>({x,z});
-  function field(d){
-    const fw=460,fh=fw*640/920, bottom=y-fh-8, left=margin+(width-fw)/2;
+  function field(d,fw){
+    const fh=fw*640/920, bottom=y-fh, left=margin+(width-fw)/2;
     const to=p=>placement(left+(920-p.y)*fw/920,bottom+(640-p.x)*fh/640);
     rect(left,bottom,fw,fh,c.pitch);
     page.drawRectangle({x:left+10,y:bottom+10,width:fw-20,height:fh-20,borderWidth:1,borderColor:c.lines});
@@ -141,48 +122,38 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
         txt(String(m.num||1),p.x+5,p.z+2,7,true,c.slate);
       }
     }
-    y=bottom-17;
-    txt(d.paths.length?'Prima fase illustrata':'Disposizione di partenza',margin,y,9,false,c.slate);
-    if(d.paths.length){
-      line(margin+110,y+3,margin+122,y+3,c.amber,1.55);txt('Corsa / conduzione',margin+127,y,9,false,c.slate);
-      for(let j=0;j<3;j++)line(margin+221+j*5,y+3,margin+224+j*5,y+3,c.blue,1.55);
-      txt('Passaggio',margin+237,y,9,false,c.slate);
-      line(margin+294,y+3,margin+306,y+3,c.red,1.55);txt('Tiro',margin+311,y,9,false,c.slate);
+    y=bottom-25;
+  }
+  function fitDescription(value){
+    const text=String(value??'');
+    const minFieldHeight=205, lowestBaseline=67;
+    for(const source of [text,text.replace(/\s+/g,' ')]){
+      for(const size of [11,10.5,10,9.5,9,8.5,8,7.5,7]){
+        const rows=wrap(source,normal,size,width);
+        if(!rows.length)return {rows,size,leading:size+4,fieldWidth:460};
+        const leading=size+4;
+        const maxFieldHeight=y-lowestBaseline-46-(rows.length-1)*leading;
+        if(maxFieldHeight>=minFieldHeight){
+          return {rows,size,leading,fieldWidth:Math.min(460,maxFieldHeight*920/640)};
+        }
+      }
     }
-    y-=28;
+    throw new RangeError('Descrizione troppo lunga per una pagina.');
   }
   for(const [index,d] of exercises.entries()){
     const ordinal=whole?'ESERCIZIO '+String(index+1).padStart(2,'0')+' / '+String(exercises.length).padStart(2,'0'):'SCHEDA ESERCIZIO';
     const detail=[d.category,d.minutes+' min',date].filter(Boolean).join('  ·  ');
-    const continuation=()=>newPage(ordinal+'  /  CONTINUA',d.title,detail);
-    function paragraph(value,{indent=0,size=10,heavy=false,after=7}={}){
-      for(const row of wrap(value,heavy?bold:normal,size,width-indent)){
-        if(y<65)continuation();
-        txt(row,margin+indent,y,size,heavy,heavy?c.ink:c.slate);
-        y-=size+4;
-      }
-      y-=after;
-    }
     newPage(ordinal,d.title,detail);
-    field(d);
-    const gear=new Map();
-    for(const o of d.items){
-      if(o.kind==='ball'||!markerColors[o.kind]){const n=o.label|| (o.kind==='ball'?'Pallone':'Attrezzo');gear.set(n,(gear.get(n)||0)+1);}
-    }
-    const labels=[d.items.some(o=>o.kind==='coach')?'M = Mister':'',d.items.some(o=>o.kind==='keeper')?'P = Portiere':'',...[...gear].map(([n,count])=>count+' x '+n)].filter(Boolean);
-    if(labels.length)paragraph(labels.join('  ·  '),{size:9,after:9});
-    if(d.notes){
-      paragraph('INDICAZIONI PER IL MISTER',{heavy:true,after:2});
-      paragraph(d.notes);
-    }
-    if(d.phases.length){
-      if(y<110)continuation();
-      paragraph('SEQUENZA',{heavy:true,after:3});
-      for(const [i,p] of d.phases.entries()){
-        if(y<76)continuation();
-        paragraph(String(i+1).padStart(2,'0')+'  '+p,{indent:6,after:5});
+    const description=fitDescription(d.notes);
+    field(d,description.fieldWidth);
+    if(description.rows.length){
+      txt('DESCRIZIONE',margin,y,9,true,c.red);
+      y-=19;
+      for(const row of description.rows){
+        txt(row,margin,y,description.size,false,c.ink);
+        y-=description.leading;
       }
-    }else paragraph('Nessuna fase programmata. Il campo mostra la disposizione iniziale.');
+    }
   }
   const pages=doc.getPages();
   for(const [i,p] of pages.entries()){

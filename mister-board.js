@@ -2016,7 +2016,6 @@ export function openBoard(host, db, profile, mark) {
       const payload={whole,session:{title:doc.title,category:doc.category,day:doc.day},exercises:indices.map(i=>{
         const d=doc.drills[i], first=compile(d).frames.find(f=>f.paths.size);
         const title=d.title.trim(),category=d.category.trim(),notes=d.notes;
-        const actorLabel=id=>{const o=d.items.find(m=>m.id===id);return o?names[o.kind]+' '+displayNumber(o,d.items):'';};
         return {title,category,notes,minutes:limit(Math.round(Number(d.minutes)||10),1,180),
           items:d.items.filter(o=>!o.introduced).map(o=>({kind:o.kind,label:names[o.kind],num:displayNumber(o,d.items),x:o.x,y:o.y,angle:o.angle,scale:o.scale})),
           paths:first?[...first.paths].map(([a,l])=>{
@@ -2024,14 +2023,10 @@ export function openBoard(host, db, profile, mark) {
             // to trace each side of the obstacles at A4 scale.
             const count=Math.max(16,Math.min(256,Math.ceil(l.length/3)));
             return {kind:a.duelStop?'recover':a.k,points:Array.from({length:count+1},(_,j)=>l.at(j/count))};
-          }):[],
-          phases:d.steps.map((phase,i)=>{
-            const description=phase.actions.map(a=>[actorLabel(a.who),names[a.k]||a.k,a.target?('→ '+actorLabel(a.target)):''].filter(Boolean).join(' ')).join(' · ');
-            return phase.cue?.trim()||description||'Fase '+(i+1)+' da completare';
-          })
+          }):[]
         };
       })};
-      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=2');
+      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=3');
       const bytes=await makeCoachPdf(payload);
       const filename=(whole?doc.title:D().title).trim().replace(/[\\/:*?"<>|]+/g,'-').slice(0,100)||'allenamento';
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
