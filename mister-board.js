@@ -122,42 +122,80 @@ function buildDuel({red,blue,positions,fieldGoal,ballId}){
   const inside=p=>p.x>=22&&p.x<=W-22&&p.y>=22&&p.y<=H-22;
   const forward=unit(attacker,fieldGoal),normal={x:-forward.y,y:forward.x};
   let best;
-  // Close the ball carrier down, then chase from the inside shoulder on the same side.
-  for(const advance of [Math.min(84,gap*.28),Math.min(45,gap*.16),0]){
-    const meeting=shift(attacker,forward,advance);
-    const near=unit(meeting,defender);
-    if(!inside(meeting)||(!near.x&&!near.y))continue;
-    const mark=shift(meeting,near,Math.min(58,gap));
-    if(!inside(mark)||dist(defender,mark)<Math.min(32,Math.max(0,gap-58)*.7))continue;
-    const space=dist(meeting,fieldGoal);
-    for(const side of [-1,1])for(const width of [Math.min(48,space*.36),Math.min(64,space*.45),Math.min(90,space*.49),Math.min(116,space*.55)]){
-      const lead=Math.min(115,space*.48);
-      // Avoid carrying wide and then turning back across the route to shoot.
-      if(lead*(space-lead)-width*width<=0 || width<18)continue;
-      const exit=shift(shift(meeting,forward,lead),normal,side*width);
-      const chase={x:mark.x+(exit.x-meeting.x)*.55,y:mark.y+(exit.y-meeting.y)*.55};
-      if(!inside(exit)||!inside(chase))continue;
-      let minGap=Infinity;
-      for(let j=0;j<=16;j++){
-        const t=j/16;
-        const sep=(a,b,c,d)=>Math.hypot(lerp(a.x,b.x,t)-lerp(c.x,d.x,t),lerp(a.y,b.y,t)-lerp(c.y,d.y,t));
-        minGap=Math.min(minGap,sep(attacker,meeting,defender,mark),sep(meeting,exit,mark,chase));
+  // Prefer the existing direct bypass. If the defender is square in front,
+  // open the dribble to the side before bringing the ball back toward goal.
+  for(const arc of [0,30,46]){
+    for(const advance of [Math.min(84,gap*.28),Math.min(45,gap*.16),0]){
+      const meeting=shift(attacker,forward,advance);
+      const near=unit(meeting,defender);
+      if(!inside(meeting)||(!near.x&&!near.y))continue;
+      const mark=shift(meeting,near,Math.min(58,gap));
+      if(!inside(mark)||dist(defender,mark)<Math.min(32,Math.max(0,gap-58)*.7))continue;
+      const space=dist(meeting,fieldGoal);
+      for(const side of [-1,1])for(const width of [Math.min(48,space*.36),Math.min(64,space*.45),Math.min(90,space*.49),Math.min(116,space*.55)]){
+        const lead=Math.min(115,space*.48);
+        if(lead*(space-lead)-width*width<=0 || width<18)continue;
+        const exit=shift(shift(meeting,forward,lead),normal,side*width);
+        const chaseRate=arc ? .39 : .55;
+        const chase={x:mark.x+(exit.x-meeting.x)*chaseRate,y:mark.y+(exit.y-meeting.y)*chaseRate};
+        if(!inside(exit)||!inside(chase))continue;
+        const curve=arc?shift({x:(meeting.x+exit.x)/2,y:(meeting.y+exit.y)/2},normal,arc*side):null;
+        if(curve&&!inside(curve))continue;
+        const bypass=path(meeting,exit,curve);
+        const last=bypass.at(.97);
+        if((exit.x-last.x)*(fieldGoal.x-exit.x)+(exit.y-last.y)*(fieldGoal.y-exit.y)<=0)continue;
+        let minGap=Infinity;
+        for(let j=0;j<=32;j++){
+          const t=j/32,b=bypass.at(t);
+          minGap=Math.min(minGap,
+            Math.hypot(lerp(attacker.x,meeting.x,t)-lerp(defender.x,mark.x,t),lerp(attacker.y,meeting.y,t)-lerp(defender.y,mark.y,t)),
+            Math.hypot(b.x-lerp(mark.x,chase.x,t),b.y-lerp(mark.y,chase.y,t)));
+        }
+        if(minGap<Math.min(43,gap)-.1)continue;
+        const score=dist(exit,fieldGoal)+width*.15-advance*.55+Math.abs(minGap-48)*.3+Math.max(0,dist(exit,chase)-85)*.45;
+        if(!best||score<best.score)best={score,meeting,mark,exit,chase,curve,durationDistance:bypass.length};
       }
-      if(minGap<Math.min(43,gap)-.1)continue;
-      const score=dist(exit,fieldGoal)+width*.15-advance*.55+Math.abs(minGap-48)*.3+Math.max(0,dist(exit,chase)-85)*.45;
-      if(!best||score<best.score)best={score,meeting,mark,exit,chase};
     }
+    if(best)break;
   }
   if(!best)throw new RangeError('Avvicina il duello allo spazio libero, lasciando un lato per il dribbling.');
-  const {meeting,mark,exit,chase}=best;
+  const {meeting,mark,exit,chase,curve,durationDistance}=best;
   const name=o=>names[o.kind]+' '+o.num;
-  const stage=(startA,endA,startD,endD,cue)=>({
-    cue,seconds:Math.max(.55,dist(startA,endA)/132,dist(startD,endD)/168),
-    actions:[{k:'carry',who:blue.id,to:endA,ballId},{k:'run',who:red.id,to:endD,pace:1.55}]
+  const stage=(startA,endA,startD,endD,cue,bend=null,distance=dist(startA,endA))=>({
+    cue,seconds:Math.max(.55,distance/132,dist(startD,endD)/168),
+    actions:[{k:'carry',who:blue.id,to:endA,ballId,...(bend?{curve:bend}:{})},{k:'run',who:red.id,to:endD,pace:1.55}]
   });
   const result=[stage(attacker,meeting,defender,mark,name(red)+' esce sul portatore · '+name(blue)+' attacca'),
-    stage(meeting,exit,mark,chase,name(blue)+' supera '+name(red)+' e prepara il tiro')];
+    stage(meeting,exit,mark,chase,name(blue)+' supera '+name(red)+' e prepara il tiro',curve,durationDistance)];
   positions.set(blue.id,exit);positions.set(red.id,chase);return result;
+}
+function buildDefensiveStop({attacker,defender,positions,fieldGoal,ballId}){
+  const at=positions.get(attacker.id), from=positions.get(defender.id);
+  if(!at||!from)throw new RangeError('Posiziona entrambi i giocatori sul campo.');
+  const gap=dist(at,from), goalGap=dist(at,fieldGoal);
+  if(gap<28||goalGap<12)throw new RangeError('Lascia un po’ di spazio tra i giocatori e davanti alla porta.');
+  let contact, mark;
+  for(const advance of [Math.min(90,gap*.38,goalGap*.55),Math.min(40,gap*.19,goalGap*.28),0]){
+    const target=point(at.x+(fieldGoal.x-at.x)*advance/goalGap,at.y+(fieldGoal.y-at.y)*advance/goalGap);
+    const distance=dist(from,target);
+    if(distance<29)continue;
+    const final=point(target.x+(from.x-target.x)*30/distance,target.y+(from.y-target.y)*30/distance);
+    if(dist(target,final)<22)continue;
+    let legal=true;
+    for(let i=0;i<=24;i++){
+      const t=i/24,x=lerp(at.x,target.x,t)-lerp(from.x,final.x,t),y=lerp(at.y,target.y,t)-lerp(from.y,final.y,t);
+      if(Math.hypot(x,y)<23){legal=false;break;}
+    }
+    if(legal){contact=target;mark=final;break;}
+  }
+  if(!contact)throw new RangeError('Lascia al difensore uno spazio libero per entrare sul pallone.');
+  const name=o=>names[o.kind]+' '+o.num;
+  return [
+    {seconds:Math.max(.55,dist(at,contact)/132,dist(from,mark)/168),cue:name(attacker)+' conduce · '+name(defender)+' chiude in pressione',
+      actions:[{k:'carry',who:attacker.id,to:contact,ballId},{k:'run',who:defender.id,to:mark,pace:1.55}]},
+    {seconds:.55,cue:name(defender)+' ferma il duello e conquista palla',
+      actions:[{k:'pass',duelStop:true,who:attacker.id,target:defender.id,to:mark,ballId}]}
+  ];
 }
 function joinSpeed(a, b) {
   if (!a || !b || dist(a.b, b.a) > 0.01) return 0;
@@ -300,7 +338,7 @@ function compile(d) {
     for(const supply of s.supplies||[]){
       const player=pos.get(supply.who), item=pos.get(supply.id);
       if(!player||(!item&&supply.id!=='auto'))continue;
-      const at={...point(player.x,player.y+28),id:supply.id,owner:null};
+      const at={...(supply.at&&Number.isFinite(supply.at.x)&&Number.isFinite(supply.at.y)?point(supply.at.x,supply.at.y):point(player.x,player.y+28)),id:supply.id,owner:null};
       const previous=balls.find(b=>b.id===supply.id);
       if(!previous)balls=[...balls,at];
       else if(!previous.owner)balls=balls.map(b=>b===previous?at:b);
@@ -374,7 +412,7 @@ function compile(d) {
       const here=pos.get(owner);
       // A shot starts at the ball's actual last touch. Do not swivel it around a
       // stationary player to line up the shot: the kick takes it straight to goal.
-      if(next?.k==='pass'){
+      if(next?.k==='pass'&&!next.duelStop){
         const target=pos.get(next.target)||pos.get(next.destinationId)||next.to;
         const length=dist(here,target)||1;
         heading={x:30*(target.x-here.x)/length,y:30*(target.y-here.y)/length};
@@ -743,16 +781,18 @@ export function openBoard(host, db, profile, mark) {
   root.innerHTML = `<style>${css}
  .written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
  #exerciseArchive .picker-head{position:sticky;top:0;background:#101720;z-index:1;padding-bottom:8px}#exerciseArchive p{margin:8px 0}#exerciseArchive .record{border-top:1px solid #364355;border-bottom:0}#exerciseArchive .record>div{flex:1;min-width:0}#exerciseArchive .record small{display:block;color:var(--soft)}#browseMore[hidden],#exerciseSource[hidden],#exerciseSearch[hidden],#exerciseBack[hidden]{display:none}
+ #duelSetup .duel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}#duelSetup p{margin:8px 0}#duelSetup .bar{margin-top:12px}#duelSetup select{padding-inline:7px}.duel-launch{grid-column:1/-1;min-height:44px!important;display:block!important;white-space:normal!important;text-align:center;padding:8px!important}.duel-launch small{display:block;color:var(--soft);font-weight:500;margin-top:3px}
+ #savedCategories{width:min(94vw,560px)}#categoryRecords .record{gap:7px}#categoryRecords .record div{flex:1;min-width:0}#categoryRecords .record small{display:block;color:var(--soft)}#categoryRecords .category-button{width:100%;text-align:left;white-space:normal;margin-top:6px}#savedCategories [hidden]{display:none}
  </style><div class="shell">
  <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('pdfSession', 'PDF seduta')}${B('save', 'Salva', 'primary')}</div></div>
  <div class="live" id="status" role="status"></div>
  <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
  <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Categoria seduta<input id="sessionCategory" list="squadCategories" maxlength="60" placeholder="Es. Prima squadra"></label><label>Data<input id="date" type="date"></label></div>
  <div class="bar">${B('new', 'Nuova seduta')}${B('copy', 'Salva copia')}</div></details>
- <div class="row"><div id="drills" class="strip grow"></div>${B('add', '＋ Esercizio', 'small')}${B('exerciseLibrary','Da archivio','small active')}</div>
+ <div class="row"><div id="drills" class="strip grow"></div>${B('addMenu', '＋ Esercizio', 'small active')}${B('exerciseLibrary','Da archivio','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
  <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
- <div class="bar">${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}${B('removeDrill', 'Elimina esercizio', 'danger')}</div></details></div>
+ <div class="bar">${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}</div></details></div>
  <datalist id="squadCategories">${sessionOptions.map(x=>'<option>'+x+'</option>').join('')}</datalist>
  <datalist id="exerciseCategories">${exerciseOptions.map(x=>'<option>'+x+'</option>').join('')}</datalist>
  <details class="card written" id="written"><summary>Spiega esercizio</summary>
@@ -777,6 +817,26 @@ export function openBoard(host, db, profile, mark) {
  <div class="strip" id="steps"></div><div id="phase"></div></div>
  <div class="muted">Tocca il campo per inserire. Trascina per spostare. Usa due dita per ingrandire e spostare la vista.</div>
  </div></div></div>
+ <dialog id="duelSetup" aria-labelledby="duelTitle">
+ <div class="row spread"><h2 id="duelTitle">Duello 1 contro 1</h2>${B('closeDuel','Chiudi')}</div>
+ <p class="muted">Imposta i due ruoli e decidi come termina l’azione.</p>
+ <div class="duel-fields">
+ <label>1 vs 1 offensivo<select id="duelAttack" aria-label="1 vs 1 offensivo"></select></label>
+ <label>1 vs 1 difensivo<select id="duelDefense" aria-label="1 vs 1 difensivo"></select></label>
+ <label>Direzione d’attacco<select id="duelGoal"></select></label>
+ <label>Esito del duello<select id="duelOutcome"><option value="goal">Gol</option><option value="stop">Fermato dal difensore</option></select></label>
+ </div>
+ <p id="duelStatus" class="live" role="status" aria-live="polite"></p>
+ <div class="bar">${B('buildDuel','Crea e simula','primary grow')}</div>
+ </dialog>
+ <dialog id="savedCategories" aria-labelledby="savedCategoriesTitle">
+ <div class="row spread"><h2 id="savedCategoriesTitle">Aggiungi esercizio</h2>${B('closeSavedCategories','Chiudi')}</div>
+ <div class="row" style="margin:10px 0">${B('blankExercise','＋ Nuovo da zero','primary')}${B('backSavedCategories','← Categorie')}</div>
+ <label id="categorySearch" hidden>Cerca un esercizio<input id="categoryQuery" type="search" autocomplete="off"></label>
+ <p id="categoryRecordsStatus" class="live" role="status" aria-live="polite"></p>
+ <div id="categoryRecords"></div>
+ <button type="button" data-b="moreSavedCategories" id="moreCategoryRecords" hidden>Carica altre categorie</button>
+ </dialog>
  <dialog id="archive"><div class="row spread"><h2>Le mie sedute</h2>${B('closeArchive', 'Chiudi')}</div><div id="records"></div></dialog>
  <dialog id="exerciseArchive" aria-labelledby="exerciseArchiveTitle">
  <div class="picker-head">
@@ -894,6 +954,7 @@ export function openBoard(host, db, profile, mark) {
     return o ? names[o.kind] + ' ' + displayNumber(o, D().items) : '';
   }
   function cue(a) {
+    if(a.duelStop)return label(a.target)+' recupera il pallone';
     return (
       label(a.who) +
       ' · ' +
@@ -1125,7 +1186,7 @@ export function openBoard(host, db, profile, mark) {
     }))
       $('#' + id).value = v;
     updateHead();
-    btn('removeDrill').disabled = doc.drills.length < 2;
+    btn('removeDrill').disabled=doc.drills.length===1&&emptyExercise();
   }
   function toolUI() {
     const groups = {
@@ -1134,7 +1195,7 @@ export function openBoard(host, db, profile, mark) {
       motion: ['select', ...moves],
     };
     for (const k in groups) btn(k).classList.toggle('on', tab === k);
-    $('#tools').innerHTML = groups[tab]
+    $('#tools').innerHTML = (tab==='motion'?B('openDuel','1 vs 1 <small>Offensivo · Difensivo</small>','duel-launch active'):'')+groups[tab]
       .map((k) => B('t-' + k, glyph(k) + names[k], tool === k ? 'active' : ''))
       .join('');
     const left = $('#fast').scrollLeft;
@@ -1268,7 +1329,7 @@ export function openBoard(host, db, profile, mark) {
   }
   function route(a, l, from, active, edit) {
     const until = edit ? 1 : Math.min(1, from + 110 / Math.max(1, l.length));
-    const color = tone[a.k];
+    const color = a.duelStop ? '#ffb482' : tone[a.k];
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
@@ -1772,6 +1833,75 @@ export function openBoard(host, db, profile, mark) {
     $('.shell').inert = value;
     $('#records').inert = value;
   }
+  function duelPlayers(){
+    return D().items.filter(o=>player(o)&&o.kind!=='coach'&&o.kind!=='keeper');
+  }
+  function defaultDuelGoals(){
+    const at=(top)=>({x:W/2,y:top?17:H-17});
+    const goals=D().items.filter(o=>['goal','miniGoal'].includes(o.kind));
+    return [
+      ...goals.map(o=>({id:o.id,label:label(o.id),point:o})),
+      {id:'top',label:wide?'Porta a destra':'Porta in alto',point:at(true)},
+      {id:'bottom',label:wide?'Porta a sinistra':'Porta in basso',point:at(false)}
+    ];
+  }
+  function openManualDuel(){
+    pause();
+    const actors=duelPlayers(), goals=defaultDuelGoals(), keeper=D().items.find(o=>o.kind==='keeper');
+    if(actors.length<2)return status('Metti due calciatori sul campo per creare un 1 contro 1.');
+    for(const id of ['duelAttack','duelDefense']){
+      const select=$('#'+id);select.replaceChildren(new Option('Scegli un calciatore',''),...actors.map(o=>new Option(label(o.id),o.id)));
+      if(actors.length===2)select.value=actors[id==='duelAttack'?0:1].id;
+    }
+    const target=$('#duelGoal');target.replaceChildren(...goals.map(o=>new Option(o.label,o.id)));
+    target.value=goals.length===3?goals[0].id:keeper&&keeper.y>H/2?'bottom':'top';
+    $('#duelOutcome').value='goal';
+    $('#duelStatus').textContent='';
+    if(!$('#duelSetup').open)$('#duelSetup').showModal();
+  }
+  function appendManualDuel(){
+    const note=(s)=>{$('#duelStatus').textContent=s;};
+    const actors=duelPlayers(), att=actors.find(a=>a.id===$('#duelAttack').value), def=actors.find(a=>a.id===$('#duelDefense').value);
+    if(!att||!def||att.id===def.id)return note('Scegli due calciatori diversi, uno per ruolo.');
+    const goal=defaultDuelGoals().find(o=>o.id===$('#duelGoal').value)?.point;
+    if(!goal)return note('Scegli la porta verso cui si gioca.');
+    const attack={...att,num:displayNumber(att,D().items)}, defense={...def,num:displayNumber(def,D().items)}, draft=D();
+    const positions=new Map(plan.final), start=positions.get(attack.id);
+    // Keep an existing controlled ball or pick a nearby free ball. Never move a distant ball.
+    let ball=plan.finalBalls.find(o=>o.owner===attack.id)||
+      plan.finalBalls.filter(o=>!o.owner&&dist(o,start)<=60).sort((a,b)=>dist(a,start)-dist(b,start))[0];
+    const added=[];
+    if(!ball){
+      if(draft.items.length>=90)return note('Campo pieno: posiziona un pallone libero vicino all’attaccante.');
+      const toward=dist(start,goal)||1;
+      ball={kind:'ball',id:uid(),introduced:!!draft.steps.length,...point(start.x+24*(goal.x-start.x)/toward,start.y+24*(goal.y-start.y)/toward)};
+      added.push(ball);
+    }
+    const attempt={attacker:attack,defender:defense,blue:attack,red:defense,positions,fieldGoal:goal,ballId:ball.id};
+    let steps;
+    try{
+      const stopped=$('#duelOutcome').value==='stop';
+      steps=stopped?buildDefensiveStop(attempt):buildDuel(attempt);
+      if(!stopped){
+        const shot={k:'shot',who:attack.id,to:{x:goal.x,y:goal.y},ballId:ball.id};
+        if(goal.id)shot.destinationId=goal.id;
+        steps.push({cue:'Gol: '+label(attack.id)+' conclude dopo aver superato '+label(defense.id),seconds:0,actions:[shot]});
+      }
+      if(added.length&&draft.steps.length)steps[0].supplies=[{who:attack.id,id:ball.id,at:{x:ball.x,y:ball.y}}];
+      if(draft.steps.length+steps.length>100)throw new RangeError('La sequenza è piena: apri un altro esercizio per il duello.');
+      if(compile({...draft,items:[...draft.items,...added],steps:[...draft.steps,...steps]}).frames.some(f=>f.conflict))
+        throw new RangeError('Un’azione precedente è senza pallone. Sistemala prima di aggiungere il duello.');
+    }catch(error){return note(error instanceof RangeError?error.message:'Non riesco a creare il duello con queste posizioni.');}
+    writtenFailure=null;
+    snapshot();draft.items.push(...added);si=draft.steps.length;draft.steps.push(...steps);
+    if(!draft.title?.trim())draft.title='Duello 1 contro 1';
+    if(!draft.category?.trim())draft.category='Duelli';
+    $('#duelSetup').close();clear();refresh();
+    time=plan.frames[si].start;
+    status('Duello aggiunto. Premi Salva per conservarlo.');
+    field.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    play();
+  }
   async function exportPdf(whole){
     const indices=whole?doc.drills.map((d,i)=>i):[di];
     if(whole&&(!doc.title.trim()||!doc.category.trim())){
@@ -1796,7 +1926,7 @@ export function openBoard(host, db, profile, mark) {
             // Draw the same route as the animation, with points close enough
             // to trace each side of the obstacles at A4 scale.
             const count=Math.max(16,Math.min(256,Math.ceil(l.length/3)));
-            return {kind:a.k,points:Array.from({length:count+1},(_,j)=>l.at(j/count))};
+            return {kind:a.duelStop?'recover':a.k,points:Array.from({length:count+1},(_,j)=>l.at(j/count))};
           }):[],
           phases:d.steps.map((phase,i)=>{
             const description=phase.actions.map(a=>[actorLabel(a.who),names[a.k]||a.k,a.target?('→ '+actorLabel(a.target)):''].filter(Boolean).join(' ')).join(' · ');
@@ -1983,24 +2113,121 @@ export function openBoard(host, db, profile, mark) {
   }
   function insertExercise(i){
     if(exerciseBusy||!pickedSession||!exerciseRows[i])return;
-    const replace=doc.drills.length===1 && Object.keys(drill()).every(key=>JSON.stringify(D()[key])===JSON.stringify(drill()[key]))&&!D().instructionSource;
-    if(!replace&&doc.drills.length>=40){exerciseNotice('Questa seduta ha già 40 esercizi. Rimuovine uno prima di aggiungerne un altro.');return;}
-    const source=exerciseRows[i];
+    copySavedExercise(exerciseRows[i],exerciseNotice,exerciseArchive);
+  }
+  function emptyExercise(){
+    const defaults=drill(),d=D();
+    return Object.keys(defaults).every(key=>JSON.stringify(d[key])===JSON.stringify(defaults[key]))&&!d.instructionSource;
+  }
+  function copySavedExercise(source,notice,dialog){
+    const replace=doc.drills.length===1&&emptyExercise();
+    if(!replace&&doc.drills.length>=40){notice('Questa seduta ha già 40 esercizi. Rimuovine uno prima di aggiungerne un altro.');return;}
     const next=structuredClone({...drill(), title:typeof source.title==='string'?source.title.slice(0,80):'', category:typeof source.category==='string'?source.category.slice(0,60):'', notes:typeof source.notes==='string'?source.notes.slice(0,2000):'', minutes:limit(Math.round(Number(source.minutes)||10),1,180), lines:source.lines==='plain'?'plain':'full', items:source.items,steps:source.steps,instructionSource:typeof source.instructionSource==='string'?source.instructionSource.slice(0,1400):''});
     try{
       if(next.items.length>90||next.steps.length>100)throw new Error('incompatible');
       compile(next);
     }catch{
-      exerciseNotice('Questo esercizio non è compatibile con la lavagna attuale. L’originale non è stato modificato.');return;
+      notice('Questo esercizio non è compatibile con la lavagna attuale. L’originale non è stato modificato.');return;
     }
     snapshot();
     if(replace)doc.drills[0]=next;
     else doc.drills.splice(++di,0,next);
-    si=-1;clear();exerciseArchive.close();refresh();fit(false);
+    si=-1;clear();dialog.close();refresh();fit(false);
     if(!next.title.trim()||!next.category.trim()){
       $('#drillDetails').open=true;$(next.title.trim()?'#exerciseCategory':'#title').focus();
       status('Esercizio copiato. Completa nome e categoria, poi salva la seduta.');
     }else status('Esercizio aggiunto. Premi Salva per conservarlo nella seduta.');
+  }
+  const catalog=$('#savedCategories');
+  const catalogLimit=8;
+  const catalogNotice=s=>{$('#categoryRecordsStatus').textContent=s;};
+  let catalogTicket=0,catalogOffset=0,catalogMore=false,catalogBusy=false,catalogRows=[],catalogGroup='';
+  const categoryKey=d=>(typeof d?.category==='string'&&d.category.trim())||'Senza categoria';
+  const drillTitle=(d,i)=>(typeof d?.title==='string'&&d.title.trim())||'Esercizio '+(i+1);
+  function renderCatalog(){
+    const list=$('#categoryRecords');list.replaceChildren();
+    btn('backSavedCategories').hidden=!catalogGroup;
+    $('#categorySearch').hidden=!catalogGroup;
+    $('#moreCategoryRecords').hidden=!!catalogGroup||!catalogMore;
+    $('#moreCategoryRecords').disabled=catalogBusy;
+    const counts=new Map();
+    for(const e of catalogRows)counts.set(e.category,(counts.get(e.category)||0)+1);
+    const categories=[...counts].sort((a,b)=>a[0]==='Senza categoria'?1:b[0]==='Senza categoria'?-1:a[0].localeCompare(b[0],'it'));
+    const control=(name,action,cls='')=>{
+      const b=document.createElement('button');b.type='button';b.textContent=name;b.dataset.b=action;b.className=cls;b.disabled=catalogBusy;return b;
+    };
+    if(!catalogGroup){
+      for(const [i,[name,count]] of categories.entries())
+        list.append(control(name+' · '+count+(count===1?' esercizio':' esercizi'),'savedCategory:'+i,'active category-button'));
+    }else{
+      const term=searchKey($('#categoryQuery').value);
+      catalogRows.forEach((e,i)=>{
+        if(e.category!==catalogGroup||!searchKey(e.title+' '+e.session).includes(term))return;
+        const row=document.createElement('div'), head=document.createElement('div'), title=document.createElement('strong'), detail=document.createElement('small');
+        row.className='record row';title.textContent=e.title;detail.textContent=[e.session,e.minutes&&e.minutes+' min'].filter(Boolean).join(' · ');
+        head.append(title,detail);row.append(head,control('Aggiungi','savedCategoryExercise:'+i,'active'));list.append(row);
+      });
+      if(!catalogBusy)catalogNotice(list.children.length?catalogGroup:'Nessun esercizio trovato in '+catalogGroup+'.');
+    }
+    return categories;
+  }
+  async function fetchCatalog(){
+    const ticket=++catalogTicket;
+    catalogBusy=true;catalogNotice('Caricamento delle categorie salvate…');renderCatalog();
+    try{
+      // Read the same private session rows as Archivio, in small pages; keep only exercise metadata in memory.
+      for(let page=0;page<4;page++){
+        const {data,error}=await db.from(table).select('id,title,revision,drills').order('day',{ascending:false}).order('edited_at',{ascending:false}).order('id')
+          .range(catalogOffset,catalogOffset+catalogLimit-1);
+        if(ticket!==catalogTicket||!catalog.open)return;
+        if(error||!Array.isArray(data))throw error||new Error('catalog');
+        for(const row of data){
+          if(!Array.isArray(row.drills))continue;
+          row.drills.forEach((d,i)=>{
+            if(!d||!Array.isArray(d.items)||!Array.isArray(d.steps)||(!d.title&&!d.items.length&&!d.steps.length))return;
+            if(catalogRows.some(e=>e.id===row.id&&e.i===i))return;
+            catalogRows.push({id:row.id,revision:row.revision,i,category:categoryKey(d),title:drillTitle(d,i),session:row.title||'Seduta salvata',minutes:Number.isFinite(d.minutes)?d.minutes:0});
+          });
+        }
+        catalogOffset+=data.length;catalogMore=data.length===catalogLimit;
+        if(!catalogMore)break;
+      }
+      catalogNotice(catalogRows.length?'Scegli una categoria per inserire un esercizio salvato.':'Non ci sono ancora esercizi salvati. Puoi crearne uno da zero.');
+    }catch{
+      if(ticket!==catalogTicket||!catalog.open)return;
+      catalogMore=true;catalogNotice('Categorie non disponibili. Usa «Carica altre categorie» per riprovare.');
+    }finally{
+      if(ticket===catalogTicket&&catalog.open){catalogBusy=false;renderCatalog();}
+    }
+  }
+  function openCatalog(){
+    pause();catalogOffset=0;catalogMore=false;catalogRows=[];catalogGroup='';$('#categoryQuery').value='';
+    if(!catalog.open)catalog.showModal();
+    return fetchCatalog();
+  }
+  catalog.addEventListener('close',()=>{if(!catalog.open){catalogTicket++;catalogBusy=false;}});
+  async function exerciseFromCatalog(i){
+    if(catalogBusy||!catalogRows[i])return;
+    const entry=catalogRows[i],ticket=++catalogTicket;
+    catalogBusy=true;renderCatalog();catalogNotice('Caricamento dell’esercizio…');
+    try{
+      const {data,error}=await db.from(table).select('revision,drills').eq('id',entry.id).single();
+      if(ticket!==catalogTicket||!catalog.open)return;
+      const source=data?.drills?.[entry.i];
+      if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
+        throw new Error('archive changed');
+      catalogBusy=false;renderCatalog();
+      copySavedExercise(source,catalogNotice,catalog);
+    }catch{
+      if(ticket!==catalogTicket||!catalog.open)return;
+      catalogBusy=false;renderCatalog();catalogNotice('La seduta originale non è più disponibile o è cambiata. Riapri «+ Esercizio» e riprova.');
+    }
+  }
+  function blankFromCatalog(){
+    if(doc.drills.length>=40&&!emptyExercise()){catalogNotice('Questa seduta ha già 40 esercizi.');return;}
+    if(!emptyExercise()){snapshot();doc.drills.splice(++di,0,drill());}
+    catalog.close();si=-1;clear();refresh();
+    $('#drillDetails').open=true;$('#title').focus();
   }
   async function archived(cmd) {
     const [op, id, revision] = cmd.split(':');
@@ -2035,6 +2262,7 @@ export function openBoard(host, db, profile, mark) {
   root.addEventListener('input', (e) => {
     const { id, value } = e.target;
     if (id === 'exerciseQuery')return renderExerciseLibrary();
+    if (id === 'categoryQuery')return renderCatalog();
     if (id === 'writtenText') {
       if (voice) finishVoice(voice,'',true);
       resetWritten();
@@ -2075,6 +2303,23 @@ export function openBoard(host, db, profile, mark) {
     const k = e.target.closest('button')?.dataset.b;
     if (!k || busy) return;
     if (k === 'writtenVoice') return dictate();
+    if(k==='addMenu')return openCatalog();
+    if(k==='closeSavedCategories')return catalog.close();
+    if(k==='blankExercise')return blankFromCatalog();
+    if(k==='moreSavedCategories'&&!catalogBusy)return fetchCatalog();
+    if(k==='backSavedCategories'){
+      catalogTicket++;catalogBusy=false;catalogGroup='';$('#categoryQuery').value='';
+      catalogNotice('Scegli una categoria per inserire un esercizio salvato.');return renderCatalog();
+    }
+    if(k.startsWith('savedCategory:')&&!catalogBusy){
+      const choice=renderCatalog()[Number(k.split(':')[1])];
+      if(choice){catalogGroup=choice[0];$('#categoryQuery').value='';renderCatalog();}
+      return;
+    }
+    if(k.startsWith('savedCategoryExercise:'))return exerciseFromCatalog(Number(k.split(':')[1]));
+    if(k==='openDuel')return openManualDuel();
+    if(k==='closeDuel')return $('#duelSetup').close();
+    if(k==='buildDuel')return appendManualDuel();
     if (k === 'writtenPreview' || k === 'writtenAdd') {
       if (voice) { voiceNote('Termina la dettatura prima di continuare.'); return; }
       return k === 'writtenPreview' ? showWritten() : addWritten();
@@ -2169,12 +2414,14 @@ export function openBoard(host, db, profile, mark) {
       zoom = 1;
       ox = oy = 0;
     }
-    if (k === 'removeDrill' && doc.drills.length > 1 && confirm('Eliminare questo esercizio?')) {
+    if(k==='removeDrill'){
+      if(!confirm('Togliere questo esercizio dalla seduta? Le copie già salvate altrove restano intatte.'))return;
       snapshot();
-      doc.drills.splice(di, 1);
-      di = Math.max(0, di - 1);
-      si = -1;
-      clear();
+      if(doc.drills.length===1)doc.drills[0]=drill();
+      else doc.drills.splice(di,1);
+      di=Math.max(0,Math.min(di,doc.drills.length-1));si=-1;clear();refresh();
+      status('Esercizio tolto dalla seduta. Puoi annullare oppure salvare le modifiche.');
+      return;
     }
     if (/^d\d+$/.test(k)) {
       di = n;
