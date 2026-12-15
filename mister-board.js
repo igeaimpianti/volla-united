@@ -829,13 +829,35 @@ export function openBoard(host, db, profile, mark) {
  #slalomSide[hidden]{display:none}#slalomSide{padding:8px;background:#1a2531;border-radius:10px}.slalom-edit{gap:4px;margin:0 0 8px;padding:4px 8px}.slalom-edit button{min-height:34px;padding:6px 8px}#duelSetup .duel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}#duelSetup p{margin:8px 0}#duelSetup .bar{margin-top:12px}#duelSetup select{padding-inline:7px}.duel-launch{grid-column:1/-1;min-height:44px!important;display:block!important;white-space:normal!important;text-align:center;padding:8px!important}.duel-launch small{display:block;color:var(--soft);font-weight:500;margin-top:3px}
  #savedCategories{width:min(94vw,560px)}#categoryRecords .record{gap:7px}#categoryRecords .record div{flex:1;min-width:0}#categoryRecords .record small{display:block;color:var(--soft)}#categoryRecords .category-button{width:100%;text-align:left;white-space:normal;margin-top:6px}#savedCategories [hidden]{display:none}
  #savedPreview{width:min(94vw,640px)}#savedPreviewField{position:static;width:100%;height:auto;max-height:47dvh;object-fit:contain;touch-action:auto;background:#0b3529;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
+ .mobile-drill-picker{display:none}.drill-actions{flex:0 0 auto}
+ @media(max-width:780px){
+  .drill-row{display:block}.drill-row>#drills{display:none}.mobile-drill-picker{display:block;margin:10px 0 8px;min-width:0}
+  .mobile-drill-heading{display:flex;justify-content:space-between;align-items:center;color:var(--soft);font-size:12px;margin:0 2px 6px}
+  .mobile-drill-heading label{margin:0}.mobile-drill-heading span{font-variant-numeric:tabular-nums;color:var(--lime);font-weight:750}
+  .mobile-drill-controls{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:6px;align-items:stretch}
+  .mobile-drill-controls button{font-size:24px;padding:4px 7px;line-height:1;min-height:44px}
+  .mobile-drill-controls select{width:100%;min-width:0;min-height:44px;text-overflow:ellipsis;font-size:16px;padding:8px 7px}
+  .drill-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.drill-actions button{white-space:normal;min-height:44px}
+  .drill-actions [data-b=removeDrill]{grid-column:1/-1}
+  #session .meta,#drillDetails .meta{grid-template-columns:minmax(0,1fr)}#session .bar{flex-wrap:wrap}
+ }
  </style><div class="shell">
  <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('pdfSession', 'PDF seduta')}${B('save', 'Salva', 'primary')}</div></div>
  <div class="live" id="status" role="status"></div>
  <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
  <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Categoria seduta<input id="sessionCategory" list="squadCategories" maxlength="60" placeholder="Es. Prima squadra"></label><label>Data<input id="date" type="date"></label></div>
  <div class="bar">${B('new', 'Nuova seduta')}${B('copy', 'Salva copia')}</div></details>
- <div class="row"><div id="drills" class="strip grow"></div>${B('addMenu', '＋ Esercizio', 'small active')}${B('exerciseLibrary','Da archivio','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
+ <div class="row drill-row">
+ <div id="drills" class="strip grow"></div>
+ <div class="mobile-drill-picker" role="group" aria-label="Navigazione esercizi">
+ <div class="mobile-drill-heading"><label for="mobileDrillSelect">Esercizi della seduta</label><span id="mobileDrillCount" aria-live="polite"></span></div>
+ <div class="mobile-drill-controls">
+ <button type="button" data-b="prevDrill" aria-label="Esercizio precedente">‹</button>
+ <select id="mobileDrillSelect" aria-label="Scegli esercizio"></select>
+ <button type="button" data-b="nextDrill" aria-label="Esercizio successivo">›</button>
+ </div></div>
+ <div class="row drill-actions">${B('addMenu', '＋ Esercizio', 'small active')}${B('exerciseLibrary','Da archivio','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
+ </div>
  <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
  <div class="bar">${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}</div></details></div>
@@ -1033,10 +1055,25 @@ export function openBoard(host, db, profile, mark) {
     $('#drills').innerHTML = doc.drills
       .map((d, i) => B('d' + i, i + 1 + ' · ' + safe(d.title || 'Esercizio'), di === i ? 'active' : ''))
       .join('');
-    btn('d' + di).parentElement.scrollLeft = Math.max(
-      0,
-      btn('d' + di).offsetLeft - btn('d0').offsetLeft - 30,
-    );
+    const tabs=$('#drills'),active=btn('d'+di),first=btn('d0');
+    if(tabs.clientWidth&&active&&first)tabs.scrollLeft=Math.max(0,active.offsetLeft-first.offsetLeft-30);
+    const picker=$('#mobileDrillSelect');
+    const names=doc.drills.map((d,i)=>(i+1)+' · '+(d.title||'Esercizio'));
+    const signature=JSON.stringify(names);
+    if(picker.dataset.signature!==signature){
+      picker.replaceChildren(...names.map((name,i)=>new Option(name,String(i))));
+      picker.dataset.signature=signature;
+    }
+    picker.value=String(di);
+    $('#mobileDrillCount').textContent=(di+1)+' / '+names.length;
+    btn('prevDrill').disabled=di<=0;
+    btn('nextDrill').disabled=di>=names.length-1;
+  }
+  function selectDrill(index){
+    if(!Number.isInteger(index)||index<0||index>=doc.drills.length||index===di)return;
+    di=index;si=-1;clear();
+    zoom=1;ox=oy=0;
+    refresh();
   }
   let writtenDrill = null, voice = null, writtenFailure = null;
   const voiceFallback = 'Tocca il microfono della tastiera per dettare. Su iPhone, se non lo vedi: Impostazioni › Generali › Tastiera › Abilita dettatura.';
@@ -2447,6 +2484,7 @@ export function openBoard(host, db, profile, mark) {
   });
   root.addEventListener('change', (e) => {
     const { id, value } = e.target;
+    if(id==='mobileDrillSelect')return selectDrill(Number(value));
     if (!['minutes', 'seconds', 'number'].includes(id)) return;
     snapshot();
     if (id === 'minutes') D().minutes = limit(Math.round(+value || 1), 1, 180);
@@ -2463,6 +2501,9 @@ export function openBoard(host, db, profile, mark) {
   root.addEventListener('click', (e) => {
     const k = e.target.closest('button')?.dataset.b;
     if (!k || busy) return;
+    if(k==='prevDrill')return selectDrill(di-1);
+    if(k==='nextDrill')return selectDrill(di+1);
+    if(/^d\d+$/.test(k))return selectDrill(Number(k.slice(1)));
     if (k === 'writtenVoice') return dictate();
     if(k.startsWith('slalomPick:')){
       const side=k.split(':')[1];if(!isSlalom(tool)||!['left','right'].includes(side))return;
@@ -2601,13 +2642,6 @@ export function openBoard(host, db, profile, mark) {
       di=Math.max(0,Math.min(di,doc.drills.length-1));si=-1;clear();refresh();
       status('Esercizio tolto dalla seduta. Puoi annullare oppure salvare le modifiche.');
       return;
-    }
-    if (/^d\d+$/.test(k)) {
-      di = n;
-      si = -1;
-      clear();
-      zoom = 1;
-      ox = oy = 0;
     }
     if (/^s\d+$/.test(k) || k === 'setup') {
       si = k === 'setup' ? -1 : n;
