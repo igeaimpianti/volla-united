@@ -829,6 +829,13 @@ export function openBoard(host, db, profile, mark) {
 
  #slalomSide[hidden]{display:none}#slalomSide{padding:8px;background:#1a2531;border-radius:10px}.slalom-edit{gap:4px;margin:0 0 8px;padding:4px 8px}.slalom-edit button{min-height:34px;padding:6px 8px}#duelSetup .duel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}#duelSetup p{margin:8px 0}#duelSetup .bar{margin-top:12px}#duelSetup select{padding-inline:7px}.duel-launch{grid-column:1/-1;min-height:44px!important;display:block!important;white-space:normal!important;text-align:center;padding:8px!important}.duel-launch small{display:block;color:var(--soft);font-weight:500;margin-top:3px}
  #savedCategories{width:min(94vw,560px)}#categoryRecords .record{gap:7px}#categoryRecords .record div{flex:1;min-width:0}#categoryRecords .record small{display:block;color:var(--soft)}#categoryRecords .category-button{width:100%;text-align:left;white-space:normal;margin-top:6px}#savedCategories [hidden]{display:none}
+ #categoryRecords .record{display:grid;grid-template-columns:120px minmax(0,1fr) auto;grid-template-areas:"thumb info video"}
+ #categoryRecords .record.adding{grid-template-areas:"thumb info video" "thumb info add"}
+ #categoryRecords .record>div{grid-area:info;align-self:center}
+ #categoryRecords .record .drill-thumb{grid-area:thumb;align-self:center;display:block;padding:0;min-height:0;overflow:hidden;border-radius:8px;aspect-ratio:23/16;background:#0b3529}
+ #categoryRecords .record .drill-thumb canvas{position:static;width:100%;height:auto;touch-action:auto}
+ #categoryRecords .drill-video{grid-area:video;align-self:center}#categoryRecords .drill-add{grid-area:add;align-self:center}
+ @media(max-width:480px){#categoryRecords .record,#categoryRecords .record.adding{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"thumb info" "thumb video"}#categoryRecords .record.adding{grid-template-areas:"thumb info" "thumb video" ". add"}#categoryRecords .record .drill-video,#categoryRecords .record .drill-add{justify-self:start;min-height:36px}}
  #savedPreview{width:min(94vw,640px)}#savedPreviewField{position:static;width:100%;height:auto;max-height:47dvh;object-fit:contain;touch-action:auto;background:#0b3529;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
  #archiveFilters,.exercise-save-meta{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin:12px 0}
  .training-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0}
@@ -841,14 +848,13 @@ export function openBoard(host, db, profile, mark) {
  .archive-group summary small{margin-left:auto;white-space:nowrap}.archive-group .record:last-child{border-bottom:0}.archive-more{width:100%;margin:5px 0 8px;color:var(--lime)}
  .archive-nav{margin:8px 0}.archive-intro{margin:8px 0;line-height:1.5}.archive-nav button{flex:1}
  #archive .record small,#categoryRecords .record small{display:block;color:var(--soft);margin-top:4px}
- #categoryRecords .record{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
  #categoryRecords .record>div{overflow-wrap:anywhere}#categoryRecords .record button{padding-inline:8px}
  #orderList{display:grid;gap:6px;padding:0;list-style:none}#orderList li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:5px;border:1px solid var(--edge);border-radius:11px;background:#1a2531}
  #orderList strong{padding:3px}#orderList .grip{touch-action:none;cursor:grab;color:var(--lime);font-size:19px;min-width:42px}
  #orderList .drag-source{opacity:.55}#orderList .drag-target{outline:2px solid var(--lime)}
  #orderList .move{font-size:18px;padding:6px 9px}#orderHelp{margin:10px 0}
  #exerciseSave button{white-space:normal}
- @media(max-width:480px){#archiveFilters,.exercise-save-meta{grid-template-columns:minmax(0,1fr)}#categoryRecords .record{grid-template-columns:repeat(2,minmax(0,1fr))}#categoryRecords .record>div{grid-column:1/-1}}
+ @media(max-width:480px){#archiveFilters,.exercise-save-meta{grid-template-columns:minmax(0,1fr)}}
  .mobile-drill-picker{display:none}.drill-actions{flex:0 0 auto}
  @media(max-width:780px){
   .drill-row{display:block}.drill-row>#drills{display:none}.mobile-drill-picker{display:block;margin:10px 0 8px;min-width:0}
@@ -951,7 +957,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
  <p class="muted" id="savedPreviewMeta"></p>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
- <div class="bar" id="savedPreviewControls">${B('toggleSavedPreview','Avvia')}<input id="savedPreviewTime" class="grow" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio"></div>
+ <div class="bar" id="savedPreviewControls">${B('toggleSavedPreview','Avvia animazione')}<input id="savedPreviewTime" class="grow" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio"></div>
  <p id="savedPreviewPhase" class="note"></p>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
  <p id="savedPreviewError" class="live" role="status"></p>
@@ -2317,20 +2323,20 @@ export function openBoard(host, db, profile, mark) {
     ctx.setTransform(0,1,-1,0,H,0);
     turf(ctx,source.lines==='plain'?'plain':'full',false);
     const frame=compiled.frames.find(f=>f.end>time)||compiled.frames.at(-1);
-    const sampleFrame=frame&&!frame.conflict?sample(frame,limit((time-frame.start)/frame.duration,0,1)):null;
+    const sampleFrame=time>0&&frame&&!frame.conflict?sample(frame,limit((time-frame.start)/frame.duration,0,1)):null;
     const positions=sampleFrame?.pos||compiled.initial;
     for(const o of source.items){
-      if(o.kind==='ball')continue;
+      if(o.kind==='ball'||(time===0&&o.introduced))continue;
       previewMarker(ctx,{...o,num:displayNumber(o,source.items)},positions.get(o.id)||o);
     }
     for(const ball of sampleFrame?.balls||compiled.initialBalls)previewMarker(ctx,{kind:'ball'},ball);
-    const caption=frame?'Fase '+(frame.index+1)+' · '+state.steps[frame.index]:'Disposizione di partenza';
+    const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+' · '+state.steps[frame.index];
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
     $('#savedPreviewTime').value=String(Math.round(time));
   }
   function pauseSavedPreview(){
     cancelAnimationFrame(savedPreviewRaf);savedPreviewRaf=0;
-    btn('toggleSavedPreview').textContent='Avvia';
+    btn('toggleSavedPreview').textContent='Avvia animazione';
   }
   function playSavedPreview(){
     const state=savedExercisePreview;
@@ -2396,6 +2402,23 @@ export function openBoard(host, db, profile, mark) {
   let catalogTicket=0,catalogOffset=0,catalogMore=false,catalogBusy=false,catalogRows=[],catalogAdding=true;
   const categoryKey=d=>categoryLabel(d?.category)||'Senza categoria';
   const drillTitle=(d,i)=>(typeof d?.title==='string'&&d.title.trim())||'Esercizio '+(i+1);
+  const thumbPositions=new WeakMap();
+  function paintCatalogThumb(canvas){
+    if(canvas.dataset.painted)return;
+    const source=thumbPositions.get(canvas),ctx=canvas.getContext('2d');
+    if(!source||!ctx)return;
+    const scale=canvas.width/H;
+    ctx.setTransform(0,scale,-scale,0,H*scale,0);
+    turf(ctx,source.lines==='plain'?'plain':'full',false);
+    for(const item of source.items)previewMarker(ctx,item,item);
+    canvas.dataset.painted='true';
+  }
+  const thumbObserver=typeof IntersectionObserver==='function'
+    ?new IntersectionObserver(entries=>{
+      for(const entry of entries)if(entry.isIntersecting){
+        paintCatalogThumb(entry.target);thumbObserver.unobserve(entry.target);
+      }
+    },{root:catalog,rootMargin:'70px'}):null;
   function renderCatalog(){
     const list=$('#categoryRecords'),opened=trackedGroups(list),term=searchKey($('#categoryQuery').value);
     $('#moreCategoryRecords').hidden=!catalogMore||catalogBusy;
@@ -2403,13 +2426,19 @@ export function openBoard(host, db, profile, mark) {
     btn('openSessionArchive').hidden=catalogAdding;
     const matches=catalogRows.filter(e=>searchKey([e.title,e.category,e.session].join(' ')).includes(term));
     const groups=groupsOf(matches,e=>e.category);
+    thumbObserver?.disconnect();
     list.replaceChildren(...groups.map(group=>accordion(group,!!term||opened.has(group.key),['esercizio','esercizi'],e=>{
       const i=catalogRows.indexOf(e);
-      const row=document.createElement('div');row.className='record';if(!catalogAdding)row.style.gridTemplateColumns='minmax(0,1fr) auto';
+      const row=document.createElement('div');row.className='record'+(catalogAdding?' adding':'');
       const detail=[e.standalone?'Salvato singolarmente':'Seduta: '+e.session,e.minutes&&e.minutes+' min'].filter(Boolean).join(' · ');
-      row.innerHTML='<div><strong>'+safe(e.title)+'</strong><small>'+safe(detail)+'</small></div>'
-        +B('savedCategoryPreview:'+i,'Anteprima',catalogAdding?'':'active')
-        +(catalogAdding?B('savedCategoryExercise:'+i,'Aggiungi','active'):'');
+      row.innerHTML=B('savedCategoryPreview:'+i,'<canvas width="276" height="192" aria-hidden="true"></canvas>','drill-thumb')
+        +'<div><strong>'+safe(e.title)+'</strong><small>'+safe(detail)+'</small></div>'
+        +(e.animated?B('savedCategoryVideo:'+i,'Video','drill-video active'):B('savedCategoryPreview:'+i,'Campo','drill-video'))
+        +(catalogAdding?B('savedCategoryExercise:'+i,'Aggiungi','drill-add active'):'');
+      row.querySelector('.drill-thumb').setAttribute('aria-label','Ingrandisci il campo: '+e.title);
+      row.querySelector('.drill-video').setAttribute('aria-label',(e.animated?'Anteprima video: ':'Ingrandisci il campo: ')+e.title);
+      const canvas=row.querySelector('canvas');thumbPositions.set(canvas,e.thumb);
+      if(thumbObserver)thumbObserver.observe(canvas);else paintCatalogThumb(canvas);
       if(catalogBusy)row.querySelectorAll('button').forEach(b=>b.disabled=true);
       return row;
     })));
@@ -2430,7 +2459,7 @@ export function openBoard(host, db, profile, mark) {
           row.drills.forEach((d,i)=>{
             if(!d||!Array.isArray(d.items)||!Array.isArray(d.steps)||(!d.title&&!d.items.length&&!d.steps.length))return;
             if(catalogRows.some(e=>e.id===row.id&&e.i===i))return;
-            catalogRows.push({id:row.id,revision:row.revision,i,category:categoryKey(d),title:drillTitle(d,i),session:row.title||'Seduta salvata',standalone:d.archiveKind===standaloneExercise,minutes:Number.isFinite(d.minutes)?d.minutes:0});
+            catalogRows.push({id:row.id,revision:row.revision,i,category:categoryKey(d),title:drillTitle(d,i),session:row.title||'Seduta salvata',standalone:d.archiveKind===standaloneExercise,minutes:Number.isFinite(d.minutes)?d.minutes:0,animated:d.steps.some(s=>Array.isArray(s?.actions)&&s.actions.length),thumb:{lines:d.lines,items:d.items.slice(0,90).filter(o=>o&&!o.introduced&&Object.hasOwn(names,o.kind)&&Number.isFinite(o.x)&&Number.isFinite(o.y)).map(o=>({kind:o.kind,num:displayNumber(o,d.items),angle:o.angle,scale:o.scale,x:o.x,y:o.y}))}});
           });
         }
         catalogOffset+=data.length;catalogMore=data.length===catalogLimit;
@@ -2451,8 +2480,8 @@ export function openBoard(host, db, profile, mark) {
     if(!catalog.open)catalog.showModal();
     return fetchCatalog();
   }
-  catalog.addEventListener('close',()=>{if(!catalog.open){catalogTicket++;catalogBusy=false;}});
-  async function exerciseFromCatalog(i,inspect=false){
+  catalog.addEventListener('close',()=>{if(!catalog.open){catalogTicket++;catalogBusy=false;thumbObserver?.disconnect();}});
+  async function exerciseFromCatalog(i,inspect=false,autoplay=false){
     if(catalogBusy||!catalogRows[i])return;
     const entry=catalogRows[i],ticket=++catalogTicket;
     catalogBusy=true;renderCatalog();catalogNotice('Caricamento dell’esercizio…');
@@ -2463,7 +2492,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect)openSavedPreview(source,catalog,catalogNotice,entry);
+      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry);if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
@@ -2606,6 +2635,7 @@ export function openBoard(host, db, profile, mark) {
     if(k==='moreSavedCategories'&&!catalogBusy)return fetchCatalog();
     if(k.startsWith('savedCategoryExercise:'))return exerciseFromCatalog(Number(k.split(':')[1]));
     if(k.startsWith('savedCategoryPreview:'))return exerciseFromCatalog(Number(k.split(':')[1]),true);
+    if(k.startsWith('savedCategoryVideo:'))return exerciseFromCatalog(Number(k.split(':')[1]),true,true);
     if(k==='deleteSavedDrill')return deleteSavedDrill();
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='toggleSavedPreview')return playSavedPreview();
