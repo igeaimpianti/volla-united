@@ -536,9 +536,10 @@ const safe = (x) =>
   );
 const table = 'vu_coach_boards';
 const savedBatch = 40;
+const standaloneExercise = 'standalone-exercise-v1';
+const categoryLabel = value => String(value ?? '').trim().replace(/\s+/g,' ');
+const formatDay = day => day?.split('-').reverse().join('/') || '';
 const searchKey = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('it');
-const sessionOptions = ['Prima squadra','Juniores','Allievi','Giovanissimi','Esordienti','Pulcini','Primi calci','Piccoli amici'];
-const exerciseOptions = ['Tecnica individuale','Duelli','Finalizzazione','Coordinazione','Possesso palla','Tattica','Attivazione','Partita a tema'];
 const css = `
 :host{display:block;color:#f5f7fb;--bg:#11161e;--edge:#28313f;--lime:#c0fa68;--soft:#aab8ca;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;min-width:0}
 *{box-sizing:border-box}button,input,select,textarea{font:inherit;color:inherit;min-width:0}button,select,input,textarea{background:#1b2330;border:1px solid var(--edge);border-radius:11px;padding:9px 11px}button{cursor:pointer;min-height:42px;font-size:13px;font-weight:650;touch-action:manipulation;white-space:nowrap}button:hover{border-color:#6e8295}button:active{transform:scale(.97)}button:disabled{opacity:.34;cursor:default}button.on,.primary{background:var(--lime);color:#152509;border-color:transparent}.danger{color:#ff8797}input,textarea,select{width:100%;font-size:16px}label,small,.muted{color:var(--soft);font-size:12px}label{display:grid;gap:4px}h1,h2,p{margin:0}h1{font-size:clamp(20px,4vw,27px);letter-spacing:-.7px}h2{font-size:17px}b{font-variant-numeric:tabular-nums}strong{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #85defa}
@@ -825,10 +826,29 @@ export function openBoard(host, db, profile, mark) {
     B = button;
   root.innerHTML = `<style>${css}
  .written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
- #exerciseArchive .picker-head{position:sticky;top:0;background:#101720;z-index:1;padding-bottom:8px}#exerciseArchive p{margin:8px 0}#exerciseArchive .record{border-top:1px solid #364355;border-bottom:0}#exerciseArchive .record>div{flex:1;min-width:0}#exerciseArchive .record small{display:block;color:var(--soft)}#browseMore[hidden],#exerciseSource[hidden],#exerciseSearch[hidden],#exerciseBack[hidden]{display:none}
+
  #slalomSide[hidden]{display:none}#slalomSide{padding:8px;background:#1a2531;border-radius:10px}.slalom-edit{gap:4px;margin:0 0 8px;padding:4px 8px}.slalom-edit button{min-height:34px;padding:6px 8px}#duelSetup .duel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}#duelSetup p{margin:8px 0}#duelSetup .bar{margin-top:12px}#duelSetup select{padding-inline:7px}.duel-launch{grid-column:1/-1;min-height:44px!important;display:block!important;white-space:normal!important;text-align:center;padding:8px!important}.duel-launch small{display:block;color:var(--soft);font-weight:500;margin-top:3px}
  #savedCategories{width:min(94vw,560px)}#categoryRecords .record{gap:7px}#categoryRecords .record div{flex:1;min-width:0}#categoryRecords .record small{display:block;color:var(--soft)}#categoryRecords .category-button{width:100%;text-align:left;white-space:normal;margin-top:6px}#savedCategories [hidden]{display:none}
  #savedPreview{width:min(94vw,640px)}#savedPreviewField{position:static;width:100%;height:auto;max-height:47dvh;object-fit:contain;touch-action:auto;background:#0b3529;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
+ #archiveFilters,.exercise-save-meta{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin:12px 0}
+ .training-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:10px 0}
+ .training-nav button{white-space:normal;line-height:1.2;padding-inline:5px;min-height:44px}
+ .archive-group{border:1px solid var(--edge);background:#151e29;border-radius:12px;margin:7px 0;padding:0 10px}
+ .archive-group summary{display:flex;align-items:center;min-height:48px;gap:8px;color:#fff}
+ .archive-group summary::-webkit-details-marker{display:none}
+ .archive-group summary:before{content:'›';font-size:23px;margin:0;line-height:1;transition:transform .14s}
+ .archive-group[open] summary:before{content:'›';transform:rotate(90deg)}
+ .archive-group summary small{margin-left:auto;white-space:nowrap}.archive-group .record:last-child{border-bottom:0}.archive-more{width:100%;margin:5px 0 8px;color:var(--lime)}
+ .archive-nav{margin:8px 0}.archive-intro{margin:8px 0;line-height:1.5}.archive-nav button{flex:1}
+ #archive .record small,#categoryRecords .record small{display:block;color:var(--soft);margin-top:4px}
+ #categoryRecords .record{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+ #categoryRecords .record>div{overflow-wrap:anywhere}#categoryRecords .record button{padding-inline:8px}
+ #orderList{display:grid;gap:6px;padding:0;list-style:none}#orderList li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:5px;border:1px solid var(--edge);border-radius:11px;background:#1a2531}
+ #orderList strong{padding:3px}#orderList .grip{touch-action:none;cursor:grab;color:var(--lime);font-size:19px;min-width:42px}
+ #orderList .drag-source{opacity:.55}#orderList .drag-target{outline:2px solid var(--lime)}
+ #orderList .move{font-size:18px;padding:6px 9px}#orderHelp{margin:10px 0}
+ #exerciseSave button{white-space:normal}
+ @media(max-width:480px){#archiveFilters,.exercise-save-meta{grid-template-columns:minmax(0,1fr)}#categoryRecords .record{grid-template-columns:repeat(2,minmax(0,1fr))}#categoryRecords .record>div{grid-column:1/-1}}
  .mobile-drill-picker{display:none}.drill-actions{flex:0 0 auto}
  @media(max-width:780px){
   .drill-row{display:block}.drill-row>#drills{display:none}.mobile-drill-picker{display:block;margin:10px 0 8px;min-width:0}
@@ -842,7 +862,8 @@ export function openBoard(host, db, profile, mark) {
   #session .meta,#drillDetails .meta{grid-template-columns:minmax(0,1fr)}#session .bar{flex-wrap:wrap}
  }
  </style><div class="shell">
- <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('library', 'Archivio')}${B('pdfSession', 'PDF seduta')}${B('save', 'Salva', 'primary')}</div></div>
+ <div class="row spread"><div class="brand"><div class="cap">Volla United · Mister Igea</div><h1>Allenamento</h1></div><div class="row">${B('pdfSession', 'PDF seduta')}${B('save', 'Salva seduta', 'primary')}</div></div>
+ <nav class="training-nav" aria-label="Menu allenamento"><button type="button" class="active" aria-current="page" data-b="boardHome">Lavagna</button>${B('library','Sessioni complete')}${B('openDrillArchive','Esercizi')}</nav>
  <div class="live" id="status" role="status"></div>
  <div class="card"><details id="session"><summary><strong id="sessionTitle"></strong> <small id="total"></small></summary>
  <div class="meta"><label>Nome seduta<input id="name" maxlength="100" placeholder="Nome seduta"></label><label>Categoria seduta<input id="sessionCategory" list="squadCategories" maxlength="60" placeholder="Es. Prima squadra"></label><label>Data<input id="date" type="date"></label></div>
@@ -856,13 +877,13 @@ export function openBoard(host, db, profile, mark) {
  <select id="mobileDrillSelect" aria-label="Scegli esercizio"></select>
  <button type="button" data-b="nextDrill" aria-label="Esercizio successivo">›</button>
  </div></div>
- <div class="row drill-actions">${B('addMenu', '＋ Esercizio', 'small active')}${B('exerciseLibrary','Da archivio','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
+ <div class="row drill-actions">${B('addMenu', '＋ Esercizio', 'small active')}${B('openOrder','Riordina','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
  </div>
  <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
- <div class="bar">${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}</div></details></div>
- <datalist id="squadCategories">${sessionOptions.map(x=>'<option>'+x+'</option>').join('')}</datalist>
- <datalist id="exerciseCategories">${exerciseOptions.map(x=>'<option>'+x+'</option>').join('')}</datalist>
+ <div class="bar">${B('openExerciseSave', 'Salva esercizio','primary')}${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}</div></details></div>
+ <datalist id="squadCategories"></datalist>
+ <datalist id="exerciseCategories"></datalist>
  <details class="card written" id="written"><summary>Spiega esercizio</summary>
  <p class="muted">Descrivi l’esercizio come lo spiegheresti in campo. La lavagna usa giocatori, palloni e attrezzi già posati. Se ce n’è più di uno, puoi indicare il numero.</p>
  <label>Scrivi le istruzioni<textarea id="writtenText" spellcheck="true" rows="3" maxlength="1400" placeholder="Fa slalom tra i coni, riceve palla dal mister dentro il cerchio e tira in porta."></textarea></label>
@@ -898,24 +919,33 @@ export function openBoard(host, db, profile, mark) {
  <p id="duelStatus" class="live" role="status" aria-live="polite"></p>
  <div class="bar">${B('buildDuel','Crea e simula','primary grow')}</div>
  </dialog>
+ <dialog id="drillOrder" aria-labelledby="drillOrderTitle">
+ <div class="row spread"><h2 id="drillOrderTitle">Ordine degli esercizi</h2>${B('closeOrder','Annulla')}</div>
+ <p id="orderHelp" class="muted">Trascina dalla maniglia ≡ oppure usa le frecce. Il primo della lista sarà il primo della seduta.</p>
+ <ol id="orderList"></ol><p id="orderStatus" class="live" role="status"></p>
+ <div class="bar">${B('applyOrder','Conferma ordine','primary grow')}</div>
+ </dialog>
+ <dialog id="exerciseSave" aria-labelledby="exerciseSaveTitle">
+ <div class="row spread"><h2 id="exerciseSaveTitle">Salva esercizio</h2>${B('closeExerciseSave','Annulla')}</div>
+ <p class="muted archive-intro">Crea una copia indipendente in Archivio → Esercizi. Non devi salvare la seduta per riutilizzarla.</p>
+ <div class="exercise-save-meta"><label>Nome esercizio<input id="exerciseSaveName" maxlength="80"></label><label>Categoria esercizio<input id="exerciseSaveCategory" list="exerciseCategories" maxlength="60" placeholder="Scegli o scrivi una categoria"></label></div>
+ <p id="exerciseSaveStatus" class="live" role="status"></p>
+ <div class="bar">${B('commitExerciseSave','Salva nell’archivio','primary grow')}</div>
+ </dialog>
  <dialog id="savedCategories" aria-labelledby="savedCategoriesTitle">
  <div class="row spread"><h2 id="savedCategoriesTitle">Aggiungi esercizio</h2>${B('closeSavedCategories','Chiudi')}</div>
- <div class="row" style="margin:10px 0">${B('blankExercise','＋ Nuovo da zero','primary')}${B('backSavedCategories','← Categorie')}</div>
- <label id="categorySearch" hidden>Cerca un esercizio<input id="categoryQuery" type="search" autocomplete="off"></label>
+ <div class="row archive-nav">${B('blankExercise','＋ Nuovo da zero','primary')}${B('openSessionArchive','Sessioni complete')}</div>
+ <label id="categorySearch">Cerca per nome o categoria<input id="categoryQuery" type="search" autocomplete="off" placeholder="Es. tiro, slalom, tecnica"></label>
  <p id="categoryRecordsStatus" class="live" role="status" aria-live="polite"></p>
  <div id="categoryRecords"></div>
- <button type="button" data-b="moreSavedCategories" id="moreCategoryRecords" hidden>Carica altre categorie</button>
+ <button type="button" data-b="moreSavedCategories" id="moreCategoryRecords" hidden>Riprova</button>
  </dialog>
- <dialog id="archive"><div class="row spread"><h2>Le mie sedute</h2>${B('closeArchive', 'Chiudi')}</div><div id="records"></div></dialog>
- <dialog id="exerciseArchive" aria-labelledby="exerciseArchiveTitle">
- <div class="picker-head">
- <div class="row spread"><h2 id="exerciseArchiveTitle">Aggiungi da archivio</h2>${B('closeExerciseArchive','Chiudi')}</div>
- <p class="muted" id="exerciseArchiveHelp">Scegli una seduta già salvata. Copi solo l’esercizio che selezioni.</p>
- <button type="button" data-b="exerciseBack" id="exerciseBack" hidden>← Tutte le sedute</button>
- <label id="exerciseSearch" hidden>Cerca per nome o categoria<input id="exerciseQuery" type="search" autocomplete="off"></label>
- </div>
- <p id="exerciseSource" hidden></p><p id="exerciseLibraryStatus" role="status" aria-live="polite"></p>
- <div id="exerciseRecords"></div><button type="button" data-b="exerciseMore" id="browseMore" hidden>Carica altre sedute</button>
+ <dialog id="archive" aria-labelledby="sessionArchiveTitle">
+ <div class="row spread"><h2 id="sessionArchiveTitle">Le mie sedute</h2>${B('closeArchive','Chiudi')}</div>
+ <div class="row archive-nav">${B('newFromArchive','＋ Nuova seduta','primary')}${B('openDrillArchive','Esercizi')}</div>
+ <div id="archiveFilters"><label>Cerca seduta<input id="sessionQuery" type="search" placeholder="Nome o categoria"></label><label>Categoria<select id="sessionFilter"><option value="">Tutte le categorie</option></select></label></div>
+ <p id="sessionArchiveStatus" role="status" class="live"></p><div id="records"></div>
+ <button type="button" data-b="retrySessions" id="retrySessions" hidden>Riprova</button>
  </dialog>
  <dialog id="savedPreview" aria-labelledby="savedPreviewTitle">
  <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
@@ -925,7 +955,7 @@ export function openBoard(host, db, profile, mark) {
  <p id="savedPreviewPhase" class="note"></p>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
  <p id="savedPreviewError" class="live" role="status"></p>
- <div class="row">${B('copySavedPreview','Aggiungi alla seduta','primary grow')}</div>
+ <div class="row">${B('copySavedPreview','Aggiungi alla seduta','primary grow')}${B('deleteSavedDrill','Elimina esercizio','danger')}</div>
  </dialog>
  <dialog id="show"><div class="row spread"><div class="grow"><div class="cap" id="showSession"></div><strong id="showTitle"></strong><small id="showContext"></small></div><select id="showDrill" aria-label="Passa a un altro esercizio" style="width:auto;max-width:100%"></select>${B('arrows', 'Frecce', 'active')}${B('byStep', 'Per fase')}${B('closeShow', 'Esci')}</div></dialog>`;
   const grass = $('#grass'),
@@ -933,7 +963,7 @@ export function openBoard(host, db, profile, mark) {
     field = $('.field'),
     deck = $('.deck'),
     show = $('#show'),
-    archive = $('#archive'), exerciseArchive = $('#exerciseArchive');
+    archive = $('#archive');
   btn('undo').setAttribute('aria-label', 'Annulla');
   btn('redo').setAttribute('aria-label', 'Ripristina');
   const g = grass.getContext('2d'),
@@ -1068,6 +1098,61 @@ export function openBoard(host, db, profile, mark) {
     $('#mobileDrillCount').textContent=(di+1)+' / '+names.length;
     btn('prevDrill').disabled=di<=0;
     btn('nextDrill').disabled=di>=names.length-1;
+    btn('openOrder').disabled=names.length<2;
+  }
+  const orderDialog=$('#drillOrder'),orderList=$('#orderList');
+  let orderDraft=[],orderPointer=null;
+  function showOrder(){
+    orderList.innerHTML=orderDraft.map((original,i)=>{
+      const name=safe(doc.drills[original].title||'Esercizio '+(original+1));
+      return '<li data-pos="'+i+'"><button class="grip" type="button" aria-label="Maniglia di '+name+'">≡</button><strong>'+(i+1)+' · '+name+'</strong>'
+        +'<button class="move" type="button" data-b="moveOrder:'+i+':-1" aria-label="Sposta '+name+' prima" '+(i===0?'disabled':'')+'>↑</button>'
+        +'<button class="move" type="button" data-b="moveOrder:'+i+':1" aria-label="Sposta '+name+' dopo" '+(i===orderDraft.length-1?'disabled':'')+'>↓</button></li>';
+    }).join('');
+  }
+  function moveDraft(from,to,focus=0){
+    if(!Number.isInteger(from)||!Number.isInteger(to)||from===to||from<0||from>=orderDraft.length||to<0||to>=orderDraft.length)return;
+    const [original]=orderDraft.splice(from,1);orderDraft.splice(to,0,original);showOrder();
+    $('#orderStatus').textContent=(doc.drills[original].title||'Esercizio')+' → posizione '+(to+1)+'.';
+    if(focus){
+      const target=btn('moveOrder:'+to+':'+focus);
+      (target&&!target.disabled?target:btn('moveOrder:'+to+':'+(-focus)))?.focus({preventScroll:true});
+    }
+  }
+  orderList.addEventListener('pointerdown',e=>{
+    const grip=e.target.closest('.grip'),row=grip?.closest('[data-pos]');
+    if(!row||orderPointer||e.button!==0)return;
+    const from=Number(row.dataset.pos);
+    orderPointer={id:e.pointerId,from,to:from};grip.setPointerCapture(e.pointerId);row.classList.add('drag-source');
+  });
+  orderList.addEventListener('pointermove',e=>{
+    if(orderPointer?.id!==e.pointerId)return;
+    const rows=[...orderList.children];
+    const indexes=rows.map((r,i)=>[i,r.getBoundingClientRect()]).filter(([,r])=>r.bottom>=0&&r.top<=innerHeight);
+    const closest=indexes.sort((a,b)=>Math.abs(e.clientY-(a[1].top+a[1].bottom)/2)-Math.abs(e.clientY-(b[1].top+b[1].bottom)/2))[0];
+    if(!closest)return;
+    orderPointer.to=closest[0];
+    rows.forEach((r,i)=>r.classList.toggle('drag-target',i===orderPointer.to&&i!==orderPointer.from));
+    const bounds=orderDialog.getBoundingClientRect();
+    if(e.clientY>bounds.bottom-40)orderDialog.scrollTop+=18;
+    else if(e.clientY<bounds.top+40)orderDialog.scrollTop-=18;
+  });
+  const finishOrderPointer=(e,commit)=>{
+    if(orderPointer?.id!==e.pointerId)return;
+    const {from,to}=orderPointer;orderPointer=null;
+    for(const row of orderList.children)row.classList.remove('drag-source','drag-target');
+    if(commit)moveDraft(from,to);
+  };
+  orderList.addEventListener('pointerup',e=>finishOrderPointer(e,true));
+  orderList.addEventListener('pointercancel',e=>finishOrderPointer(e,false));
+  orderList.addEventListener('lostpointercapture',e=>finishOrderPointer(e,false));
+  orderDialog.addEventListener('close',()=>{orderPointer=null;});
+  function applyOrder(){
+    if(orderPointer||orderDraft.length!==doc.drills.length)return;
+    orderDialog.close();
+    if(orderDraft.every((original,i)=>original===i))return;
+    snapshot();di=orderDraft.indexOf(di);doc.drills=orderDraft.map(i=>doc.drills[i]);clear();refresh();
+    status('Ordine aggiornato. Premi «Salva seduta» per conservarlo.');
   }
   function selectDrill(index){
     if(!Number.isInteger(index)||index<0||index>=doc.drills.length||index===di)return;
@@ -1246,12 +1331,11 @@ export function openBoard(host, db, profile, mark) {
       const kinds=new Set(steps.flatMap(s=>s.actions.map(a=>a.k)));
       const duel=/1\s*(?:vs?\.?|contro)\s*1|uno contro uno/i.test(source);
       if(!D().title.trim())D().title=duel?(kinds.has('weaveBall')?'Slalom e uno contro uno':'Uno contro uno'):steps[0].cue.slice(0,80);
-      if(!D().category?.trim())D().category=duel?'Duelli':kinds.has('shot')?'Finalizzazione':kinds.has('skip')||kinds.has('hops')?'Coordinazione':'Tecnica individuale';
       clear();
       si = start;
       refresh();
       resetWritten(steps.length + (steps.length===1 ? ' fase creata' : ' fasi create') + '. Puoi modificarle in Sequenza.');
-      status('Esercizio creato. Premi Salva per conservarlo.');
+      status('Esercizio creato. Premi «Salva seduta» per conservarlo.');
       $('#writtenText').blur();
       time = plan.frames[start]?.start || 0;
       field.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
@@ -1920,7 +2004,8 @@ export function openBoard(host, db, profile, mark) {
   canvas.onpointerup = (e) => release(e, false);
   canvas.onpointercancel = (e) => release(e, true);
   function load(row) {
-    doc = {...row,category:row.category||row.drills[0]?.sessionCategory||''};
+    const drills=Array.isArray(row.drills)&&row.drills.length?row.drills:[drill()];
+    doc = {...row,drills,category:row.category||drills[0]?.sessionCategory||''};
     di = 0;
     si = -1;
     undo = [];
@@ -1992,10 +2077,9 @@ export function openBoard(host, db, profile, mark) {
     writtenFailure=null;
     snapshot();draft.items.push(...added);si=draft.steps.length;draft.steps.push(...steps);
     if(!draft.title?.trim())draft.title='Duello 1 contro 1';
-    if(!draft.category?.trim())draft.category='Duelli';
     $('#duelSetup').close();clear();refresh();
     time=plan.frames[si].start;
-    status('Duello aggiunto. Premi Salva per conservarlo.');
+    status('Duello aggiunto. Premi «Salva seduta» per conservarlo.');
     field.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     play();
   }
@@ -2057,7 +2141,7 @@ export function openBoard(host, db, profile, mark) {
     const row = {
       title: doc.title.trim(),
       day: doc.day,
-      drills: doc.drills.map((d,i)=>{const copy={...d};delete copy.sessionCategory;if(i===0)copy.sessionCategory=doc.category.trim();return copy;}),
+      drills: doc.drills.map((d,i)=>{const copy={...d};delete copy.sessionCategory;delete copy.archiveKind;if(i===0)copy.sessionCategory=categoryLabel(doc.category);return copy;}),
       edited_at: new Date().toISOString(),
     };
     try {
@@ -2083,134 +2167,110 @@ export function openBoard(host, db, profile, mark) {
       lock(false);
     }
   }
-  async function library() {
+  const groupsOf=(rows,name)=>{
+    const groups=new Map();
+    for(const row of rows){
+      const label=categoryLabel(name(row))||'Senza categoria';
+      const key=searchKey(label);
+      if(!groups.has(key))groups.set(key,{key,label,rows:[]});
+      groups.get(key).rows.push(row);
+    }
+    return [...groups.values()].sort((a,b)=>a.label==='Senza categoria'?1:b.label==='Senza categoria'?-1:a.label.localeCompare(b.label,'it',{numeric:true}));
+  };
+  function accordion(group,opened,unit,render){
+    const box=document.createElement('details'),head=document.createElement('summary'),name=document.createElement('strong'),count=document.createElement('small');
+    box.className='archive-group';box.dataset.group=group.key;box.open=opened;
+    name.textContent=group.label;count.textContent=group.rows.length+' '+unit[group.rows.length===1?0:1];
+    head.append(name,count);box.append(head);
+    const entries=document.createElement('div'),id='archive-group-'+uid();
+    entries.id=id;
+    group.rows.slice(0,5).forEach(row=>entries.append(render(row)));box.append(entries);
+    if(group.rows.length>5){
+      const more=document.createElement('button');more.type='button';more.className='archive-more';
+      more.textContent='Vedi tutto';more.setAttribute('aria-controls',id);more.setAttribute('aria-expanded','false');
+      more.addEventListener('click',()=>{
+        const expand=more.getAttribute('aria-expanded')==='false';
+        if(expand)group.rows.slice(5).forEach(row=>entries.append(render(row)));
+        else while(entries.children.length>5)entries.lastElementChild.remove();
+        more.setAttribute('aria-expanded',String(expand));more.textContent=expand?'Mostra solo i primi 5':'Vedi tutto';
+      });box.append(more);
+    }
+    return box;
+  }
+  function trackedGroups(list){
+    return new Set([...list.querySelectorAll('details[open]')].map(e=>e.dataset.group));
+  }
+  function fillOptions(id,available){
+    const groups=groupsOf(available.filter(Boolean),x=>x);
+    $(id).replaceChildren(...groups.map(x=>new Option(x.label)));
+  }
+  let sessionRows=[],sessionTicket=0;
+  function renderSessions(){
+    const list=$('#records'),q=searchKey($('#sessionQuery').value),filter=$('#sessionFilter').value,opened=trackedGroups(list);
+    const matches=sessionRows.filter(r=>(!filter||searchKey(r.category||'Senza categoria')===filter)
+      &&searchKey([r.title,r.category,formatDay(r.day)].join(' ')).includes(q));
+    list.replaceChildren(...groupsOf(matches,r=>r.category).map(group=>accordion(group,!!(q||filter)||opened.has(group.key),['seduta','sedute'],r=>{
+      const row=document.createElement('div');row.className='record row';
+      row.innerHTML=B('open:'+r.id,'<strong>'+safe(r.title||'Seduta senza nome')+'</strong><br><small>'
+        +safe([formatDay(r.day),r.drillCount===1?'1 esercizio':r.drillCount+' esercizi'].filter(Boolean).join(' · '))+'</small>','grow')
+        +B('del:'+r.id+':'+r.revision,'Elimina','danger');return row;
+    })));
+    $('#sessionArchiveStatus').textContent=matches.length
+      ?matches.length+(matches.length===1?' seduta':' sedute')+' · apri una categoria'
+      :sessionRows.length?'Nessuna seduta corrisponde alla ricerca.':'Non ci sono ancora sedute salvate.';
+  }
+  async function library(reset=true) {
     pause();
-    if (!archive.open) archive.showModal();
-    const records = $('#records');
-    records.textContent = 'Caricamento…';
-    try {
-      const { data, error } = await db
-        .from(table)
-        .select('id,title,day,revision,category:drills->0->>sessionCategory')
-        .order('day', { ascending: false })
-        .order('edited_at', { ascending: false });
-      if (error) throw error;
-      records.innerHTML =
-        data
-          .map(
-            (r) =>
-              '<div class="record row">' +
-              B(
-                'open:' + r.id,
-                '<strong>' +
-                  safe(r.title) +
-                  '</strong><br><small>' +
-                  safe([r.category,r.day.split('-').reverse().join('/')].filter(Boolean).join(' · ')) +
-                  '</small>',
-                'grow',
-              ) +
-              B('del:' + r.id + ':' + r.revision, 'Elimina', 'danger') +
-              '</div>',
-          )
-          .join('') || '<p class="muted">Ancora nessuna seduta salvata.</p>';
-    } catch {
-      records.textContent = 'Archivio non disponibile. Riprova.';
-    }
-  }
-  let exerciseTicket=0, exerciseSessions=[], exerciseRows=[], pickedSession=null, exerciseOffset=0, exerciseHasMore=false, exerciseBusy=false;
-  const exerciseNotice=message=>{$('#exerciseLibraryStatus').textContent=message;};
-  function renderExerciseLibrary(){
-    const drillView=!!pickedSession, list=$('#exerciseRecords'), query=searchKey($('#exerciseQuery').value);
-    $('#exerciseBack').hidden=!drillView;
-    $('#exerciseSource').hidden=!drillView;
-    $('#exerciseSource').textContent=pickedSession?.title||'';
-    $('#exerciseSearch').hidden=!drillView;
-    $('#exerciseArchiveHelp').textContent=drillView
-      ? 'La copia mantiene campo, azioni, durata e note. L’originale non cambia.'
-      : 'Scegli una seduta già salvata. Copi solo l’esercizio che selezioni.';
-    $('#browseMore').hidden=drillView||!exerciseHasMore;
-    $('#browseMore').disabled=exerciseBusy;
-    list.replaceChildren();
-    const make=(title, detail, action, label)=>{
-      const row=document.createElement('div'), content=document.createElement('div'), name=document.createElement('strong'), sub=document.createElement('small'), button=document.createElement('button');
-      row.className='record row'; name.textContent=title; sub.textContent=detail;
-      button.type='button';button.className='active';button.dataset.b=action;button.textContent=label;button.disabled=exerciseBusy;
-      button.setAttribute('aria-label',label+': '+title);
-      content.append(name,sub);row.append(content);
-      if(action.startsWith('insertExercise:')){
-        const inspect=document.createElement('button');inspect.type='button';inspect.dataset.b=action.replace('insertExercise:','previewExercise:');
-        inspect.textContent='Anteprima';inspect.setAttribute('aria-label','Anteprima: '+title);row.append(inspect);
-      }
-      row.append(button);list.append(row);
-    };
-    if(drillView){
-      if(exerciseBusy)return;
-      exerciseRows.forEach((d,i)=>{
-        const title=(typeof d.title==='string'&&d.title.trim())||'Esercizio '+(i+1), category=(typeof d.category==='string'&&d.category.trim())||'Categoria da completare';
-        if(!query||searchKey(title+' '+category).includes(query))
-          make(title,[category,Number.isFinite(d.minutes)?d.minutes+' min':''].filter(Boolean).join(' · '),'insertExercise:'+i,'Aggiungi');
-      });
-      if(!list.children.length)exerciseNotice(query?'Nessun esercizio corrisponde alla ricerca.':'Questa seduta non contiene esercizi da aggiungere.');
-      else exerciseNotice('');
-    }else{
-      exerciseSessions.forEach((r,i)=>{
-        make(r.title||'Seduta senza nome',[r.category,r.day?.split('-').reverse().join('/')].filter(Boolean).join(' · '),'browseExercises:'+i,'Scegli');
-      });
-    }
-  }
-  async function fetchExerciseSessions(){
-    const ticket=++exerciseTicket;
-    exerciseBusy=true;exerciseNotice('Caricamento delle sedute…');renderExerciseLibrary();
+    if(!archive.open)archive.showModal();
+    const ticket=++sessionTicket,list=$('#records'),filter=$('#sessionFilter'),retry=$('#retrySessions');
+    if(reset){$('#sessionQuery').value='';filter.value='';list.replaceChildren();}
+    sessionRows=[];retry.hidden=true;
+    $('#sessionArchiveStatus').textContent='Caricamento delle sedute…';
     try{
-      const {data,error}=await db.from(table).select('id,title,day,category:drills->0->>sessionCategory')
-        .order('day',{ascending:false}).order('edited_at',{ascending:false}).order('id').range(exerciseOffset,exerciseOffset+savedBatch-1);
-      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
-      if(error||!Array.isArray(data))throw error||new Error('archive');
-      const known=new Set(exerciseSessions.map(r=>r.id));
-      exerciseSessions.push(...data.filter(r=>!known.has(r.id)));
-      exerciseOffset+=data.length;exerciseHasMore=data.length===savedBatch;
-      exerciseNotice(exerciseSessions.length?'':'Non ci sono ancora sedute salvate. Salva una seduta per riutilizzarne gli esercizi.');
-    }catch{
-      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
-      exerciseHasMore=true;exerciseNotice('Non riesco a caricare le sedute. Riprova con «Carica altre sedute».');
-    }finally{
-      if(ticket===exerciseTicket&&exerciseArchive.open){exerciseBusy=false;renderExerciseLibrary();}
-    }
-  }
-  function openExerciseLibrary(){
-    pause();
-    exerciseOffset=0;exerciseSessions=[];exerciseRows=[];pickedSession=null;exerciseHasMore=false;
-    $('#exerciseQuery').value='';
-    if(!exerciseArchive.open)exerciseArchive.showModal();
-    return fetchExerciseSessions();
-  }
-  exerciseArchive.addEventListener('close',()=>{if(!exerciseArchive.open){exerciseTicket++;exerciseBusy=false;}});
-  async function browseExercises(i){
-    const row=exerciseSessions[i];
-    if(!row||exerciseBusy)return;
-    const ticket=++exerciseTicket;
-    pickedSession=row;exerciseRows=[];exerciseBusy=true;$('#exerciseQuery').value='';
-    exerciseNotice('Caricamento degli esercizi…');renderExerciseLibrary();
-    let failure=false;
-    try{
-      const {data,error}=await db.from(table).select('drills').eq('id',row.id).single();
-      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
-      if(error||!Array.isArray(data?.drills))throw error||new Error('drills');
-      exerciseRows=data.drills.filter(d=>d&&Array.isArray(d.items)&&Array.isArray(d.steps)).slice(0,40);
-    }catch{
-      if(ticket!==exerciseTicket||!exerciseArchive.open)return;
-      failure=true;
-    }finally{
-      if(ticket===exerciseTicket&&exerciseArchive.open){
-        exerciseBusy=false;renderExerciseLibrary();
-        if(failure)exerciseNotice('Non riesco ad aprire questa seduta. Torna all’elenco per riprovare.');
-        else $('#exerciseQuery').focus({preventScroll:true});
+      for(let offset=0;;offset+=savedBatch){
+        const {data,error}=await db.from(table).select('id,title,day,revision,drills').order('day',{ascending:false}).order('edited_at',{ascending:false}).order('id').range(offset,offset+savedBatch-1);
+        if(ticket!==sessionTicket||!archive.open)return;
+        if(error||!Array.isArray(data))throw error||new Error('sessions');
+        for(const row of data){
+          const first=row.drills?.[0];
+          if(first?.archiveKind===standaloneExercise||sessionRows.some(r=>r.id===row.id))continue;
+          sessionRows.push({id:row.id,title:row.title,day:row.day,revision:row.revision,category:categoryLabel(first?.sessionCategory),drillCount:row.drills?.length||0});
+        }
+        if(data.length<savedBatch)break;
       }
+      const groups=groupsOf(sessionRows,r=>r.category),old=filter.value;
+      filter.replaceChildren(new Option('Tutte le categorie',''),...groups.map(g=>new Option(g.label,g.key)));
+      filter.value=groups.some(g=>g.key===old)?old:'';
+      fillOptions('#squadCategories',groups.map(g=>g.label).filter(x=>x!=='Senza categoria'));
+      renderSessions();
+    }catch{
+      if(ticket!==sessionTicket||!archive.open)return;
+      renderSessions();retry.hidden=false;
+      $('#sessionArchiveStatus').textContent=sessionRows.length?'Caricamento incompleto. Riprova per vedere tutte le sedute.':'Non riesco a caricare le sedute. Riprova.';
     }
   }
-  function insertExercise(i){
-    if(exerciseBusy||!pickedSession||!exerciseRows[i])return;
-    copySavedExercise(exerciseRows[i],exerciseNotice,exerciseArchive);
+  archive.addEventListener('close',()=>{if(!archive.open)sessionTicket++;});
+  function openExerciseSave(){
+    if(emptyExercise())return status('Prima prepara un esercizio sulla lavagna.');
+    pause();$('#exerciseSaveName').value=D().title||'';$('#exerciseSaveCategory').value=D().category||'';
+    $('#exerciseSaveStatus').textContent='';$('#exerciseSave').showModal();
+    $(D().title?.trim()?'#exerciseSaveCategory':'#exerciseSaveName').focus();
+  }
+  async function saveExercise(){
+    const title=$('#exerciseSaveName').value.trim(),category=categoryLabel($('#exerciseSaveCategory').value),dialog=$('#exerciseSave'),note=$('#exerciseSaveStatus');
+    if(!title||!category){note.textContent='Inserisci nome e categoria dell’esercizio.';$(title?'#exerciseSaveCategory':'#exerciseSaveName').focus();return;}
+    const source=D(),saved=structuredClone(source);
+    delete saved.sessionCategory;
+    Object.assign(saved,{title,category,archiveKind:standaloneExercise});
+    lock(true);dialog.inert=true;note.textContent='Salvataggio dell’esercizio…';
+    try{
+      const {data,error}=await db.from(table).insert({id:uid(),title,day:doc.day||blank().day,drills:[saved],edited_at:new Date().toISOString()}).select('id').maybeSingle();
+      if(error||!data)throw error||new Error('exercise');
+      if(source.title!==title||source.category!==category){snapshot();Object.assign(source,{title,category});refresh();}
+      fillOptions('#exerciseCategories',[category,...[...$('#exerciseCategories').options].map(x=>x.value)]);
+      dialog.close();status('Esercizio salvato in «'+category+'». La seduta non è stata salvata.');
+    }catch{note.textContent='Non riesco a salvare l’esercizio. I dati sono ancora qui: riprova.';}
+    finally{dialog.inert=false;lock(false);}
   }
   function emptyExercise(){
     const defaults=drill(),d=D();
@@ -2233,7 +2293,7 @@ export function openBoard(host, db, profile, mark) {
     if(!next.title.trim()||!next.category.trim()){
       $('#drillDetails').open=true;$(next.title.trim()?'#exerciseCategory':'#title').focus();
       status('Esercizio copiato. Completa nome e categoria, poi salva la seduta.');
-    }else status('Esercizio aggiunto. Premi Salva per conservarlo nella seduta.');
+    }else status('Esercizio aggiunto. Premi «Salva seduta» per conservarlo nella seduta.');
     return true;
   }
 
@@ -2288,7 +2348,7 @@ export function openBoard(host, db, profile, mark) {
     }
     savedPreviewRaf=requestAnimationFrame(tick);
   }
-  function openSavedPreview(source,parent,notify){
+  function openSavedPreview(source,parent,notify,entry=null){
     try{
       if(!Array.isArray(source?.items)||!Array.isArray(source?.steps)||source.items.length>90||source.steps.length>100)
         throw new Error('incompatible');
@@ -2302,7 +2362,8 @@ export function openBoard(host, db, profile, mark) {
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
-      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,parent};
+      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,parent,entry};
+      btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
       $('#savedPreviewMeta').textContent=[material.category,Number.isFinite(material.minutes)?material.minutes+' min':'',descriptions.length?descriptions.length+' fasi':'Campo senza fasi'].filter(Boolean).join(' · ');
       $('#savedPreviewTime').max=Math.ceil(compiled.duration);$('#savedPreviewControls').hidden=!canPlay;
@@ -2332,42 +2393,34 @@ export function openBoard(host, db, profile, mark) {
   const catalog=$('#savedCategories');
   const catalogLimit=8;
   const catalogNotice=s=>{$('#categoryRecordsStatus').textContent=s;};
-  let catalogTicket=0,catalogOffset=0,catalogMore=false,catalogBusy=false,catalogRows=[],catalogGroup='';
-  const categoryKey=d=>(typeof d?.category==='string'&&d.category.trim())||'Senza categoria';
+  let catalogTicket=0,catalogOffset=0,catalogMore=false,catalogBusy=false,catalogRows=[],catalogAdding=true;
+  const categoryKey=d=>categoryLabel(d?.category)||'Senza categoria';
   const drillTitle=(d,i)=>(typeof d?.title==='string'&&d.title.trim())||'Esercizio '+(i+1);
   function renderCatalog(){
-    const list=$('#categoryRecords');list.replaceChildren();
-    btn('backSavedCategories').hidden=!catalogGroup;
-    $('#categorySearch').hidden=!catalogGroup;
-    $('#moreCategoryRecords').hidden=!!catalogGroup||!catalogMore;
-    $('#moreCategoryRecords').disabled=catalogBusy;
-    const counts=new Map();
-    for(const e of catalogRows)counts.set(e.category,(counts.get(e.category)||0)+1);
-    const categories=[...counts].sort((a,b)=>a[0]==='Senza categoria'?1:b[0]==='Senza categoria'?-1:a[0].localeCompare(b[0],'it'));
-    const control=(name,action,cls='')=>{
-      const b=document.createElement('button');b.type='button';b.textContent=name;b.dataset.b=action;b.className=cls;b.disabled=catalogBusy;return b;
-    };
-    if(!catalogGroup){
-      for(const [i,[name,count]] of categories.entries())
-        list.append(control(name+' · '+count+(count===1?' esercizio':' esercizi'),'savedCategory:'+i,'active category-button'));
-    }else{
-      const term=searchKey($('#categoryQuery').value);
-      catalogRows.forEach((e,i)=>{
-        if(e.category!==catalogGroup||!searchKey(e.title+' '+e.session).includes(term))return;
-        const row=document.createElement('div'), head=document.createElement('div'), title=document.createElement('strong'), detail=document.createElement('small');
-        row.className='record row';title.textContent=e.title;detail.textContent=[e.session,e.minutes&&e.minutes+' min'].filter(Boolean).join(' · ');
-        head.append(title,detail);row.append(head,control('Anteprima','savedCategoryPreview:'+i),control('Aggiungi','savedCategoryExercise:'+i,'active'));list.append(row);
-      });
-      if(!catalogBusy)catalogNotice(list.children.length?catalogGroup:'Nessun esercizio trovato in '+catalogGroup+'.');
-    }
-    return categories;
+    const list=$('#categoryRecords'),opened=trackedGroups(list),term=searchKey($('#categoryQuery').value);
+    $('#moreCategoryRecords').hidden=!catalogMore||catalogBusy;
+    btn('blankExercise').hidden=!catalogAdding;
+    btn('openSessionArchive').hidden=catalogAdding;
+    const matches=catalogRows.filter(e=>searchKey([e.title,e.category,e.session].join(' ')).includes(term));
+    const groups=groupsOf(matches,e=>e.category);
+    list.replaceChildren(...groups.map(group=>accordion(group,!!term||opened.has(group.key),['esercizio','esercizi'],e=>{
+      const i=catalogRows.indexOf(e);
+      const row=document.createElement('div');row.className='record';if(!catalogAdding)row.style.gridTemplateColumns='minmax(0,1fr) auto';
+      const detail=[e.standalone?'Salvato singolarmente':'Seduta: '+e.session,e.minutes&&e.minutes+' min'].filter(Boolean).join(' · ');
+      row.innerHTML='<div><strong>'+safe(e.title)+'</strong><small>'+safe(detail)+'</small></div>'
+        +B('savedCategoryPreview:'+i,'Anteprima',catalogAdding?'':'active')
+        +(catalogAdding?B('savedCategoryExercise:'+i,'Aggiungi','active'):'');
+      if(catalogBusy)row.querySelectorAll('button').forEach(b=>b.disabled=true);
+      return row;
+    })));
+    if(!catalogBusy&&!catalogMore)catalogNotice(matches.length?matches.length+(matches.length===1?' esercizio':' esercizi')+' · apri una categoria'
+      :term?'Nessun esercizio corrisponde alla ricerca.':'Non ci sono ancora esercizi salvati.');
   }
   async function fetchCatalog(){
     const ticket=++catalogTicket;
     catalogBusy=true;catalogNotice('Caricamento delle categorie salvate…');renderCatalog();
     try{
-      // Read the same private session rows as Archivio, in small pages; keep only exercise metadata in memory.
-      for(let page=0;page<4;page++){
+      for(;;){
         const {data,error}=await db.from(table).select('id,title,revision,drills').order('day',{ascending:false}).order('edited_at',{ascending:false}).order('id')
           .range(catalogOffset,catalogOffset+catalogLimit-1);
         if(ticket!==catalogTicket||!catalog.open)return;
@@ -2377,22 +2430,24 @@ export function openBoard(host, db, profile, mark) {
           row.drills.forEach((d,i)=>{
             if(!d||!Array.isArray(d.items)||!Array.isArray(d.steps)||(!d.title&&!d.items.length&&!d.steps.length))return;
             if(catalogRows.some(e=>e.id===row.id&&e.i===i))return;
-            catalogRows.push({id:row.id,revision:row.revision,i,category:categoryKey(d),title:drillTitle(d,i),session:row.title||'Seduta salvata',minutes:Number.isFinite(d.minutes)?d.minutes:0});
+            catalogRows.push({id:row.id,revision:row.revision,i,category:categoryKey(d),title:drillTitle(d,i),session:row.title||'Seduta salvata',standalone:d.archiveKind===standaloneExercise,minutes:Number.isFinite(d.minutes)?d.minutes:0});
           });
         }
         catalogOffset+=data.length;catalogMore=data.length===catalogLimit;
         if(!catalogMore)break;
       }
-      catalogNotice(catalogRows.length?'Scegli una categoria per inserire un esercizio salvato.':'Non ci sono ancora esercizi salvati. Puoi crearne uno da zero.');
+      catalogRows.sort((a,b)=>Number(b.standalone)-Number(a.standalone)||a.title.localeCompare(b.title,'it',{numeric:true}));
+      fillOptions('#exerciseCategories',catalogRows.map(e=>e.category).filter(x=>x!=='Senza categoria'));
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
-      catalogMore=true;catalogNotice('Categorie non disponibili. Usa «Carica altre categorie» per riprovare.');
+      catalogMore=true;catalogNotice('Archivio non completo. Premi «Riprova» per caricare il resto.');
     }finally{
       if(ticket===catalogTicket&&catalog.open){catalogBusy=false;renderCatalog();}
     }
   }
-  function openCatalog(){
-    pause();catalogOffset=0;catalogMore=false;catalogRows=[];catalogGroup='';$('#categoryQuery').value='';
+  function openCatalog(adding=true){
+    pause();catalogOffset=0;catalogMore=false;catalogRows=[];catalogAdding=adding;$('#categoryQuery').value='';
+    $('#categoryRecords').replaceChildren();$('#savedCategoriesTitle').textContent=adding?'Aggiungi esercizio':'I miei esercizi';
     if(!catalog.open)catalog.showModal();
     return fetchCatalog();
   }
@@ -2408,7 +2463,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect)openSavedPreview(source,catalog,catalogNotice);
+      if(inspect)openSavedPreview(source,catalog,catalogNotice,entry);
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
@@ -2421,9 +2476,22 @@ export function openBoard(host, db, profile, mark) {
     catalog.close();si=-1;clear();refresh();
     $('#drillDetails').open=true;$('#title').focus();
   }
+  async function deleteSavedDrill(){
+    const entry=savedExercisePreview?.entry;
+    if(!entry?.standalone||catalogAdding||!confirm('Eliminare questo esercizio salvato? Le copie nelle sedute restano intatte.'))return;
+    lock(true);savedPreview.inert=true;
+    try{
+      const {data,error}=await db.from(table).delete().eq('id',entry.id).eq('revision',entry.revision).select('id').maybeSingle();
+      if(error||!data)throw error||new Error('archived');
+      catalogRows=catalogRows.filter(e=>e.id!==entry.id);
+      savedPreview.close();renderCatalog();
+    }catch{$('#savedPreviewError').textContent='Non riesco a eliminare l’esercizio. Riapri l’archivio e riprova.';}
+    finally{savedPreview.inert=false;lock(false);}
+  }
   async function archived(cmd) {
     const [op, id, revision] = cmd.split(':');
     if (op === 'open' && dirty && !confirm('Lasciare le modifiche non salvate?')) return;
+    if (!sessionRows.some(r=>r.id===id))return;
     if (op === 'del' && !confirm('Eliminare questa seduta dall’archivio?')) return;
     lock(true);
     try {
@@ -2434,6 +2502,7 @@ export function openBoard(host, db, profile, mark) {
           : await query.delete().eq('id', id).eq('revision', Number(revision)).select('id').single();
       if (error || !data) throw error;
       if (op === 'open') {
+        if(data.drills?.[0]?.archiveKind===standaloneExercise)throw new Error('archive changed');
         archive.close();
         load(data);
       } else {
@@ -2443,17 +2512,17 @@ export function openBoard(host, db, profile, mark) {
             delete doc.revision;
           } else load(blank());
         }
-        await library();
+        await library(false);
       }
     } catch {
-      $('#records').textContent = 'Operazione non riuscita. Riapri l’archivio.';
+      $('#sessionArchiveStatus').textContent = 'Operazione non riuscita. Riprova dall’archivio.';
     } finally {
       lock(false);
     }
   }
   root.addEventListener('input', (e) => {
     const { id, value } = e.target;
-    if (id === 'exerciseQuery')return renderExerciseLibrary();
+    if (id === 'sessionQuery')return renderSessions();
     if (id === 'categoryQuery')return renderCatalog();
     if(id==='savedPreviewTime'&&savedExercisePreview){pauseSavedPreview();savedExercisePreview.time=limit(Number(value)||0,0,savedExercisePreview.compiled.duration);return drawSavedPreview();}
     if (id === 'writtenText') {
@@ -2479,6 +2548,7 @@ export function openBoard(host, db, profile, mark) {
   });
   root.addEventListener('change', (e) => {
     const { id, value } = e.target;
+    if(id==='sessionFilter')return renderSessions();
     if(id==='mobileDrillSelect')return selectDrill(Number(value));
     if (!['minutes', 'seconds', 'number'].includes(id)) return;
     snapshot();
@@ -2510,25 +2580,33 @@ export function openBoard(host, db, profile, mark) {
       snapshot();stop();choice=Number(i);a.startSide=side;refresh();
       btn('slalomEdit:'+i+':'+side)?.focus({preventScroll:true});return;
     }
-    if(k==='addMenu')return openCatalog();
+    if(k==='boardHome')return $('#session').scrollIntoView({block:'nearest'});
+    if(k==='openOrder'){
+      if(doc.drills.length<2)return;
+      pause();orderDraft=doc.drills.map((_,i)=>i);$('#orderStatus').textContent='';showOrder();orderDialog.showModal();return;
+    }
+    if(k==='closeOrder')return orderDialog.close();
+    if(k==='applyOrder')return applyOrder();
+    if(k.startsWith('moveOrder:')){
+      const [,i,delta]=k.split(':').map(Number);return moveDraft(i,i+delta,delta);
+    }
+    if(k==='openExerciseSave')return openExerciseSave();
+    if(k==='closeExerciseSave')return $('#exerciseSave').close();
+    if(k==='commitExerciseSave')return saveExercise();
+    if(k==='retrySessions')return library(false);
+    if(k==='newFromArchive'){
+      if(!dirty||confirm('Lasciare le modifiche non salvate?')){archive.close();load(blank());$('#session').open=true;$('#name').focus();}
+      return;
+    }
+    if(k==='addMenu')return openCatalog(true);
+    if(k==='openDrillArchive'){if(archive.open)archive.close();return openCatalog(false);}
+    if(k==='openSessionArchive'){catalog.close();return library();}
     if(k==='closeSavedCategories')return catalog.close();
     if(k==='blankExercise')return blankFromCatalog();
     if(k==='moreSavedCategories'&&!catalogBusy)return fetchCatalog();
-    if(k==='backSavedCategories'){
-      catalogTicket++;catalogBusy=false;catalogGroup='';$('#categoryQuery').value='';
-      catalogNotice('Scegli una categoria per inserire un esercizio salvato.');return renderCatalog();
-    }
-    if(k.startsWith('savedCategory:')&&!catalogBusy){
-      const choice=renderCatalog()[Number(k.split(':')[1])];
-      if(choice){catalogGroup=choice[0];$('#categoryQuery').value='';renderCatalog();}
-      return;
-    }
     if(k.startsWith('savedCategoryExercise:'))return exerciseFromCatalog(Number(k.split(':')[1]));
     if(k.startsWith('savedCategoryPreview:'))return exerciseFromCatalog(Number(k.split(':')[1]),true);
-    if(k.startsWith('previewExercise:')){
-      const source=exerciseRows[Number(k.split(':')[1])];
-      if(source&&!exerciseBusy)return openSavedPreview(source,exerciseArchive,exerciseNotice);
-    }
+    if(k==='deleteSavedDrill')return deleteSavedDrill();
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='toggleSavedPreview')return playSavedPreview();
     if(k==='copySavedPreview')return addFromSavedPreview();
@@ -2579,14 +2657,6 @@ export function openBoard(host, db, profile, mark) {
     if (k === 'closeArchive') return archive.close();
     if (k === 'library') return library();
     if(k==='pdfSession'||k==='pdfExercise')return exportPdf(k==='pdfSession');
-    if(k==='exerciseLibrary')return openExerciseLibrary();
-    if(k==='closeExerciseArchive')return exerciseArchive.close();
-    if(k==='exerciseBack'){
-      exerciseTicket++;exerciseBusy=false;pickedSession=null;exerciseRows=[];exerciseNotice('');return renderExerciseLibrary();
-    }
-    if(k==='exerciseMore'&&!exerciseBusy)return fetchExerciseSessions();
-    if(k.startsWith('browseExercises:'))return browseExercises(Number(k.split(':')[1]));
-    if(k.startsWith('insertExercise:'))return insertExercise(Number(k.split(':')[1]));
     if (k === 'save' || k === 'copy') return save(k === 'copy');
     if (k.startsWith('open:') || k.startsWith('del:')) return archived(k);
     if (k === 'new') {
