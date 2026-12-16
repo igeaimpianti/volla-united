@@ -46,38 +46,96 @@ export function ballHeight(kind, t, start = 0, distance = 140) {
   }
   return start * (1 - t) ** 2;
 }
-export function drawAthlete(ctx, p, color, number, facing, stride, tech, impact, screenRotation) {
-  const rot = screenRotation || 0;
+const skinTones = [
+  ['#d49a71','#f2be93','#3e2a24'],['#ac704d','#dba17a','#2e211d'],
+  ['#83583f','#b6845f','#201b1a'],['#e1ac84','#f8c9a0','#523a2d'],
+];
+export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, screenRotation) {
+  const rot = screenRotation || 0, heading = facing + rot;
+  const fx = Math.cos(heading), fy = Math.sin(heading), sx = -fy, sy = fx;
+  const [skin,skinLight,hair] = skinTones[(number + (tech?.coach ? 2 : 0)) % skinTones.length];
+  const phase=gait?.phase||0,run=gait?.strength||0,active=tech?.foot==='left'?-1:1;
+  const kick=tech?.serving?0:impact, throwArm=tech?.serving?impact:0;
+  const rising=tech?.contact==='volley'?10:tech?.contact==='bounce'?5:1.5;
+  const lean=run*4+kick*4-throwArm*2, bob=(1-Math.cos(phase*2))*1.15*run;
+  const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*.72-z});
+  const segment=(a,b,c,w)=>{
+    ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();
+    ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  };
+  const oval=(p,w,h,fill,angle=0)=>{
+    ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(p.x,p.y,w,h,angle,0,Math.PI*2);ctx.fill();
+  };
+  const shape=(pts,fill)=>{
+    ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);
+    for(const v of pts.slice(1))ctx.lineTo(v.x,v.y);ctx.closePath();ctx.fill();
+  };
+  const shirtColor=tech?.coach?'#6c63c7':color, shorts=tech?.coach?'#26263e':'#19232c';
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(-rot);
-  const heading = facing + rot, fx = Math.cos(heading), fy = Math.sin(heading);
-  const sx = -fy, sy = fx, active = tech?.foot === 'left' ? -1 : 1;
-  const length = 11 + (tech?.contact === 'volley' ? 13 : tech?.contact === 'bounce' ? 10 : 7) * impact;
-  const kick = tech?.serving ? 0 : impact;
-  const tilt = tech?.surface === 'outside' ? 6 : tech?.surface === 'inside' ? -5 : 0;
-  const limb = (x,y,x2,y2,c,w)=>{
-    ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();
+  oval({x:4,y:3},15,5.2,'#09251965',-.18);
+  oval({x:1,y:1},8.5,3.8,'#09251965');
+  const legs=[-1,1].map(side=>{
+    const swing=side*Math.sin(phase), recovery=Math.max(0,side*Math.cos(phase))*run;
+    const planted=side!==active?kick:0, striking=side===active?kick:0;
+    const turn=(tech?.surface==='outside'?1:tech?.surface==='inside'?-1:0)*striking*side;
+    const footSide=side*(4.4+3.1*planted)+turn*4.5;
+    const forward=3+swing*13*run+striking*20-planted*5;
+    return {
+      side,striking,turn,
+      hip:pt(side*3.4,0,17+bob),
+      knee:pt(side*3.8+turn*1.6,forward*.55+3+recovery*3,8.7+bob*.45+recovery*4+striking*rising*.6),
+      foot:pt(footSide,forward,1.9+recovery*6+striking*rising),
+      toe:pt(footSide+turn*2.7,forward+4.4,1.7+recovery*6+striking*rising),
+      depth:fy*forward+sy*footSide
+    };
+  }).sort((a,b)=>a.depth-b.depth);
+  const arms=[-1,1].map(side=>{
+    const stride=-side*Math.sin(phase)*run, tossing=side===active?throwArm:0;
+    const spread=(side===active ? .8 : 2)*kick;
+    return {
+      depth:sy*side*6.3+fy*lean,
+      shoulder:pt(side*6.3,lean,27+bob),
+      elbow:pt(side*(7.8+spread),lean+stride*6-1+tossing*6,20+bob+tossing*2),
+      hand:pt(side*(7.1+spread*1.8),lean+stride*9+2+tossing*18,16+run*4+Math.max(0,stride)*3+bob+tossing*8)
+    };
+  }).sort((a,b)=>a.depth-b.depth);
+  const arm=({shoulder,elbow,hand})=>{
+    segment(shoulder,elbow,skin,3.75);
+    segment(shoulder,{x:shoulder.x+(elbow.x-shoulder.x)*.46,y:shoulder.y+(elbow.y-shoulder.y)*.46},shirtColor,5);
+    segment(elbow,hand,skinLight,3.2);
+    oval(hand,1.8,2,skin);
   };
-  const oval=(x,y,w,h,fill)=>{
-    ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,w,h,0,0,2*Math.PI);ctx.fill();
-  };
-  oval(2,7,18,8,'#04231e88');
-  for(const side of [-1,1]){
-    const reach=side*stride*10+(side===active?length*kick:-3*kick);
-    const hx=sx*side*6,hy=sy*side*6+5;
-    const ex=hx+fx*reach+sx*side*(side===active?tilt*kick:0);
-    const ey=hy+fy*reach+sy*side*(side===active?tilt*kick:0)+10;
-    limb(hx,hy,ex,ey,'#172638',7);
-    limb(ex-fx*4,ey-fy*4,ex,ey,'#f2ede4',4);
-    limb(ex,ey,ex+fx*5,ey+fy*5,(kick>.34&&side===active&&tech?.foot)?'#f9db64':'#ffffff',5);
-    const ax=sx*side*11,ay=sy*side*7-4;
-    const hand=tech?.serving&&side===active ? 25*impact : 0;
-    limb(ax,ay,ax+sx*side*5-fx*side*stride*5+fx*hand,ay+sy*side*4+8+fy*hand-hand*.32,'#e2ab83',4);
+  arm(arms[0]);
+  for(const leg of legs){
+    const sock={x:leg.knee.x+(leg.foot.x-leg.knee.x)*.47,y:leg.knee.y+(leg.foot.y-leg.knee.y)*.47};
+    segment(leg.hip,leg.knee,shorts,6.6);
+    segment(leg.knee,leg.foot,tech?.coach?shorts:skin,4.7);
+    if(!tech?.coach)segment(sock,leg.foot,'#e6edf0',4.5);
+    segment(leg.foot,leg.toe,'#152131',5.1);
+    segment(leg.foot,leg.toe,(tech?.foot&&leg.striking>.33)?'#f6d164':'#eaedf0',2.55);
   }
-  oval(0,0,11,8,'#102232');oval(0,-2,10,8,color);
-  oval(fx*2,-11+fy*2,5.5,6,'#e8b28a');
-  oval(fx*2,-14+fy*2,4.5,3,'#49362d');
-  ctx.font='800 9px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillStyle='#18202a';ctx.strokeStyle='#ffffff';ctx.lineWidth=2.1;
-  ctx.strokeText(String(number),0,-1);ctx.fillText(String(number),0,-1);
+  const belly=pt(0,lean*.47,19+bob),chest=pt(0,lean,28+bob);
+  const shoulderSpan=5.8+Math.abs(sx)*1.1;
+  const left=pt(-shoulderSpan,lean,27+bob),right=pt(shoulderSpan,lean,27+bob);
+  const narrower=3.55+Math.abs(sx)*.6;
+  shape([left,right,pt(narrower,lean*.48,18+bob),pt(-narrower,lean*.48,18+bob)],shorts);
+  // A soft edge and shaded material keep the shirt legible at board scale.
+  ctx.lineWidth=1.3;ctx.strokeStyle='#122531aa';ctx.lineJoin='round';ctx.stroke();
+  const wider=Math.max(7,Math.abs(right.x-left.x)),bodyGradient=ctx.createLinearGradient(chest.x-wider/2,chest.y,chest.x+wider/2,belly.y);
+  bodyGradient.addColorStop(0,shirtColor);bodyGradient.addColorStop(.71,shirtColor);bodyGradient.addColorStop(1,'#243348');
+  oval(chest,Math.max(3.9,wider*.53),3.7,shirtColor);
+  shape([left,right,pt(narrower,lean*.48,18.5+bob),pt(-narrower,lean*.48,18.5+bob)],bodyGradient);
+  oval(pt(0,lean*.75,26.8+bob),2.6,1.2,'#24344988');
+  arm(arms[1]);
+  const head=pt(0,lean+1.1,34+bob),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
+  segment(pt(0,lean,28.5+bob),head,skin,3.3);
+  oval(head,4.6,5.2,hair,fx*.18);oval(face,3.65,4.45,skinLight,fx*.17);
+  oval({x:head.x-fx*.85,y:head.y-2.7},3.8,2.4,hair,fx*.18);
+  if(fy>.2){
+    oval({x:face.x+fx*.65,y:face.y-.25},.62,.65,'#352926');
+  }
+  ctx.font='750 7.5px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  const fg=shirtColor==='#e9f2f7'||shirtColor==='#ffd349'||shirtColor==='#ffe259'?'#172434':'#fff';
+  ctx.fillStyle=fg;ctx.fillText(String(number),belly.x,(chest.y+belly.y)*.5);
   ctx.restore();
 }
