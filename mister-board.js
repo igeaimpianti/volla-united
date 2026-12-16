@@ -1,4 +1,5 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=10';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=11';
+import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete } from './mister-board-technique.js?v=1';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
@@ -378,7 +379,7 @@ function compile(d) {
   const frames = [],
     tracks = new Map();
   let clock = 0;
-  let previousOffset = new Map();
+  let previousOffset = new Map(), previousHeight = new Map();
   for (const [phaseIndex,s] of d.steps.entries()) {
     for(const supply of s.supplies||[]){
       const player=pos.get(supply.who), item=pos.get(supply.id);
@@ -392,11 +393,12 @@ function compile(d) {
       paths = new Map();
     for (const a of s.actions.filter((a) => travel(a.k))) {
       const from = before.get(a.who);
+      const lateral = a.controlSide ? lateralControl(from, before.get(a.controlFrom), a.controlSide) : null;
       const offset = a.k === 'carry' && Number.isFinite(a.controlOffset?.x) && Number.isFinite(a.controlOffset?.y)
         ? point(from.x + limit(a.controlOffset.x,-85,85), from.y + limit(a.controlOffset.y,-85,85)) : null;
       const line = stationKind[a.k]
         ? exerciseRoute(a, from, before)
-        : path(from, offset || before.get(a.destinationId) || a.to, a.curve);
+        : path(from, lateral || offset || before.get(a.destinationId) || a.to, a.curve);
       paths.set(a, line);
       pos.set(a.who, line.b);
     }
@@ -447,8 +449,9 @@ function compile(d) {
       }
       tracks.set(a.who, { line, duration, time: f.end });
     }
-    f.startOffsets=previousOffset;
-    const endOffsets=new Map();
+    f.startOffsets=previousOffset;f.startHeights=previousHeight;
+    f.feeds=new Map();
+    const endOffsets=new Map(),endHeights=new Map();
     for(const b of balls){
       const action=kicks.get(b.id),owner=action?(dribbles(action.k)?action.who:action.target):b.owner;
       if(!owner)continue;
@@ -457,7 +460,12 @@ function compile(d) {
       const here=pos.get(owner);
       // A shot starts at the ball's actual last touch. Do not swivel it around a
       // stationary player to line up the shot: the kick takes it straight to goal.
-      if(next?.k==='pass'&&!next.duelStop){
+      const feed=action?.k==='pass'&&passTechnique(next).contact!=='ground'?(serviceFor(next)||(['volley','bounce'].includes(action.feed)?action.feed:'')):'';
+      if(feed){f.feeds.set(b.id,feed);endHeights.set(b.id,endpointHeight(feed));}
+      if(action?.k==='pass'&&(feed||next?.controlSide)){
+        const server=before.get(action.who),len=dist(here,server)||1;
+        heading={x:22*(server.x-here.x)/len,y:22*(server.y-here.y)/len};
+      }else if(next?.k==='pass'&&!next.duelStop){
         const target=pos.get(next.target)||pos.get(next.destinationId)||next.to;
         const length=dist(here,target)||1;
         heading={x:30*(target.x-here.x)/length,y:30*(target.y-here.y)/length};
@@ -468,7 +476,7 @@ function compile(d) {
       endOffsets.set(b.id,heading);
     }
     f.endOffsets=endOffsets;
-    previousOffset=endOffsets;
+    previousOffset=endOffsets;previousHeight=endHeights;
     balls = balls.map((b) => {
       const a = kicks.get(b.id),
         owner = a ? (dribbles(a.k) ? a.who : a.target) : b.owner;
@@ -495,6 +503,7 @@ function sample(f, t) {
     const a = f.kicks.get(b.id),
       ownerPos = pos.get(b.owner);
     const previous=f.startOffsets.get(b.id)||{x:0,y:30},end=f.endOffsets.get(b.id)||{x:0,y:0};
+    const startHeight=f.startHeights.get(b.id)||0;
     const mix=(u)=>u*u*(3-2*u);
     if(!a){
       if(!ownerPos)return b;
@@ -504,19 +513,22 @@ function sample(f, t) {
     const origin=f.before.get(a.who);
     const start=b.owner?{x:origin.x+previous.x,y:origin.y+previous.y}:b;
     if(!dribbles(a.k)){
-      const flight=t*(1.22-.22*t),center=route.at(flight);
+      const technique=passTechnique(a), delay=technique.foot||technique.contact||technique.surface ? .15 : 0;
+      const progress=limit((t-delay)/(1-delay),0,1);
+      const flight=progress*(1.22-.22*progress),center=route.at(flight);
+      const height=ballHeight(f.feeds.get(b.id),flight,startHeight,route.length);
       if(a.k==='shot'){
         return {id:b.id,x:lerp(start.x,route.b.x,flight),y:lerp(start.y,route.b.y,flight),spin:t*route.length*2};
       }
       return {id:b.id,x:center.x+(start.x-origin.x)*(1-flight)+end.x*flight,
-        y:center.y+(start.y-origin.y)*(1-flight)+end.y*flight,spin:t*route.length*2};
+        y:center.y+(start.y-origin.y)*(1-flight)+end.y*flight,height,spin:t*route.length*2};
     }
     const center=pos.get(a.who),progress=stride(t,route.start,route.end);
     const past=route.at(Math.max(0,progress-.015)),ahead=route.at(Math.min(1,progress+.015));
     const length=dist(past,ahead)||1,lead=30+4*Math.sin(progress*route.length/10);
-    const settle=mix(limit((t-.75)*4,0,1)),pickup=mix(limit(t*7,0,1));
+    const settle=mix(limit((t-.75)*4,0,1)),pickup=mix(limit(t*(a.controlSide?13:7),0,1));
     return {id:b.id,x:center.x+lerp(start.x-origin.x,lerp(lead*(ahead.x-past.x)/length,end.x,settle),pickup),
-      y:center.y+lerp(start.y-origin.y,lerp(lead*(ahead.y-past.y)/length,end.y,settle),pickup),spin:t*route.length*2};
+      y:center.y+lerp(start.y-origin.y,lerp(lead*(ahead.y-past.y)/length,end.y,settle),pickup),height:startHeight*(1-pickup),spin:t*route.length*2};
   });
   return { pos, balls };
 }
@@ -825,6 +837,11 @@ export function openBoard(host, db, profile, mark) {
     btn = (id) => $('[data-b="' + id + '"]'),
     B = button;
   root.innerHTML = `<style>${css}
+ #passTechnique .tech-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+ #passTechnique p{margin:8px 0}#passTechnique .row button{white-space:normal}
+ #passTechnique [hidden]{display:none}
+ .tech-action{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;margin:5px 0}
+ .tech-action button:first-child{white-space:normal;text-align:left}
  .written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
 
  #slalomSide[hidden]{display:none}#slalomSide{padding:8px;background:#1a2531;border-radius:10px}.slalom-edit{gap:4px;margin:0 0 8px;padding:4px 8px}.slalom-edit button{min-height:34px;padding:6px 8px}#duelSetup .duel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}#duelSetup p{margin:8px 0}#duelSetup .bar{margin-top:12px}#duelSetup select{padding-inline:7px}.duel-launch{grid-column:1/-1;min-height:44px!important;display:block!important;white-space:normal!important;text-align:center;padding:8px!important}.duel-launch small{display:block;color:var(--soft);font-weight:500;margin-top:3px}
@@ -898,7 +915,7 @@ export function openBoard(host, db, profile, mark) {
  <p id="writtenStatus" role="status"></p><div id="writtenChoices" class="row" hidden></div><ol id="writtenPhases" hidden></ol>
  </details>
  <div class="work"><div class="card stage">
- <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}</div>
+ <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}${B('figures','Sagome','active')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
  <div class="deck"><div id="legend"><span>Passaggio</span><span>Corsa</span><span>Guida palla</span></div><div id="currentStep"></div><div id="caption" class="note"></div>
  <div class="bar"><span class="clock" id="clock"></span><input aria-label="Posizione" type="range" min="0" step="1" id="time" class="grow"></div>
@@ -913,6 +930,19 @@ export function openBoard(host, db, profile, mark) {
  <div class="strip" id="steps"></div><div id="phase"></div></div>
  <div class="muted">Tocca il campo per inserire. Trascina per spostare. Usa due dita per ingrandire e spostare la vista.</div>
  </div></div></div>
+ <dialog id="passTechnique" aria-labelledby="techTitle">
+ <div class="row spread"><h2 id="techTitle">Tecnica del passaggio</h2>${B('closeTechnique','Annulla')}</div>
+ <div class="tech-fields">
+ <label>Piede<select id="techFoot"><option value="">Libero</option><option value="right">Destro</option><option value="left">Sinistro</option></select></label>
+ <label>Gesto<select id="techContact"><option value="">Automatico</option><option value="ground">Rasoterra</option><option value="volley">Al volo</option><option value="bounce">Di controbalzo</option></select></label>
+ <label>Parte del piede<select id="techSurface"><option value="">Libera</option><option value="inside">Interno</option><option value="instep">Collo del piede</option><option value="outside">Esterno</option></select></label>
+ <label id="techFeedLabel">Servizio in uscita<select id="techFeed"><option value="">Automatico</option><option value="volley">A mezza altezza</option><option value="bounce">Rimbalzo prima del tocco</option></select></label>
+ <label id="techControlLabel">Primo tocco del ricevente<select id="techControl"><option value="">Nessun controllo aggiunto</option><option value="left">Controllo orientato a sinistra</option><option value="right">Controllo orientato a destra</option></select></label>
+ <label id="techReceiveLabel">Come riceve<select id="techReceive"><option value="ground">Rasoterra</option><option value="volley">Al volo</option><option value="bounce">Di controbalzo</option></select></label>
+ </div>
+ <p class="muted" id="techHelp">Se il ricevente deve giocare di prima, il servizio precedente si adatta al gesto scelto. Sinistra e destra sono dalla prospettiva del calciatore che guarda il mister.</p>
+ <p class="live" id="techStatus" role="status"></p><div class="row">${B('applyTechnique','Applica tecnica','primary grow')}</div>
+ </dialog>
  <dialog id="duelSetup" aria-labelledby="duelTitle">
  <div class="row spread"><h2 id="duelTitle">Duello 1 contro 1</h2>${B('closeDuel','Chiudi')}</div>
  <p class="muted">Imposta i due ruoli e decidi come termina l’azione.</p>
@@ -1068,7 +1098,13 @@ export function openBoard(host, db, profile, mark) {
     const o = object(id);
     return o ? names[o.kind] + ' ' + displayNumber(o, D().items) : '';
   }
+  let figures=true;
+  const controlWord = side => side==='left'?'sinistra':'destra';
   function cue(a) {
+    if(a.controlSide)return [label(a.who)+' controlla verso '+controlWord(a.controlSide),techniqueWords(a)].filter(Boolean).join(' · ');
+    if(a.k==='pass'&&!a.duelStop){
+      return [label(a.who)+' passa a '+label(a.target),techniqueWords(a)].filter(Boolean).join(' · ');
+    }
     if(a.duelStop)return label(a.target)+' recupera il pallone';
     return (
       label(a.who) +
@@ -1458,8 +1494,9 @@ export function openBoard(host, db, profile, mark) {
       s.actions
         .map(
           (a, i) =>
-            '<div class="bar">' +
+            '<div class="tech-action">' +
             B('a' + i, safe(cue(a)), 'grow ' + (choice === i ? 'active' : '')) +
+            ((a.k==='pass'&&!a.duelStop)||a.controlSide?B('passTechnique:'+i,'Tecnica','small'):'')+
             B('x' + i, '×', 'danger ico') +
             '</div>' + (isSlalom(a.k)?'<div class="row slalom-edit" role="group" aria-label="Lato del primo cono">'+sideButtons('slalomEdit:'+i+':',a.startSide||'right')+'</div>':''),
         )
@@ -1556,6 +1593,34 @@ export function openBoard(host, db, profile, mark) {
       if (!a.target && !a.destinationId) circle(c, l.b.x, l.b.y, 14, '#0e203177', color, 3);
     }
   }
+  function athleteFrame(ctx,o,p,f,t,rot,all){
+    const action=f?.s.actions.find(a=>a.who===o.id),track=action&&f.paths.get(action);
+    const q=track&&travel(action.k)?stride(t,track.start,track.end):0;
+    const ahead=track?.at(Math.min(1,q+.02)),back=track?.at(Math.max(0,q-.02));
+    const feed=f?.s.actions.find(a=>a.target===o.id&&a.k==='pass');
+    const incoming=feed&&f.before.get(feed.who);
+    let facing=ahead&&back?Math.atan2(ahead.y-back.y,ahead.x-back.x):incoming?Math.atan2(incoming.y-p.y,incoming.x-p.x):-Math.PI/2;
+    if(action?.controlSide){
+      const server=f.before.get(action.controlFrom),start=f.before.get(o.id);
+      if(server&&start){
+        const initial=Math.atan2(server.y-start.y,server.x-start.x),delta=Math.atan2(Math.sin(facing-initial),Math.cos(facing-initial));
+        const u=limit(t*5,0,1);facing=initial+delta*u*u*(3-2*u);
+      }
+    }
+    const serving=o.kind==='coach'&&action?.k==='pass'&&[...f.kicks].some(([id,a])=>a===action&&f.feeds.has(id));
+    const tech={...passTechnique(action),serving},impact=action&&(action.k==='pass'||action.controlSide)
+      ? Math.exp(-((t-(action.controlSide ? .04 : .15))**2)/.013) : 0;
+    const strideWave=track&&travel(action.k)?Math.sin(q*track.length*.165)*Math.min(1,t*12,(1-t)*12):0;
+    const hop=action?.k==='hops'?Math.abs(Math.sin(q*track.length*.085))*9*Math.min(1,t*10,(1-t)*10):0;
+    const center=hop?{x:p.x-Math.sin(rot)*hop,y:p.y-Math.cos(rot)*hop}:p;
+    drawAthlete(ctx,center,tone[o.kind],displayNumber(o,all),facing,strideWave,tech,impact,rot);
+  }
+  function raisedBall(ctx,b,rot,paint){
+    if(!(b.height>.1))return paint(b);
+    ctx.save();ctx.translate(b.x,b.y);ctx.rotate(-rot);ctx.fillStyle='#061d15aa';
+    ctx.beginPath();ctx.ellipse(0,0,9,5,0,0,Math.PI*2);ctx.fill();ctx.restore();
+    return paint({...b,x:b.x-Math.sin(rot)*b.height,y:b.y-Math.cos(rot)*b.height});
+  }
   function current() {
     return plan.frames.find((f) => f.end > time) || plan.frames.at(-1);
   }
@@ -1608,6 +1673,7 @@ export function openBoard(host, db, profile, mark) {
           const radius = 34 + 3 * Math.sin(Math.PI * t);
           circle(c, p.x, p.y, radius, '#daff7d21', '#d6ff88b0', 2.5);
         }
+        if(preview&&figures){athleteFrame(c,o,p,f,t,wide?Math.PI/2:0,D().items);continue;}
         const action = preview && f?.s.actions.find((a) => a.who === o.id && ['skip', 'hops'].includes(a.k));
         const track = action && f.paths.get(action);
         if (track?.beats) {
@@ -1646,7 +1712,7 @@ export function openBoard(host, db, profile, mark) {
       }
     for (const b of balls) {
       if (!preview && b.id === selected) circle(c, b.x, b.y, 23, '#c0fa6822', '#c0fa68', 3);
-      sprite({ kind: 'ball', angle: b.spin || 0 }, b);
+      raisedBall(c,b,wide?Math.PI/2:0,at=>sprite({ kind:'ball',angle:b.spin||0,scale:preview&&figures ? .48 : 1 },at));
       if (!preview && object(b.id)) drawBadge(object(b.id),b,5);
     }
     if (drag?.ghost) line(c, drag.start, drag.ghost, '#ddff9c', 4);
@@ -1690,7 +1756,7 @@ export function openBoard(host, db, profile, mark) {
     const f = preview ? current() : frame();
     const stepName = f ? 'Fase ' + (f.index + 1) + ' / ' + plan.frames.length : '';
     if ($('#currentStep').textContent !== stepName) $('#currentStep').textContent = stepName;
-    const text = f ? f.s.cue || f.s.actions.map(cue).join(' · ') : '';
+    const text = f ? (f.s.actions.some(a=>a.tech||a.controlSide)?f.s.actions.map(cue).join(' · '):f.s.cue || f.s.actions.map(cue).join(' · ')) : '';
     if (text !== lastLabel) {
       $('#caption').textContent = text;
       lastLabel = text;
@@ -2327,9 +2393,10 @@ export function openBoard(host, db, profile, mark) {
     const positions=sampleFrame?.pos||compiled.initial;
     for(const o of source.items){
       if(o.kind==='ball'||(time===0&&o.introduced))continue;
-      previewMarker(ctx,{...o,num:displayNumber(o,source.items)},positions.get(o.id)||o);
+      if(time>0&&frame&&figures&&player(o))athleteFrame(ctx,o,positions.get(o.id)||o,frame,limit((time-frame.start)/frame.duration,0,1),Math.PI/2,source.items);
+      else previewMarker(ctx,{...o,num:displayNumber(o,source.items)},positions.get(o.id)||o);
     }
-    for(const ball of sampleFrame?.balls||compiled.initialBalls)previewMarker(ctx,{kind:'ball'},ball);
+    for(const ball of sampleFrame?.balls||compiled.initialBalls)raisedBall(ctx,ball,Math.PI/2,at=>previewMarker(ctx,{kind:'ball',scale:time>0&&figures ? .48 : 1},at));
     const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+' · '+state.steps[frame.index];
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
     $('#savedPreviewTime').value=String(Math.round(time));
@@ -2362,9 +2429,9 @@ export function openBoard(host, db, profile, mark) {
       const descriptions=material.steps.map((phase,i)=>{
         const list=phase.actions.map(a=>{
           const p=material.items.find(o=>o.id===a.who);
-          return [p?names[p.kind]+' '+displayNumber(p,material.items):'',a.duelStop?'palla recuperata':names[a.k]||a.k].filter(Boolean).join(' · ');
+          return [p?names[p.kind]+' '+displayNumber(p,material.items):'',a.duelStop?'palla recuperata':a.controlSide?'controllo a '+controlWord(a.controlSide):names[a.k]||a.k,techniqueWords(a)].filter(Boolean).join(' · ');
         }).join(' / ');
-        return phase.cue?.trim()||list||'Fase '+(i+1);
+        return phase.actions.some(a=>a.tech||a.controlSide)?list:(phase.cue?.trim()||list||'Fase '+(i+1));
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
@@ -2549,6 +2616,47 @@ export function openBoard(host, db, profile, mark) {
       lock(false);
     }
   }
+  const techDialog=$('#passTechnique');
+  let techAction=null;
+  function showTechnique(i){
+    const action=S()?.actions[i];
+    if(!action||!((action.k==='pass'&&!action.duelStop)||action.controlSide))return;
+    pause();techAction=action;
+    const tech=passTechnique(action),next=D().steps[si+1]?.actions.find(a=>a.who===action.target&&a.controlSide&&a.controlFrom===action.who);
+    $('#techTitle').textContent=action.controlSide?'Tecnica del controllo':'Tecnica del passaggio';
+    $('#techFoot').value=tech.foot;$('#techSurface').value=tech.surface;$('#techContact').value=tech.contact;
+    $('#techFeed').value=action.feed||'';$('#techControl').value=next?.controlSide||'';$('#techReceive').value=next?.tech?.contact||'ground';
+    $('#techFeedLabel').hidden=!!action.controlSide;
+    $('#techControlLabel').hidden=!!action.controlSide||!action.target;
+    $('#techReceiveLabel').hidden=!!action.controlSide||!action.target;
+    $('#techStatus').textContent='';techDialog.showModal();
+  }
+  function applyTechnique(){
+    const a=techAction;if(!S()?.actions.includes(a))return techDialog.close();
+    const tech=passTechnique({tech:{foot:$('#techFoot').value,surface:$('#techSurface').value,contact:$('#techContact').value}});
+    const side=a.k==='pass'?$('#techControl').value:'',feed=$('#techFeed').value;
+    const existing=D().steps[si+1]?.actions.find(x=>x.who===a.target&&x.controlSide&&x.controlFrom===a.who);
+    const receive=$('#techReceive').value;
+    if(side&&!existing&&D().steps.length>=100){$('#techStatus').textContent='La sequenza ha già 100 fasi.';return;}
+    if(side){
+      const f=frame(),server=f.before.get(a.who),receiver=f.after.get(a.target);
+      const ball=[...f.kicks].find(([,x])=>x===a)?.[0];
+      if(!ball||!server||!receiver){$('#techStatus').textContent='Posiziona il pallone e il ricevente prima di aggiungere il controllo.';return;}
+      const end=lateralControl(receiver,server,side);
+      if(dist(receiver,end)<14){$('#techStatus').textContent='Non c’è spazio sul lato scelto. Sposta il ricevente più all’interno.';return;}
+      snapshot();
+      const receiverTech={...(existing?.tech||{}),contact:receive};
+      const next={k:'carry',who:a.target,to:end,controlSide:side,controlFrom:a.who,ballId:ball,tech:receiverTech};
+      if(existing){Object.assign(existing,next);D().steps[si+1].cue='';}
+      else D().steps.splice(si+1,0,{seconds:.85,cue:'',actions:[next]});
+    }else{
+      snapshot();
+      if(existing&&D().steps[si+1].actions.length===1)D().steps.splice(si+1,1);
+    }
+    if(Object.values(tech).some(Boolean))a.tech=tech;else delete a.tech;
+    if(feed&&a.k==='pass')a.feed=feed;else delete a.feed;
+    techDialog.close();stop();refresh();status('Tecnica aggiornata. Salva l’esercizio per conservarla.');
+  }
   root.addEventListener('input', (e) => {
     const { id, value } = e.target;
     if (id === 'sessionQuery')return renderSessions();
@@ -2609,6 +2717,10 @@ export function openBoard(host, db, profile, mark) {
       snapshot();stop();choice=Number(i);a.startSide=side;refresh();
       btn('slalomEdit:'+i+':'+side)?.focus({preventScroll:true});return;
     }
+    if(k==='figures'){figures=!figures;btn('figures').classList.toggle('active',figures);draw();return;}
+    if(k==='closeTechnique')return techDialog.close();
+    if(k==='applyTechnique')return applyTechnique();
+    if(k.startsWith('passTechnique:'))return showTechnique(Number(k.split(':')[1]));
     if(k==='boardHome')return $('#session').scrollIntoView({block:'nearest'});
     if(k==='openOrder'){
       if(doc.drills.length<2)return;

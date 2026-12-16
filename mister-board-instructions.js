@@ -1,3 +1,4 @@
+import { textTechnique, lateralControl, techniqueWords } from './mister-board-technique.js?v=1';
 /* Compile plain Italian instructions into existing editable board phases. No remote service. */
 const actorKinds = {
   viola:'purple',arancione:'orange',arancioni:'orange',rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',
@@ -216,10 +217,12 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const incoming=available.find(ball=>ball.owner===current.id);
         if(!incoming)err('Prima fai arrivare la palla con un passaggio al giocatore.');
         const right=side==='destra'||side==='dx';
-        const controlOffset={x:right?56:-56,y:0};
-        const x=Math.max(24,Math.min(616,origin.x+controlOffset.x));
-        if(Math.abs(x-origin.x)<12)err(`Non c’è spazio ${right?'a destra':'a sinistra'} per il controllo: fai ricevere più all’interno del campo.`);
-        const a={k:'carry',who:current.id,target:null,to:{x,y:origin.y},controlOffset,ballId:incoming.id};
+        const from=steps.at(-1)?.actions.find(a=>a.k==='pass'&&a.target===current.id);
+        const controlSide=right?'right':'left',to=lateralControl(origin,pos.get(from?.who),controlSide);
+        if(distance(origin,to)<12)err(`Non c’è spazio ${right?'a destra':'a sinistra'} per il controllo: fai ricevere più all’interno del campo.`);
+        const a={k:'carry',who:current.id,target:null,to,controlSide,controlFrom:from?.who,ballId:incoming.id};
+        const tech=textTechnique(action);
+        if(tech)a.tech=tech;
         pos.set(current.id,a.to);
         Object.assign(incoming,a.to);
         phase(a,`${display(current)} controlla verso ${right?'destra':'sinistra'}`,0.65);continue;
@@ -262,6 +265,8 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
           }
         }
         const a={k:'pass',who:sender.id,target:current.id,to:coords(pos.get(current.id))};
+        const contact=textTechnique(action)?.contact;
+        if(contact==='volley'||contact==='bounce')a.feed=contact;
         useBall(a,action);
         receivedHoop.set(current.id,ring || items.find(o=>o.kind==='ring'&&distance(a.to,o)<=ringRadius(o)));
         phase(a,`${display(sender)} passa a ${display(current)}${ring ? ' nel '+display(ring) : ''}`);continue;
@@ -272,7 +277,9 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const target=getActor({...ref,other:true},items);
         if(target.id===current.id)err('Scegli un compagno diverso per ricevere.');
         const a={k:'pass',who:current.id,target:target.id,to:coords(pos.get(target.id))};
-        useBall(a,action); phase(a,`${display(current)} passa a ${display(target)}`);current=target;continue;
+        const tech=textTechnique(action);
+        if(tech)a.tech=tech;
+        useBall(a,action); phase(a,[`${display(current)} passa a ${display(target)}`,techniqueWords(a)].filter(Boolean).join(' · '));current=target;continue;
       }
       const ref=equipmentFor(action);
       if(/\b(?:tiro|tira|tirare|calcia\w*|calcio|conclud\w*)\b/.test(action)){
