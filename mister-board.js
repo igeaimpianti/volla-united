@@ -450,7 +450,7 @@ function compile(d) {
       tracks.set(a.who, { line, duration, time: f.end });
     }
     f.startOffsets=previousOffset;f.startHeights=previousHeight;
-    f.feeds=new Map();
+    f.feeds=new Map();f.directPasses=new Map();
     const endOffsets=new Map(),endHeights=new Map();
     for(const b of balls){
       const action=kicks.get(b.id),owner=action?(dribbles(action.k)?action.who:action.target):b.owner;
@@ -458,17 +458,25 @@ function compile(d) {
       let heading=previousOffset.get(b.id)||{x:0,y:30};
       const next=d.steps[phaseIndex+1]?.actions.find(a=>a.who===owner&&withBall(a.k)&&(!a.ballId||a.ballId===b.id));
       const here=pos.get(owner);
-      // A shot starts at the ball's actual last touch. Do not swivel it around a
-      // stationary player to line up the shot: the kick takes it straight to goal.
       const feed=action?.k==='pass'&&passTechnique(next).contact!=='ground'?(serviceFor(next)||(['volley','bounce'].includes(action.feed)?action.feed:'')):'';
       if(feed){f.feeds.set(b.id,feed);endHeights.set(b.id,endpointHeight(feed));}
-      if(action?.k==='pass'&&(feed||next?.controlSide)){
-        const server=before.get(action.who),len=dist(here,server)||1;
-        heading={x:22*(server.x-here.x)/len,y:22*(server.y-here.y)/len};
-      }else if(next?.k==='pass'&&!next.duelStop){
-        const target=pos.get(next.target)||pos.get(next.destinationId)||next.to;
-        const length=dist(here,target)||1;
-        heading={x:30*(target.x-here.x)/length,y:30*(target.y-here.y)/length};
+      if(action?.k==='pass'&&here){
+        const server=before.get(action.who);
+        const start=b.owner?{x:server.x+heading.x,y:server.y+heading.y}:b;
+        const vx=here.x-start.x,vy=here.y-start.y,gap=Math.hypot(vx,vy);
+        const ux=gap>1e-6?vx/gap:0,uy=gap>1e-6?vy/gap:0;
+        const contact=Math.min(15,gap*.38);
+        // Keep contact on the incoming side of the recipient, even if their
+        // next action sends the ball in the opposite direction.
+        heading={x:-contact*ux,y:-contact*uy};
+        const stop={x:here.x+heading.x,y:here.y+heading.y};
+        let curve;
+        if(action.curve){
+          const middle={x:(start.x+stop.x)/2,y:(start.y+stop.y)/2};
+          const lateral=(action.curve.x-middle.x)*(-uy)+(action.curve.y-middle.y)*ux;
+          curve={x:middle.x-uy*lateral,y:middle.y+ux*lateral};
+        }
+        f.directPasses.set(b.id,{route:path(start,stop,curve),stop,ux,uy,firstTouch:!!(feed||next?.k==='pass'||next?.controlSide||next?.k==='shot')});
       }else if(action&&dribbles(action.k)){
         const line=paths.get(action),tail=line.at(.97),len=dist(tail,line.b);
         if(len>.01)heading={x:(line.b.x-tail.x)*30/len,y:(line.b.y-tail.y)*30/len};
@@ -507,7 +515,7 @@ function sample(f, t) {
     const mix=(u)=>u*u*(3-2*u);
     if(!a){
       if(!ownerPos)return b;
-      return {...b,x:ownerPos.x+lerp(previous.x,end.x,mix(t)),y:ownerPos.y+lerp(previous.y,end.y,mix(t))};
+      return {...b,x:ownerPos.x+lerp(previous.x,end.x,mix(t)),y:ownerPos.y+lerp(previous.y,end.y,mix(t)),height:startHeight*(1-t)**2};
     }
     const route=f.paths.get(a);
     const origin=f.before.get(a.who);
@@ -515,10 +523,17 @@ function sample(f, t) {
     if(!dribbles(a.k)){
       const technique=passTechnique(a), delay=technique.foot||technique.contact||technique.surface ? .15 : 0;
       const progress=limit((t-delay)/(1-delay),0,1);
-      const flight=progress*(1.22-.22*progress),center=route.at(flight);
-      const height=ballHeight(f.feeds.get(b.id),flight,startHeight,route.length);
+      const direct=f.directPasses.get(b.id);
+      const flight=direct&&!direct.firstTouch ? 1-(1-progress)**1.65 : progress*(1.22-.22*progress);
+      const center=(direct?.route||route).at(flight);
+      const height=ballHeight(f.feeds.get(b.id),flight,startHeight,direct?.route.length||route.length);
       if(a.k==='shot'){
         return {id:b.id,x:lerp(start.x,route.b.x,flight),y:lerp(start.y,route.b.y,flight),spin:t*route.length*2};
+      }
+      if(direct){
+        const {stop,ux,uy}=direct;
+        const excess=Math.max(0,(center.x-stop.x)*ux+(center.y-stop.y)*uy);
+        return {id:b.id,x:center.x-ux*excess,y:center.y-uy*excess,height,spin:flight*direct.route.length*2};
       }
       return {id:b.id,x:center.x+(start.x-origin.x)*(1-flight)+end.x*flight,
         y:center.y+(start.y-origin.y)*(1-flight)+end.y*flight,height,spin:t*route.length*2};
@@ -1648,10 +1663,11 @@ export function openBoard(host, db, profile, mark) {
     base(c);
     let f = preview ? current() : frame(),
       pos = positions(),
-      balls = (f?.balls || (moves.includes(tool) ? plan.finalBalls : plan.initialBalls)).map((b) => ({
-        ...b,
-        y: b.y + (b.owner ? 30 : 0),
-      })),
+      balls = (f?.balls || (moves.includes(tool) ? plan.finalBalls : plan.initialBalls)).map((b) => {
+        if(!b.owner)return b;
+        const offset=f?f.startOffsets.get(b.id):moves.includes(tool)?plan.frames.at(-1)?.endOffsets.get(b.id):null;
+        return {...b,x:b.x+(offset?.x??0),y:b.y+(offset?.y??30)};
+      }),
       t = 0;
     if (preview && f) {
       t = limit((time - f.start) / f.duration, 0, 1);
