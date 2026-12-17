@@ -74,8 +74,10 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const header=headed?impact:0, kick=tech?.serving||headed?0:impact, throwArm=tech?.serving?impact:0;
   const power=tech?.motion==='shot'?1.35:tech?.motion==='control'?.57:1;
   const groundPrepare=tech?.serving||headed?0:prepare;
+  const detailed=!!tech?.detail,follow=tech?.serving||headed?0:recover*(1-kick);
+  const shift=-active*(groundPrepare*.9+kick*1.3-follow*1.1);
   const rising=tech?.contact==='volley'?19:tech?.contact==='bounce'?8:1.5;
-  const lean=run*4+kick*4*power-throwArm*2+header*5-prepare*3;
+  const lean=run*4+(kick*4+follow*2.7)*power-throwArm*2+header*5-prepare*3;
   const bob=(1-Math.cos(phase*2))*1.15*run+header*3.5-prepare*(headed?4:1.6);
   const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*.72-z});
   const segment=(a,b,c,w)=>{
@@ -97,13 +99,13 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     const swing=side*Math.sin(phase), recovery=Math.max(0,side*Math.cos(phase))*run;
     const planted=side!==active?Math.max(kick,groundPrepare*.76):0, striking=side===active?kick:0;
     const turn=(tech?.surface==='outside'?1:tech?.surface==='inside'?-1:0)*striking*side;
-    const footSide=side*(4.4+3.1*planted)+turn*3.1;
+    const footSide=side*(4.4+3.1*planted)+turn*3.1+(side===active?follow*(-active)*1.3:0);
     const backswing=side===active?groundPrepare*(tech?.motion==='shot'?13:8):0;
-    const forward=3+swing*13*run+striking*20*power-planted*5-backswing;
+    const forward=3+swing*13*run+striking*20*power-planted*5-backswing+(side===active?follow*13*power:0);
     return {
       side,striking,turn,
-      hip:pt(side*3.4,0,17+bob),
-      knee:pt(side*3.8+turn*1.6,forward*.55+3+recovery*3,8.7+bob*.45+recovery*4+striking*rising*.6),
+      hip:pt(side*3.4+shift,0,17+bob),
+      knee:pt(side*3.8+shift*.55+turn*1.6,forward*.55+3+recovery*3,8.7+bob*.45+recovery*4+striking*rising*.6),
       foot:pt(footSide,forward,1.9+recovery*6+striking*rising),
       toe:pt(footSide+turn*6.2,forward+4.4-Math.abs(turn)*2.1,1.7+recovery*6+striking*rising),
       depth:fy*forward+sy*footSide
@@ -115,7 +117,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     const armBack=headed?prepare*9:0, armLift=header*7;
     return {
       depth:sy*side*6.3+fy*lean,
-      shoulder:pt(side*6.3,lean,27+bob),
+      shoulder:pt(side*6.3+shift*.64,lean,27+bob),
       elbow:pt(side*(7.8+spread),lean+stride*6-1+tossing*6-armBack*.6+header*3,20+bob+tossing*2+armLift*.45),
       hand:pt(side*(7.1+spread*1.8),lean+stride*9+2+tossing*18-armBack+header*6,16+run*4+Math.max(0,stride)*3+bob+tossing*8+armLift)
     };
@@ -133,11 +135,16 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     segment(leg.knee,leg.foot,tech?.coach?shorts:skin,4.7);
     if(!tech?.coach)segment(sock,leg.foot,'#e6edf0',4.5);
     segment(leg.foot,leg.toe,'#152131',5.1);
-    segment(leg.foot,leg.toe,(tech?.foot&&leg.striking>.33)?'#f6d164':'#eaedf0',2.55);
+    segment(leg.foot,leg.toe,(tech?.foot&&(leg.striking>.33||detailed&&leg.side===active&&!headed))?'#f6d164':'#eaedf0',2.55);
+    if(detailed){
+      const shoe={x:leg.foot.x*.62+leg.toe.x*.38,y:leg.foot.y*.62+leg.toe.y*.38};
+      segment({x:shoe.x-.9,y:shoe.y-.4},{x:shoe.x+.9,y:shoe.y+.2},'#f0f8ff',.6);
+      if(!tech?.coach)segment({x:sock.x-.2,y:sock.y-1},{x:sock.x+.25,y:sock.y+.15},shirtColor,3.8);
+    }
   }
-  const belly=pt(0,lean*.47,19+bob),chest=pt(0,lean,28+bob);
+  const belly=pt(shift,lean*.47,19+bob),chest=pt(shift*.65,lean,28+bob);
   const shoulderSpan=5.8+Math.abs(sx)*1.1;
-  const left=pt(-shoulderSpan,lean,27+bob),right=pt(shoulderSpan,lean,27+bob);
+  const left=pt(-shoulderSpan+shift*.65,lean,27+bob),right=pt(shoulderSpan+shift*.65,lean,27+bob);
   const narrower=3.55+Math.abs(sx)*.6;
   shape([left,right,pt(narrower,lean*.48,18+bob),pt(-narrower,lean*.48,18+bob)],shorts);
   // A soft edge and shaded material keep the shirt legible at board scale.
@@ -146,10 +153,18 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   bodyGradient.addColorStop(0,shirtColor);bodyGradient.addColorStop(.71,shirtColor);bodyGradient.addColorStop(1,'#243348');
   oval(chest,Math.max(3.9,wider*.53),3.7,shirtColor);
   shape([left,right,pt(narrower,lean*.48,18.5+bob),pt(-narrower,lean*.48,18.5+bob)],bodyGradient);
-  oval(pt(0,lean*.75,26.8+bob),2.6,1.2,'#24344988');
+  oval(pt(shift*.65,lean*.75,26.8+bob),2.6,1.2,'#24344988');
+  if(detailed){
+    segment(pt(-2.6+shift*.65,lean+.3,26.4+bob),pt(2.6+shift*.65,lean+.3,26.4+bob),'#edf5ffb0',.85);
+    for(const side of [-1,1]){
+      const cuff=pt(side*6.7+shift*.65,lean-.3,24.5+bob);
+      oval(cuff,1.7,.65,'#d7e5efcc');
+    }
+    segment(pt(-2.6+shift,lean*.53,19.5+bob),pt(2.6+shift,lean*.53,19.5+bob),'#e0e8f74d',.5);
+  }
   arm(arms[1]);
-  const head=pt(0,lean+1.1+header*5,34+bob-header*1.5),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
-  segment(pt(0,lean,28.5+bob),head,skin,3.3);
+  const head=pt(shift*.65,lean+1.1+header*5,34+bob-header*1.5),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
+  segment(pt(shift*.65,lean,28.5+bob),head,skin,3.3);
   oval(head,4.6,5.2,hair,fx*.18);oval(face,3.65,4.45,skinLight,fx*.17);
   oval({x:head.x-fx*.85,y:head.y-2.7},3.8,2.4,hair,fx*.18);
   if(fy>.2){

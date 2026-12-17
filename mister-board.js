@@ -1,5 +1,5 @@
 import { buildWrittenExercise } from './mister-board-instructions.js?v=11';
-import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose } from './mister-board-technique.js?v=4';
+import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose } from './mister-board-technique.js?v=5';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
@@ -2474,9 +2474,14 @@ export function openBoard(host, db, profile, mark) {
     if(a.k==='shot')return who+' tira in porta';
     return who+' · '+(names[a.k]||a.k);
   }
+  function isPlayerGesture(frame,a,all){
+    const who=all.find(o=>o.id===a.who);
+    return player(who)&&who.kind!=='coach'&&!a.duelStop&&
+      (a.k==='pass'||a.k==='shot'||a.controlSide)&&[...frame.kicks.values()].includes(a);
+  }
   function previewMoment(frame,t,all,focus){
     if(!frame||frame.conflict)return null;
-    const moments=all.filter(player).map(o=>({o,m:actionMoment(frame,o,t)})).filter(({m})=>m);
+    const moments=all.filter(o=>player(o)&&o.kind!=='coach').map(o=>({o,m:actionMoment(frame,o,t)})).filter(({m})=>m&&m.mode!=='ready');
     const rank=m=>m.mode==='ready'?8:m.contact==='header'&&!m.serving?7:m.mode==='control'?6:m.mode==='shot'?5:m.contact||m.surface?4:3;
     return moments.find(e=>e.o.id===focus)||moments.sort((a,b)=>rank(b.m)-rank(a.m))[0]||null;
   }
@@ -2486,11 +2491,24 @@ export function openBoard(host, db, profile, mark) {
     const foot=m.contact==='header'||m.serving?'':m.foot==='left'?'Sinistro':'Destro';
     return [foot,surface,contact].filter(Boolean).join(' · ');
   }
+  function detailBackdrop(ctx){
+    const light=ctx.createRadialGradient(113,64,7,113,68,124);
+    light.addColorStop(0,'#2b4053');light.addColorStop(.64,'#152637');light.addColorStop(1,'#0b1421');
+    ctx.fillStyle=light;ctx.fillRect(0,0,224,128);
+    ctx.fillStyle='#bcdbff0d';ctx.fillRect(0,0,224,22);ctx.fillRect(0,111,224,17);
+    for(let i=0;i<5;i++)line(ctx,{x:26+i*7,y:24+i*7},{x:0,y:50+i*7},'#b5cae620',.7);
+  }
+  function drawWaitingDetail(node,start){
+    const ctx=node.getContext('2d');ctx.save();ctx.setTransform(2,0,0,2,0,0);detailBackdrop(ctx);
+    ctx.fillStyle='#f0f5ff';ctx.font='750 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(start?'Primo piano tecnico':'Segui l’azione sul campo',112,53);
+    ctx.fillStyle='#adc4db';ctx.font='550 9px system-ui';ctx.fillText('Si apre al prossimo gesto del calciatore.',112,72,200);ctx.restore();
+  }
   function drawPreviewCloseup(node,picked,frame,t,all,positions,balls,overlay=null){
     const ctx=overlay?.ctx||node.getContext('2d');
     const k=overlay?.k||2;
     ctx.save();ctx.setTransform(k,0,0,k,overlay?.x||0,overlay?.y||0);
-    ctx.fillStyle='#0c1928';ctx.fillRect(0,0,224,128);
+    detailBackdrop(ctx);
     const {o,m}=picked;
     const ball=balls.find(b=>b.id===m.ballId),p=positions.get(o.id);
     if(!ball||!p){ctx.restore();return;}
@@ -2498,11 +2516,11 @@ export function openBoard(host, db, profile, mark) {
     const pose=m.pose;
     const activeTime=m.mode==='ready'?1:m.release;
     const precision=1-limit(Math.abs(t-activeTime)/.23,0,1);
-    const anchor={x:113,y:98},zoom=2.15;
+    const anchor={x:113,y:99},zoom=2.28;
     // Use the very same pose landmarks for the drawing and the contact point.
     line(ctx,{x:15,y:101},{x:209,y:101},'#41566f',1);
     ctx.save();ctx.translate(anchor.x,anchor.y);ctx.scale(zoom,zoom);
-    const marks=drawAthlete(ctx,{x:0,y:0},tone[o.kind],displayNumber(o,all),heading,null,{...m,motion:m.mode,coach:o.kind==='coach'},pose.impact,0);
+    const marks=drawAthlete(ctx,{x:0,y:0},tone[o.kind],displayNumber(o,all),heading,null,{...m,motion:m.mode,detail:true},pose.impact,0);
     ctx.restore();
     const foot=m.contact!=='header'&&!m.serving;
     const hit={x:anchor.x+marks.touch.x*zoom,y:anchor.y+marks.touch.y*zoom};
@@ -2519,8 +2537,13 @@ export function openBoard(host, db, profile, mark) {
     const y=limit(lerp(naturalY,hit.y,lift),10,104);
     circle(ctx,x,104,4,'#111a25');
     if(precision>.78&&pose.impact>.72)circle(ctx,x,y,9,null,'#ffdb68',1.8);
-    circle(ctx,x,y,4.7,'#f8f6e8','#637387',1);
-    circle(ctx,x+1,y-.5,1.7,'#263141');
+    const lightBall=ctx.createRadialGradient(x-1.6,y-2,0,x,y,5);
+    lightBall.addColorStop(0,'#fffdf2');lightBall.addColorStop(.7,'#e1e9ed');lightBall.addColorStop(1,'#8997a5');
+    circle(ctx,x,y,4.9,lightBall,'#a2adba',.6);
+    ctx.save();ctx.translate(x,y);ctx.rotate(((ball.spin||0)/220)%6.283);
+    ctx.fillStyle='#263141';ctx.beginPath();
+    for(let i=0;i<5;i++){const a=i*2*Math.PI/5;ctx[i?'lineTo':'moveTo'](Math.sin(a)*1.8,Math.cos(a)*1.8);}
+    ctx.closePath();ctx.fill();ctx.restore();
     ctx.fillStyle='#f0f5ff';ctx.font='750 11px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
     ctx.fillText(actorName(o,all),9,7,105);
     if(overlay){ctx.fillStyle='#b8d5ea';ctx.font='650 9px system-ui';ctx.fillText(previewTechnique(m),9,20,206);ctx.fillStyle='#f0f5ff';ctx.font='750 11px system-ui';}
@@ -2545,7 +2568,7 @@ export function openBoard(host, db, profile, mark) {
     }
     for(const ball of sampleFrame?.balls||compiled.initialBalls)raisedBall(ctx,ball,Math.PI/2,at=>previewMarker(ctx,{kind:'ball',scale:time>0&&figures ? .48 : 1},at));
     const t=frame?limit((time-frame.start)/frame.duration,0,1):0;
-    const actors=frame?[...new Set(frame.s.actions.map(a=>a.who).concat([...frame.receptions.keys()]))].map(id=>source.items.find(o=>o.id===id)).filter(player):[];
+    const actors=frame?[...new Set(frame.s.actions.filter(a=>isPlayerGesture(frame,a,source.items)).map(a=>a.who))].map(id=>source.items.find(o=>o.id===id)):[];
     const focus=$('#savedPreviewFocus');
     if(state.focusFrame!==frame?.index){
       state.focusFrame=frame?.index;
@@ -2556,8 +2579,8 @@ export function openBoard(host, db, profile, mark) {
     }
     const picked=sampleFrame?previewMoment(frame,t,source.items,state.focus):null;
     const detail=$('#savedPreviewDetail');
-    detail.hidden=!picked;
-    $('#savedPreviewVisuals').classList.toggle('single',!picked);
+    detail.hidden=!state.hasPlayerGestures;
+    $('#savedPreviewVisuals').classList.toggle('single',!state.hasPlayerGestures);
     if(picked){
       const onField=positions.get(picked.o.id);
       if(onField)circle(ctx,onField.x,onField.y,24,null,'#ffdb68',3);
@@ -2566,10 +2589,15 @@ export function openBoard(host, db, profile, mark) {
       const noService=m.mode!=='ready'&&!m.serving&&['volley','bounce','header'].includes(m.contact)&&!(frame.startHeights.get(m.ballId)>2);
       const note=[previewTechnique(m),noService?'Manca un servizio adatto nella fase precedente.':''].filter(Boolean).join(' · ')||'Gesto non specificato nella fase.';
       if($('#savedPreviewDetailCaption').textContent!==note)$('#savedPreviewDetailCaption').textContent=note;
+    }else if(state.hasPlayerGestures&&state.placeholderFor!==frame?.index+'|'+(time===0)){
+      state.placeholderFor=frame?.index+'|'+(time===0);
+      drawWaitingDetail($('#savedPreviewCloseup'),time===0);
+      $('#savedPreviewDetailCaption').textContent='Il dettaglio mostra solo i gesti dei calciatori.';
     }
+    if(picked)state.placeholderFor=null;
     const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+frame.s.actions.map(a=>previewActionText(a,source.items)).join(' / ');
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
-    btn('savedContact').disabled=!frame||!frame.s.actions.some(a=>a.k==='pass'&&!a.duelStop||a.k==='shot'||a.controlSide);
+    btn('savedContact').disabled=!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
     $('#savedPreviewTime').value=String(Math.round(time));
   }
   function pauseSavedPreview(){
@@ -2600,7 +2628,7 @@ export function openBoard(host, db, profile, mark) {
     if(!frame)return;
     if(kind==='contact'){
       const chosen=state.source.items.find(o=>o.id===state.focus);
-      const moments=state.source.items.filter(player).map(o=>actionMoment(frame,o,.2)).filter(m=>m&&m.mode!=='ready');
+      const moments=state.source.items.filter(o=>player(o)&&o.kind!=='coach').map(o=>actionMoment(frame,o,.2)).filter(m=>m&&m.mode!=='ready');
       const moment=(chosen&&actionMoment(frame,chosen,.2))||moments[0];
       if(!moment||moment.mode==='ready')return;
       pauseSavedPreview();
@@ -2625,7 +2653,7 @@ export function openBoard(host, db, profile, mark) {
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
-      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||.5,focus:'',focusFrame:-1,parent,entry};
+      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||.5,focus:'',focusFrame:-1,parent,entry,hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone;
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
