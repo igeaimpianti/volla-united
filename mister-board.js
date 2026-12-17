@@ -1,5 +1,5 @@
 import { buildWrittenExercise } from './mister-board-instructions.js?v=11';
-import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose } from './mister-board-technique.js?v=3';
+import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose } from './mister-board-technique.js?v=4';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
@@ -477,7 +477,7 @@ function compile(d) {
           curve={x:middle.x-uy*lateral,y:middle.y+ux*lateral};
         }
         f.directPasses.set(b.id,{route:path(start,stop,curve),stop,ux,uy,firstTouch:!!(feed||next?.k==='pass'||next?.controlSide||next?.k==='shot')});
-        if(next?.controlSide||passTechnique(next).contact==='header')f.receptions.set(owner,{action:next,ballId:b.id});
+        if(next?.controlSide||serviceFor(next))f.receptions.set(owner,{action:next,ballId:b.id});
       }else if(action&&dribbles(action.k)){
         const line=paths.get(action),tail=line.at(.97),len=dist(tail,line.b);
         if(len>.01)heading={x:(line.b.x-tail.x)*30/len,y:(line.b.y-tail.y)*30/len};
@@ -870,7 +870,7 @@ export function openBoard(host, db, profile, mark) {
  #categoryRecords .record .drill-thumb canvas{position:static;width:100%;height:auto;touch-action:auto}
  #categoryRecords .drill-video{grid-area:video;align-self:center}#categoryRecords .drill-add{grid-area:add;align-self:center}
  @media(max-width:480px){#categoryRecords .record,#categoryRecords .record.adding{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"thumb info" "thumb video"}#categoryRecords .record.adding{grid-template-areas:"thumb info" "thumb video" ". add"}#categoryRecords .record .drill-video,#categoryRecords .record .drill-add{justify-self:start;min-height:36px}}
- #savedPreview{width:min(94vw,640px)}#savedPreviewField{position:static;width:100%;height:auto;max-height:47dvh;object-fit:contain;touch-action:auto;background:#0b3529;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
+ #savedPreview{width:min(96vw,850px)} #savedPreviewVisuals{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:center;gap:12px}#savedPreviewVisuals.single{grid-template-columns:minmax(0,1fr)}#savedPreviewDetail[hidden]{display:none}#savedPreviewDetail{margin:0;min-width:0;background:#0b1725;border:1px solid #637d99;border-radius:12px;overflow:hidden}#savedPreviewDetail canvas{display:block;width:100%;height:auto;max-height:34dvh}#savedPreviewDetail figcaption{padding:7px 10px;font-size:12px;line-height:1.35;color:#daedff}#savedPreviewPhase{font-weight:750;line-height:1.45}#savedPreviewControls .bar{flex-wrap:wrap}#savedPreviewControls button,#savedPreviewSpeed{min-height:36px}#savedPreviewFocus{max-width:100%;width:100%;margin:4px 0}#savedPreviewFocus[hidden]{display:none}@media(max-width:620px){#savedPreviewVisuals{grid-template-columns:1fr;gap:4px}#savedPreviewVisuals:not(.single) #savedPreviewField{max-height:27dvh}#savedPreviewDetail canvas{max-height:24dvh}}#savedPreviewField{position:static;width:100%;height:auto;max-height:47dvh;object-fit:contain;touch-action:auto;background:#0b3529;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
  #archiveFilters,.exercise-save-meta{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin:12px 0}
  .standalone #session,.standalone .drill-row,.standalone [data-b=pdfSession],.standalone [data-b=duplicate]{display:none}
  #categoryRecords .record.editing-actions{grid-template-areas:"thumb info video" "thumb info edit"}
@@ -1007,9 +1007,13 @@ export function openBoard(host, db, profile, mark) {
  <dialog id="savedPreview" aria-labelledby="savedPreviewTitle">
  <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
  <p class="muted" id="savedPreviewMeta"></p>
- <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
- <div class="bar" id="savedPreviewControls">${B('toggleSavedPreview','Avvia animazione')}<input id="savedPreviewTime" class="grow" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio"></div>
  <p id="savedPreviewPhase" class="note"></p>
+ <div id="savedPreviewVisuals" class="single"><canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
+ <figure id="savedPreviewDetail" hidden><canvas width="448" height="256" id="savedPreviewCloseup" aria-label="Primo piano del gesto tecnico"></canvas><figcaption id="savedPreviewDetailCaption"></figcaption></figure></div>
+ <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
+ <label>Velocità <select id="savedPreviewSpeed" aria-label="Velocità anteprima"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option></select></label>${B('savedContact','Ferma al tocco')}</div>
+ <input id="savedPreviewTime" style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
+ <select id="savedPreviewFocus" aria-label="Calciatore da seguire" hidden></select></div>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
  <p id="savedPreviewError" class="live" role="status"></p>
  <div class="row">${B('copySavedPreview','Aggiungi alla seduta','primary grow')}${B('deleteSavedDrill','Elimina esercizio','danger')}</div>
@@ -1662,46 +1666,12 @@ export function openBoard(host, db, profile, mark) {
     drawAthlete(ctx,center,tone[o.kind],displayNumber(o,all),facing,gait,tech,moment?.pose.impact||0,rot);
   }
   function contactInset(ctx,frame,t,all,positions,balls){
-    if(!frame||frame.conflict)return;
-    const candidates=all.filter(player).map(o=>({o,m:actionMoment(frame,o,t)})).filter(({m})=>m);
-    const rank=m=>m.mode==='ready'?8:m.contact==='header'&&!m.serving?7:m.mode==='control'?6:m.mode==='shot'?5:m.contact||m.surface?4:3;
-    candidates.sort((a,b)=>rank(b.m)-rank(a.m));
-    if(!candidates.length)return;
-    const {o,m}=candidates[0],ball=balls.find(b=>b.id===m.ballId),p=positions.get(o.id);
-    if(!ball||!p)return;
-    const canvas=ctx.canvas,w=canvas.width,h=canvas.height;
-    const scale=Math.min(w*.41/164,h*.45/110);
-    if(!(scale>0))return;
-    const direction=m.action.controlSide==='left'?'sinistra':'destra';
-    const gesture=m.mode==='control'||(m.mode==='ready'&&m.action.controlSide)?'Controllo a '+direction:m.serving?'Servizio del mister':m.contact==='header'?'Colpo di testa':m.mode==='shot'?'Tiro':'Passaggio';
-    const contact={header:'Palla alta',volley:'Al volo',bounce:'Controbalzo',ground:'Rasoterra'}[m.contact];
-    const surface={instep:'Collo del piede',inside:'Interno',outside:'Esterno'}[m.surface];
-    const foot=m.contact==='header'||m.serving?'':m.foot==='left'?'Sinistro':'Destro';
-    ctx.save();ctx.setTransform(scale,0,0,scale,w-174*scale,10*scale);
-    ctx.fillStyle='#0a1626f2';ctx.strokeStyle='#c9dce56b';ctx.lineWidth=1;
-    ctx.beginPath();ctx.roundRect(0,0,164,108,10);ctx.fill();ctx.stroke();ctx.clip();
-    ctx.fillStyle='#e7f2ff';ctx.font='700 12px system-ui';ctx.textBaseline='top';ctx.textAlign='left';
-    ctx.fillText(gesture,9,7,146);
-    ctx.fillStyle='#b8d5ea';ctx.font='600 8.5px system-ui';
-    ctx.fillText([surface,contact,foot].filter(Boolean).join(' · '),9,22,146);
-    line(ctx,{x:10,y:89},{x:154,y:89},'#49647a',1);
-    const impact=m.pose.impact,preparation=m.pose.prepare,fromRight=m.foot==='left'?-1:1;
-    const stance=m.action.controlSide==='left'?-.65:m.action.controlSide==='right'?.65:(m.serving?.45:.06);
-    const poseAngle=Math.PI/2+stance*(m.mode==='ready'?preparation:m.mode==='control'?Math.min(1,t*3+.4):1);
-    ctx.save();ctx.translate(81,88);ctx.scale(1.45,1.45);
-    drawAthlete(ctx,{x:0,y:0},tone[o.kind],displayNumber(o,all),poseAngle,null,{...m,motion:m.mode,coach:o.kind==='coach'},impact,0);
-    ctx.restore();
-    // Reframe the real ball height and contact timing without panning the pitch.
-    const distance=Math.hypot(ball.x-p.x,ball.y-p.y);
-    const close=m.mode==='ready'?limit((1-t)*3,0,1):limit(distance/90,0,1);
-    const headContact=m.contact==='header'&&!m.serving&&(m.mode==='ready'||impact>.05);
-    const x=81-fromRight*(headContact?6:9)-fromRight*close*30;
-    const z=limit((ball.height||0)*1.47,0,51);
-    const groundY=89+close*4;
-    ctx.save();ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(x,groundY,5,1.75,0,0,Math.PI*2);ctx.fill();ctx.restore();
-    circle(ctx,x,groundY-z,4.2,'#f8f6e8','#496072',1);
-    circle(ctx,x+.8,groundY-z-.5,1.5,'#213147');
-    ctx.restore();
+    const picked=previewMoment(frame,t,all,'');
+    if(!picked)return;
+    const {width:w,height:h}=ctx.canvas;
+    const k=Math.min(w*.44/224,h*.45/128);
+    if(!(k>0))return;
+    drawPreviewCloseup(ctx.canvas,picked,frame,t,all,positions,balls,{ctx,k,x:w-234*k,y:10*k});
   }
   function raisedBall(ctx,b,rot,paint){
     if(!(b.height>.1))return paint(b);
@@ -2494,6 +2464,71 @@ export function openBoard(host, db, profile, mark) {
     if(item.angle)ctx.rotate(item.angle*Math.PI/180);
     ctx.drawImage(previewSprites.get(key),-size/2,-size/2,size,size);ctx.restore();
   }
+  const actorName=(o,all)=>o?names[o.kind]+' '+displayNumber(o,all):'';
+  function previewActionText(a,all){
+    const who=actorName(all.find(o=>o.id===a.who),all);
+    const receiver=actorName(all.find(o=>o.id===a.target),all);
+    if(a.duelStop)return receiver+' ferma e recupera palla';
+    if(a.controlSide)return who+' orienta a '+controlWord(a.controlSide);
+    if(a.k==='pass')return who+(receiver?' → '+receiver:' passa nello spazio');
+    if(a.k==='shot')return who+' tira in porta';
+    return who+' · '+(names[a.k]||a.k);
+  }
+  function previewMoment(frame,t,all,focus){
+    if(!frame||frame.conflict)return null;
+    const moments=all.filter(player).map(o=>({o,m:actionMoment(frame,o,t)})).filter(({m})=>m);
+    const rank=m=>m.mode==='ready'?8:m.contact==='header'&&!m.serving?7:m.mode==='control'?6:m.mode==='shot'?5:m.contact||m.surface?4:3;
+    return moments.find(e=>e.o.id===focus)||moments.sort((a,b)=>rank(b.m)-rank(a.m))[0]||null;
+  }
+  function previewTechnique(m){
+    const contact={header:'Di testa',volley:'Al volo, senza rimbalzo',bounce:'Controbalzo, dopo il rimbalzo',ground:'Rasoterra'}[m.contact];
+    const surface={instep:'Collo del piede',inside:'Interno piede',outside:'Esterno piede'}[m.surface];
+    const foot=m.contact==='header'||m.serving?'':m.foot==='left'?'Sinistro':'Destro';
+    return [foot,surface,contact].filter(Boolean).join(' · ');
+  }
+  function drawPreviewCloseup(node,picked,frame,t,all,positions,balls,overlay=null){
+    const ctx=overlay?.ctx||node.getContext('2d');
+    const k=overlay?.k||2;
+    ctx.save();ctx.setTransform(k,0,0,k,overlay?.x||0,overlay?.y||0);
+    ctx.fillStyle='#0c1928';ctx.fillRect(0,0,224,128);
+    const {o,m}=picked;
+    const ball=balls.find(b=>b.id===m.ballId),p=positions.get(o.id);
+    if(!ball||!p){ctx.restore();return;}
+    const heading=Math.PI/2+.63*(m.foot==='left'?-1:1);
+    const pose=m.pose;
+    const activeTime=m.mode==='ready'?1:m.release;
+    const precision=1-limit(Math.abs(t-activeTime)/.23,0,1);
+    const anchor={x:113,y:98},zoom=2.15;
+    // Use the very same pose landmarks for the drawing and the contact point.
+    line(ctx,{x:15,y:101},{x:209,y:101},'#41566f',1);
+    ctx.save();ctx.translate(anchor.x,anchor.y);ctx.scale(zoom,zoom);
+    const marks=drawAthlete(ctx,{x:0,y:0},tone[o.kind],displayNumber(o,all),heading,null,{...m,motion:m.mode,coach:o.kind==='coach'},pose.impact,0);
+    ctx.restore();
+    const foot=m.contact!=='header'&&!m.serving;
+    const hit={x:anchor.x+marks.touch.x*zoom,y:anchor.y+marks.touch.y*zoom};
+    const planted={x:anchor.x+marks.support.x*zoom,y:anchor.y+marks.support.y*zoom};
+    if(foot){
+      ctx.save();ctx.strokeStyle='#48deee';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(planted.x,planted.y+3,7,3,0,0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+    const distance=Math.hypot(ball.x-p.x,ball.y-p.y);
+    const from=m.foot==='left'?1:-1;
+    const approach=m.mode==='ready'?-1:1;
+    const x=limit(lerp(anchor.x+from*approach*limit(distance*.72,12,65),hit.x+from*6,precision),13,211);
+    const naturalY=101-(ball.height||0)*zoom;
+    const lift=m.contact==='bounce'&&m.mode==='ready'&&(ball.height||0)<3?0:precision;
+    const y=limit(lerp(naturalY,hit.y,lift),10,104);
+    circle(ctx,x,104,4,'#111a25');
+    if(precision>.78&&pose.impact>.72)circle(ctx,x,y,9,null,'#ffdb68',1.8);
+    circle(ctx,x,y,4.7,'#f8f6e8','#637387',1);
+    circle(ctx,x+1,y-.5,1.7,'#263141');
+    ctx.fillStyle='#f0f5ff';ctx.font='750 11px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
+    ctx.fillText(actorName(o,all),9,7,105);
+    if(overlay){ctx.fillStyle='#b8d5ea';ctx.font='650 9px system-ui';ctx.fillText(previewTechnique(m),9,20,206);ctx.fillStyle='#f0f5ff';ctx.font='750 11px system-ui';}
+    const stage=m.mode==='ready'?(m.contact==='bounce'&&(ball.height||0)<3?'Rimbalzo':'Preparazione'):t<m.release?'Caricamento':pose.impact>.75?'Contatto':m.mode==='control'?'Uscita orientata':'Accompagnamento';
+    ctx.textAlign='right';ctx.fillText(stage,215,7,105);
+    if(foot){ctx.fillStyle='#58e3ec';ctx.font='650 9px system-ui';ctx.textAlign='left';ctx.fillText('● Piede d’appoggio',9,115);ctx.fillStyle='#ffdb68';ctx.textAlign='right';ctx.fillText('● Piede che gioca',215,115);}
+    ctx.restore();
+  }
   function drawSavedPreview(){
     const state=savedExercisePreview;
     if(!state)return;
@@ -2509,9 +2544,32 @@ export function openBoard(host, db, profile, mark) {
       else previewMarker(ctx,{...o,num:displayNumber(o,source.items)},positions.get(o.id)||o);
     }
     for(const ball of sampleFrame?.balls||compiled.initialBalls)raisedBall(ctx,ball,Math.PI/2,at=>previewMarker(ctx,{kind:'ball',scale:time>0&&figures ? .48 : 1},at));
-    if(sampleFrame&&figures)contactInset(ctx,frame,limit((time-frame.start)/frame.duration,0,1),source.items,positions,sampleFrame.balls);
-    const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+' · '+state.steps[frame.index];
+    const t=frame?limit((time-frame.start)/frame.duration,0,1):0;
+    const actors=frame?[...new Set(frame.s.actions.map(a=>a.who).concat([...frame.receptions.keys()]))].map(id=>source.items.find(o=>o.id===id)).filter(player):[];
+    const focus=$('#savedPreviewFocus');
+    if(state.focusFrame!==frame?.index){
+      state.focusFrame=frame?.index;
+      focus.replaceChildren(new Option('Segui il gesto automaticamente',''),...actors.map(o=>new Option(actorName(o,source.items),o.id)));
+      if(!actors.some(o=>o.id===state.focus))state.focus='';
+      focus.value=state.focus||'';
+      focus.hidden=actors.length<2;
+    }
+    const picked=sampleFrame?previewMoment(frame,t,source.items,state.focus):null;
+    const detail=$('#savedPreviewDetail');
+    detail.hidden=!picked;
+    $('#savedPreviewVisuals').classList.toggle('single',!picked);
+    if(picked){
+      const onField=positions.get(picked.o.id);
+      if(onField)circle(ctx,onField.x,onField.y,24,null,'#ffdb68',3);
+      drawPreviewCloseup($('#savedPreviewCloseup'),picked,frame,t,source.items,positions,sampleFrame.balls);
+      const m=picked.m;
+      const noService=m.mode!=='ready'&&!m.serving&&['volley','bounce','header'].includes(m.contact)&&!(frame.startHeights.get(m.ballId)>2);
+      const note=[previewTechnique(m),noService?'Manca un servizio adatto nella fase precedente.':''].filter(Boolean).join(' · ')||'Gesto non specificato nella fase.';
+      if($('#savedPreviewDetailCaption').textContent!==note)$('#savedPreviewDetailCaption').textContent=note;
+    }
+    const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+frame.s.actions.map(a=>previewActionText(a,source.items)).join(' / ');
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
+    btn('savedContact').disabled=!frame||!frame.s.actions.some(a=>a.k==='pass'&&!a.duelStop||a.k==='shot'||a.controlSide);
     $('#savedPreviewTime').value=String(Math.round(time));
   }
   function pauseSavedPreview(){
@@ -2527,12 +2585,31 @@ export function openBoard(host, db, profile, mark) {
     btn('toggleSavedPreview').textContent='Pausa';
     function tick(now){
       if(!savedPreview.open||savedExercisePreview!==state){pauseSavedPreview();return;}
-      state.time=Math.min(state.compiled.duration,savedPreviewStart+now-savedPreviewClock);
+      state.time=Math.min(state.compiled.duration,savedPreviewStart+(now-savedPreviewClock)*state.speed);
       drawSavedPreview();
       if(state.time<state.compiled.duration)savedPreviewRaf=requestAnimationFrame(tick);
       else pauseSavedPreview();
     }
     savedPreviewRaf=requestAnimationFrame(tick);
+  }
+  function jumpSavedPreview(kind){
+    const state=savedExercisePreview;
+    if(!state?.playable)return;
+    const frames=state.compiled.frames;
+    const frame=frames.find(f=>f.end>state.time)||frames.at(-1);
+    if(!frame)return;
+    if(kind==='contact'){
+      const chosen=state.source.items.find(o=>o.id===state.focus);
+      const moments=state.source.items.filter(player).map(o=>actionMoment(frame,o,.2)).filter(m=>m&&m.mode!=='ready');
+      const moment=(chosen&&actionMoment(frame,chosen,.2))||moments[0];
+      if(!moment||moment.mode==='ready')return;
+      pauseSavedPreview();
+      state.time=frame.start+Math.max(1,moment.release*frame.duration);
+    }else{
+      pauseSavedPreview();
+      state.time=frames[limit(frame.index+kind,0,frames.length-1)].start+1;
+    }
+    drawSavedPreview();
   }
   function openSavedPreview(source,parent,notify,entry=null){
     try{
@@ -2548,7 +2625,7 @@ export function openBoard(host, db, profile, mark) {
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
-      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,parent,entry};
+      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||.5,focus:'',focusFrame:-1,parent,entry};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone;
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
@@ -2803,6 +2880,14 @@ export function openBoard(host, db, profile, mark) {
     const { id, value } = e.target;
     if (id === 'sessionQuery')return renderSessions();
     if (id === 'categoryQuery')return renderCatalog();
+    if(savedExercisePreview&&id==='savedPreviewFocus'){savedExercisePreview.focus=value;return drawSavedPreview();}
+    if(savedExercisePreview&&id==='savedPreviewSpeed'){
+      const playing=!!savedPreviewRaf;
+      if(playing)pauseSavedPreview();
+      savedExercisePreview.speed=Number(value)||.5;
+      if(playing)playSavedPreview();
+      return;
+    }
     if(id==='savedPreviewTime'&&savedExercisePreview){pauseSavedPreview();savedExercisePreview.time=limit(Number(value)||0,0,savedExercisePreview.compiled.duration);return drawSavedPreview();}
     if (id === 'writtenText') {
       if (voice) finishVoice(voice,'',true);
@@ -2894,6 +2979,9 @@ export function openBoard(host, db, profile, mark) {
     if(k==='deleteSavedDrill')return deleteSavedDrill();
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='toggleSavedPreview')return playSavedPreview();
+    if(k==='savedPrevPhase')return jumpSavedPreview(-1);
+    if(k==='savedNextPhase')return jumpSavedPreview(1);
+    if(k==='savedContact')return jumpSavedPreview('contact');
     if(k==='copySavedPreview')return addFromSavedPreview();
     if(k==='openDuel')return openManualDuel();
     if(k==='closeDuel')return $('#duelSetup').close();

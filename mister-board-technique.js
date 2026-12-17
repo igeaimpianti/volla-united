@@ -74,7 +74,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const header=headed?impact:0, kick=tech?.serving||headed?0:impact, throwArm=tech?.serving?impact:0;
   const power=tech?.motion==='shot'?1.35:tech?.motion==='control'?.57:1;
   const groundPrepare=tech?.serving||headed?0:prepare;
-  const rising=tech?.contact==='volley'?10:tech?.contact==='bounce'?5:1.5;
+  const rising=tech?.contact==='volley'?19:tech?.contact==='bounce'?8:1.5;
   const lean=run*4+kick*4*power-throwArm*2+header*5-prepare*3;
   const bob=(1-Math.cos(phase*2))*1.15*run+header*3.5-prepare*(headed?4:1.6);
   const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*.72-z});
@@ -97,7 +97,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     const swing=side*Math.sin(phase), recovery=Math.max(0,side*Math.cos(phase))*run;
     const planted=side!==active?Math.max(kick,groundPrepare*.76):0, striking=side===active?kick:0;
     const turn=(tech?.surface==='outside'?1:tech?.surface==='inside'?-1:0)*striking*side;
-    const footSide=side*(4.4+3.1*planted)+turn*4.5;
+    const footSide=side*(4.4+3.1*planted)+turn*3.1;
     const backswing=side===active?groundPrepare*(tech?.motion==='shot'?13:8):0;
     const forward=3+swing*13*run+striking*20*power-planted*5-backswing;
     return {
@@ -105,7 +105,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
       hip:pt(side*3.4,0,17+bob),
       knee:pt(side*3.8+turn*1.6,forward*.55+3+recovery*3,8.7+bob*.45+recovery*4+striking*rising*.6),
       foot:pt(footSide,forward,1.9+recovery*6+striking*rising),
-      toe:pt(footSide+turn*2.7,forward+4.4,1.7+recovery*6+striking*rising),
+      toe:pt(footSide+turn*6.2,forward+4.4-Math.abs(turn)*2.1,1.7+recovery*6+striking*rising),
       depth:fy*forward+sy*footSide
     };
   }).sort((a,b)=>a.depth-b.depth);
@@ -159,4 +159,8 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const fg=shirtColor==='#e9f2f7'||shirtColor==='#ffd349'||shirtColor==='#ffe259'?'#172434':'#fff';
   ctx.fillStyle=fg;ctx.fillText(String(number),belly.x,(chest.y+belly.y)*.5);
   ctx.restore();
+  const activeLeg=legs.find(leg=>leg.side===active),support=legs.find(leg=>leg.side!==active).foot;
+  const boot={x:(activeLeg.foot.x+activeLeg.toe.x)/2,y:(activeLeg.foot.y+activeLeg.toe.y)/2};
+  const touch=tech?.serving?arms.reduce((a,b)=>a.hand.y<b.hand.y?a:b).hand:headed?{x:face.x+fx*2,y:face.y-2.3}:boot;
+  return {touch,support,boot};
 }
