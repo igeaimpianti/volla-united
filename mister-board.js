@@ -1637,7 +1637,7 @@ export function openBoard(host, db, profile, mark) {
       const release=mode==='control'?0:releaseAt(action.k,f.startHeights.get(ballId)||0);
       return {action,ballId,mode,foot,serving,release,pose:contactPose(mode,t,release),contact:serving?f.feeds.get(ballId):contact.contact,surface:contact.surface};
     }
-    if(receiving&&t>=.73){
+    if(receiving&&t>=.67){
       const upcoming=passTechnique(receiving.action);
       return {action:receiving.action,ballId:receiving.ballId,mode:'ready',foot:upcoming.foot||receiving.action.controlSide||'right',contact:upcoming.contact,surface:upcoming.surface,pose:contactPose('ready',t)};
     }
@@ -2481,8 +2481,8 @@ export function openBoard(host, db, profile, mark) {
   }
   function previewMoment(frame,t,all,focus){
     if(!frame||frame.conflict)return null;
-    const moments=all.filter(o=>player(o)&&o.kind!=='coach').map(o=>({o,m:actionMoment(frame,o,t)})).filter(({m})=>m&&m.mode!=='ready');
-    const rank=m=>m.mode==='ready'?8:m.contact==='header'&&!m.serving?7:m.mode==='control'?6:m.mode==='shot'?5:m.contact||m.surface?4:3;
+    const moments=all.filter(o=>player(o)&&o.kind!=='coach').map(o=>({o,m:actionMoment(frame,o,t)})).filter(({m})=>m);
+    const rank=m=>m.mode==='ready'?1:m.contact==='header'&&!m.serving?7:m.mode==='control'?6:m.mode==='shot'?5:m.contact||m.surface?4:3;
     return moments.find(e=>e.o.id===focus)||moments.sort((a,b)=>rank(b.m)-rank(a.m))[0]||null;
   }
   function previewTechnique(m){
