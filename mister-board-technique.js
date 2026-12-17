@@ -1,9 +1,10 @@
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-const contacts = { ground: 'rasoterra', volley: 'al volo', bounce: 'di controbalzo' };
+const contacts = { ground: 'rasoterra', volley: 'al volo', bounce: 'di controbalzo', header: 'di testa' };
 const surfaces = { inside: 'interno', instep: 'collo del piede', outside: 'esterno' };
 export const feet = { right: 'Destro', left: 'Sinistro' };
 export function passTechnique(a = {}) {
   const { contact, foot, surface } = a.tech || {};
+  if(contact==='header')return {contact:'header',foot:'',surface:''};
   return {
     contact: Object.hasOwn(contacts, contact) ? contact : (surface === 'instep' ? 'volley' : ''),
     foot: Object.hasOwn(feet, foot) ? foot : '',
@@ -17,6 +18,7 @@ export function techniqueWords(a) {
 export function textTechnique(text) {
   const source = String(text).toLowerCase();
   const contact = /\bcontro[ -]?balzo\b/.test(source) ? 'bounce'
+    : /\b(?:di testa|colpo di testa)\b/.test(source) ? 'header'
     : /\b(?:al|a|di) volo\b/.test(source) ? 'volley' : /\brasoterra\b/.test(source) ? 'ground' : '';
   const foot = /\b(?:di destro|(?:col|con il|piede) destro)\b/.test(source) ? 'right'
     : /\b(?:di sinistro|(?:col|con il|piede) sinistro)\b/.test(source) ? 'left' : '';
@@ -26,7 +28,7 @@ export function textTechnique(text) {
 export function serviceFor(next) {
   if (!next) return '';
   const contact = passTechnique(next).contact;
-  return contact === 'volley' || contact === 'bounce' ? contact : '';
+  return ['volley','bounce','header'].includes(contact) ? contact : '';
 }
 export function lateralControl(from, server, side, distance = 62) {
   const dx = (server?.x ?? from.x) - from.x, dy = (server?.y ?? from.y - 100) - from.y;
@@ -34,17 +36,29 @@ export function lateralControl(from, server, side, distance = 62) {
   return {x: clamp(from.x + sign * dy / length * distance, 24, 616),
     y: clamp(from.y - sign * dx / length * distance, 24, 896)};
 }
-export const endpointHeight = kind => kind === 'volley' ? 23 : kind === 'bounce' ? 11 : 0;
+export const endpointHeight = kind => kind === 'header' ? 34 : kind === 'volley' ? 23 : kind === 'bounce' ? 11 : 0;
 export function ballHeight(kind, t, start = 0, distance = 140) {
   t = clamp(t, 0, 1);
   const arc = Math.min(42, Math.max(19, distance * .12));
-  if (kind === 'volley') return start * (1 - t) + 23 * t + arc * 4 * t * (1 - t);
+  if (kind === 'volley'||kind==='header') return start * (1 - t) + endpointHeight(kind) * t + arc * 4 * t * (1 - t);
   if (kind === 'bounce') {
     // At 78% of the flight the ball touches the turf, immediately before the receiver.
     if (t <= .78) { const u = t / .78; return start * (1 - u) + arc * 4 * u * (1 - u); }
     return 11 * Math.sin((t - .78) / .22 * Math.PI / 2);
   }
   return start * (1 - t) ** 2;
+}
+// Share the contact instant between the drawing and the match-ball timeline.
+export const releaseAt = (kind, height) => height > 2 ? 0 : kind === 'shot' ? .19 : .15;
+export function contactPose(kind, t, release = 0) {
+  const smooth = x => { x = clamp(x,0,1); return x*x*(3-2*x); };
+  if(kind==='ready')return {prepare:smooth((t-.72)/.28)*.68,impact:0,recover:0};
+  if(t<release){
+    const u=t/release;
+    return {prepare:smooth(u/.57)*(1-smooth((u-.62)/.38)),impact:smooth((u-.60)/.4),recover:0};
+  }
+  const elapsed=t-release, tail=kind==='shot'?.28:kind==='control'?.24:.20;
+  return {prepare:0,impact:1-smooth(elapsed/tail),recover:Math.sin(Math.PI*clamp(elapsed/(tail+.10),0,1))};
 }
 const skinTones = [
   ['#d49a71','#f2be93','#3e2a24'],['#ac704d','#dba17a','#2e211d'],
@@ -55,9 +69,14 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const fx = Math.cos(heading), fy = Math.sin(heading), sx = -fy, sy = fx;
   const [skin,skinLight,hair] = skinTones[(number + (tech?.coach ? 2 : 0)) % skinTones.length];
   const phase=gait?.phase||0,run=gait?.strength||0,active=tech?.foot==='left'?-1:1;
-  const kick=tech?.serving?0:impact, throwArm=tech?.serving?impact:0;
+  const prepare=tech?.pose?.prepare||0,recover=tech?.pose?.recover||0;
+  const headed=tech?.contact==='header'&&!tech?.serving;
+  const header=headed?impact:0, kick=tech?.serving||headed?0:impact, throwArm=tech?.serving?impact:0;
+  const power=tech?.motion==='shot'?1.35:tech?.motion==='control'?.57:1;
+  const groundPrepare=tech?.serving||headed?0:prepare;
   const rising=tech?.contact==='volley'?10:tech?.contact==='bounce'?5:1.5;
-  const lean=run*4+kick*4-throwArm*2, bob=(1-Math.cos(phase*2))*1.15*run;
+  const lean=run*4+kick*4*power-throwArm*2+header*5-prepare*3;
+  const bob=(1-Math.cos(phase*2))*1.15*run+header*3.5-prepare*(headed?4:1.6);
   const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*.72-z});
   const segment=(a,b,c,w)=>{
     ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();
@@ -76,10 +95,11 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   oval({x:1,y:1},8.5,3.8,'#09251965');
   const legs=[-1,1].map(side=>{
     const swing=side*Math.sin(phase), recovery=Math.max(0,side*Math.cos(phase))*run;
-    const planted=side!==active?kick:0, striking=side===active?kick:0;
+    const planted=side!==active?Math.max(kick,groundPrepare*.76):0, striking=side===active?kick:0;
     const turn=(tech?.surface==='outside'?1:tech?.surface==='inside'?-1:0)*striking*side;
     const footSide=side*(4.4+3.1*planted)+turn*4.5;
-    const forward=3+swing*13*run+striking*20-planted*5;
+    const backswing=side===active?groundPrepare*(tech?.motion==='shot'?13:8):0;
+    const forward=3+swing*13*run+striking*20*power-planted*5-backswing;
     return {
       side,striking,turn,
       hip:pt(side*3.4,0,17+bob),
@@ -91,12 +111,13 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   }).sort((a,b)=>a.depth-b.depth);
   const arms=[-1,1].map(side=>{
     const stride=-side*Math.sin(phase)*run, tossing=side===active?throwArm:0;
-    const spread=(side===active ? .8 : 2)*kick;
+    const spread=(side===active ? .8 : 2)*kick+prepare*2.7+header*4+recover*1.1;
+    const armBack=headed?prepare*9:0, armLift=header*7;
     return {
       depth:sy*side*6.3+fy*lean,
       shoulder:pt(side*6.3,lean,27+bob),
-      elbow:pt(side*(7.8+spread),lean+stride*6-1+tossing*6,20+bob+tossing*2),
-      hand:pt(side*(7.1+spread*1.8),lean+stride*9+2+tossing*18,16+run*4+Math.max(0,stride)*3+bob+tossing*8)
+      elbow:pt(side*(7.8+spread),lean+stride*6-1+tossing*6-armBack*.6+header*3,20+bob+tossing*2+armLift*.45),
+      hand:pt(side*(7.1+spread*1.8),lean+stride*9+2+tossing*18-armBack+header*6,16+run*4+Math.max(0,stride)*3+bob+tossing*8+armLift)
     };
   }).sort((a,b)=>a.depth-b.depth);
   const arm=({shoulder,elbow,hand})=>{
@@ -127,7 +148,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   shape([left,right,pt(narrower,lean*.48,18.5+bob),pt(-narrower,lean*.48,18.5+bob)],bodyGradient);
   oval(pt(0,lean*.75,26.8+bob),2.6,1.2,'#24344988');
   arm(arms[1]);
-  const head=pt(0,lean+1.1,34+bob),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
+  const head=pt(0,lean+1.1+header*5,34+bob-header*1.5),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
   segment(pt(0,lean,28.5+bob),head,skin,3.3);
   oval(head,4.6,5.2,hair,fx*.18);oval(face,3.65,4.45,skinLight,fx*.17);
   oval({x:head.x-fx*.85,y:head.y-2.7},3.8,2.4,hair,fx*.18);
