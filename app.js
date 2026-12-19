@@ -33,7 +33,110 @@ function vuBindStaffSelectors(){
 }
 
 let vuMatchSaving=false;
-let vuPendingMatchId=null;
+
+// Una copia per account, categoria e partita. Nessun invio al ritorno della rete.
+function vuDeadline(ms){
+ if(AbortSignal.timeout)return AbortSignal.timeout(ms);
+ const controller=new AbortController();
+ setTimeout(()=>controller.abort(),ms);
+ return controller.signal;
+}
+const vuCopyPrefix=()=> 'vu:callup:1:'+me.id+':';
+function vuReadCopy(key){
+ const item=JSON.parse(localStorage.getItem(key)||'null');
+ if(!item)return null;
+ if(Date.now()-item.at>7*86400000){localStorage.removeItem(key);return null}
+ if(!item.fields||!Array.isArray(item.ids)||!item.id)throw Error('Copia non leggibile');
+ return item;
+}
+function vuResumeLinks(){
+ if(page!=='home'||!['coach','admin'].includes(me?.role))return;
+ try{
+  const keys=Object.keys(localStorage).filter(k=>k.startsWith(vuCopyPrefix()));
+  for(const key of keys){
+   const item=vuReadCopy(key);
+   if(!item||!convocable().includes(item.cat))continue;
+   const old=matches.find(m=>m.id===item.edit);
+   if(item.edit&&(!old||old.category_id!==item.cat))continue;
+   const b=document.createElement('button');
+   b.className='btn alt';
+   b.style.cssText='display:block;width:100%;margin-bottom:10px';
+   b.textContent='Riprendi convocazione · '+cats.find(c=>c.id===item.cat)?.name+' · '+(item.fields.opponent||item.fields.tournamentname||item.fields.date);
+   b.onclick=()=>{currentCat=item.cat;editing=item.edit;draft=old?{...old}:null;selected=[...(old?.player_ids||[])];page='matches';render();window.scrollTo(0,0)};
+   $('#content')?.prepend(b);
+  }
+ }catch{}
+}
+function vuBindCopy(form){
+ const cat=currentCat,edit=editing,owner=me.id;
+ const key=vuCopyPrefix()+cat+':'+(edit||'new');
+ const category=$('#category');
+ if(category)category.disabled=!!edit;
+ const note=document.createElement('div');
+ note.className='panel';
+ note.setAttribute('role','status');
+ form.before(note);
+ const bottom=document.createElement('small');
+ form.querySelector('.actions').before(bottom);
+ let item,ready=false,stored=false,warning='',last='';
+ const report=()=>{
+  const msg=[navigator.onLine===false?'Sei offline. Per inviare serve la rete.':'',warning|| (stored?'Bozza su questo dispositivo · '+new Date(item.at).toLocaleTimeString('it-IT')+' · premi Salva per inviare':'Copia automatica su questo dispositivo per 7 giorni')].filter(Boolean).join(' ');
+  note.textContent=bottom.textContent=msg;
+ };
+ const fresh=()=>({id:edit||crypto.randomUUID(),edit,cat,version:edit?matches.find(m=>m.id===edit)?.updated_at:null});
+ const fields=()=>Object.fromEntries([...form.querySelectorAll('input[id]:not([data-player]),select[id],textarea[id]')].map(e=>[e.id,e.value]));
+ function copy(){
+  if(!ready||!form.isConnected||me?.id!==owner||currentCat!==cat||editing!==edit)return;
+  const data={fields:fields(),ids:[...selected],exceptions:[...vuAttendanceExceptions]};
+  const sig=JSON.stringify(data);
+  if(sig===last&&stored)return;
+  item={...item,...data,at:Date.now()};
+  try{localStorage.setItem(key,JSON.stringify(item));stored=true;last=sig;warning=''}
+  catch{stored=false;warning='Copia locale non riuscita. Non chiudere la schermata.'}
+  report();
+ }
+ form.vuCopy=copy;
+ form.vuSaveInfo=()=>{copy();return item};
+ form.vuDone=()=>{
+  ready=false;
+  try{const saved=vuReadCopy(key);if(saved?.id===item.id&&saved.at<=item.at)localStorage.removeItem(key)}catch{}
+ };
+ form.vuError=message=>{warning=message+(stored?' Copia conservata sul dispositivo.':'');report()};
+ form.vuNetwork=()=>{if(ready)report()};
+ const start=()=>{
+  ready=true;form.hidden=false;form.style.display='';report();
+  for(const event of ['input','change'])form.addEventListener(event,e=>{
+   if(e.target.closest('.vu-find')||e.target.matches('[data-player]'))return;
+   copy();
+  });
+ };
+ try{item=vuReadCopy(key)}catch{warning='Memoria locale non disponibile. Verifica il salvataggio prima di uscire.'}
+ if(!item){item=fresh();start();return}
+ form.hidden=true;form.style.display='none';
+ const changed=edit?item.version!==matches.find(m=>m.id===edit)?.updated_at:matches.some(m=>m.id===item.id);
+ note.textContent=(changed?'Verifica lo storico, la partita risulta già salvata o modificata. ':'')+'Copia locale del '+new Date(item.at).toLocaleString('it-IT')+' · '+item.ids.length+' convocati ';
+ const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn alt sm';b.textContent=label;b.onclick=fn;note.append(b)};
+ button('Riprendi',()=>{
+  try{vuValidateCallup(item.ids)}catch(e){toast(e.message);return}
+  for(const el of form.querySelectorAll('input[id]:not([data-player]),select[id],textarea[id]')){
+   if(Object.hasOwn(item.fields,el.id)&&el.type!=='hidden')el.value=item.fields[el.id];
+  }
+  selected=[...item.ids];vuEligibilityScope();
+  vuAttendanceExceptions=new Set(item.exceptions||[]);
+  $('#count').textContent=selected.length;$('#vu-external-count').textContent=vuExternalCount();
+  if(vuExternalCount())$('#vu-external-panel').open=true;
+  for(const id of ['kind','vu-publish-mode'])$('#'+id)?.dispatchEvent(new Event('change'));
+  vuRefreshEligibility();stored=true;vuFormDirty=true;start();
+  if(changed)form.vuError('Controlla lo storico prima di salvare.');
+ });
+ button('Scarta copia',async()=>{
+  if(!await vuAsk('Eliminare la copia su questo dispositivo?','Scarta'))return;
+  try{localStorage.removeItem(key)}catch{return toast('Copia non eliminata')}
+  item=fresh();start();
+ });
+}
+for(const event of ['online','offline'])window.addEventListener(event,()=>$('#matchform')?.vuNetwork?.());
+
 let vuPlayerRequests=[];
 let vuCallupResponses=[];
 let vuResponsesLoaded=false;
@@ -213,7 +316,7 @@ function refreshOpponentSuggestions(show=true){
   box.querySelectorAll('[data-opponent]').forEach(b=>{
     b.addEventListener('pointerdown',e=>e.preventDefault());
     b.addEventListener('click',()=>{
-      input.value=b.dataset.opponent;
+      input.value=b.dataset.opponent;input.dispatchEvent(new Event('input',{bubbles:true}));
       box.style.display='none';
       input.focus();
     });
@@ -239,16 +342,16 @@ function refreshFieldSuggestions(show=true){
  const q=fieldName(input.value);const names=[...new Set([...playingFields.map(f=>f.name),...matches.map(m=>canonicalField(m.field_name)).filter(Boolean)])].sort();
  box.innerHTML=q.length>=2?names.filter(n=>n.includes(q)).slice(0,25).map(n=>`<button type="button" data-field="${esc(n)}" style="display:block;width:100%;text-align:left;padding:12px;background:#24151d;color:white;border:0;border-bottom:1px solid #54313e">${esc(n)}</button>`).join(''):'';
  box.style.display=show&&box.innerHTML?'block':'none';
- box.querySelectorAll('[data-field]').forEach(b=>{b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=b.dataset.field;box.style.display='none';updateFieldLocationInput()}});
+ box.querySelectorAll('[data-field]').forEach(b=>{b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=b.dataset.field;input.dispatchEvent(new Event('input',{bubbles:true}));box.style.display='none';updateFieldLocationInput()}});
 }
 function updateFieldLocationInput(){const n=fieldName($('#fieldname')?.value);const rec=fieldRecord(n);const el=$('#field-maps-url');if(!el)return;el.value=rec?.maps_url||'';const hint=$('#field-location-hint');if(hint)hint.textContent=rec?.maps_url?'📍 POSIZIONE GIÀ SALVATA':'POSIZIONE FACOLTATIVA: INCOLLA IL LINK ESATTO DI GOOGLE MAPS';}
-async function savePlayingField(name,url){
+async function savePlayingField(name,url,signal){
  const n=fieldName(name);if(!n)return;
  const u=(url||'').trim();
  if(u&&!validFieldUrl(u))throw Error('Link posizione non valido: usa un link Google Maps o OpenStreetMap HTTPS');
  const old=fieldRecord(n);
  if(old&&(!u||old.maps_url===u))return;
- const {error}=await sb.from('playing_fields').upsert({name:n,maps_url:u},{onConflict:'name'});
+ const {error}=await sb.from('playing_fields').upsert({name:n,maps_url:u},{onConflict:'name'}).abortSignal(signal);
  if(error)throw Error('Campo non salvato nella rubrica: '+error.message);
  if(old)old.maps_url=u;else playingFields.push({name:n,maps_url:u});
 }
@@ -268,7 +371,7 @@ function refreshTournamentSuggestions(show=true){
  const names=[...new Set([...savedTournamentNames,...matches.map(m=>tournamentName(m.tournament_name)).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'it'));
  box.innerHTML=q.length>=2?names.filter(n=>n.includes(q)).slice(0,25).map(n=>`<button type="button" data-tournament="${esc(n)}" style="display:block;width:100%;text-align:left;padding:13px;background:#24151d;color:#fff;border:0;border-bottom:1px solid #54313e;font:inherit">${esc(n)}</button>`).join(''):'';
  box.style.display=show&&box.innerHTML?'block':'none';
- box.querySelectorAll('[data-tournament]').forEach(b=>{b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=b.dataset.tournament;box.style.display='none'}});
+ box.querySelectorAll('[data-tournament]').forEach(b=>{b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=b.dataset.tournament;input.dispatchEvent(new Event('input',{bubbles:true}));box.style.display='none'}});
 }
 async function saveTournamentName(name){
  const n=tournamentName(name);if(!n||savedTournamentNames.includes(n))return;
@@ -788,7 +891,7 @@ function vuPullAllowed(target){
  if(target?.closest?.('input,textarea,select,button,[contenteditable],.vu-account-menu'))return false;
  if(vuFormDirty)return false;
  // Le convocazioni in fase di compilazione conservano le selezioni anche prima del salvataggio.
- if(page==='matches'&&(editing||draft||selected.length||vuPendingMatchId))return false;
+ if(page==='matches')return false;
  return true;
 }
 function vuPullIndicator(){
@@ -882,7 +985,7 @@ function vuBindStandaloneDistinta(){
  });
 }
 
-function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();
+function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();
 if(page==='lavagna'&&vuIgeaBoard()){
  c.textContent='Apertura campo…';
  import('./mister-board.js?v=32').then(({openBoard})=>{
@@ -1074,6 +1177,7 @@ function vuRosterPhoto(id){
 }
 function vuBindRosterPhotos(root){
  root.querySelectorAll('.vu-roster-photo').forEach(img=>{
+  if(img.dataset.bound)return;img.dataset.bound='1';
   img.addEventListener('error',()=>img.remove(),{once:true});
   if(img.complete&&!img.naturalWidth)img.remove();
  });
@@ -1210,7 +1314,15 @@ function vuRefreshEligibility(){
  host.closest('form').querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{
   const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);
   try{if(el.checked&&(vuTrainingCount(el.dataset.player)===null||vuTrainingCount(el.dataset.player)<2)&&!vuAttendanceExceptions.has(el.dataset.player))throw Error('Apri le informazioni e scegli CONVOCA UGUALMENTE');vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=ids.filter(id=>id!==el.dataset.player);toast(err.message)}
-  $('#count').textContent=selected.length;$('#vu-external-count').textContent=vuExternalCount();vuRefreshEligibility();
+  $('#count').textContent=selected.length;$('#vu-external-count').textContent=vuExternalCount();
+  const group=el.closest('details[data-group]');
+  if(group){
+   const n=group.querySelectorAll('[data-player]:checked').length;
+   group.querySelector('.vu-picked')?.remove();
+   if(n)group.querySelector('.vu-total').insertAdjacentHTML('beforebegin','<span class="vu-picked">'+n+(n===1?' scelto':' scelti')+'</span>');
+  }
+  if(!el.checked&&el.closest('.vu-pick')?.dataset.ready==='no')el.disabled=true;
+  $('#matchform').vuCopy?.();vuUpdateRoster();
  });
  // I pulsanti informativi sono gestiti tramite delega, anche dopo il ridisegno della lista.
 }
@@ -1246,7 +1358,7 @@ function vuShowTrainingInfo(id,anchor){
    selected=ids;
    $('#count').textContent=selected.length;
    $('#vu-external-count').textContent=vuExternalCount();
-   close();vuRefreshEligibility();
+   close();$('#matchform').vuCopy?.();vuRefreshEligibility();
   }catch(err){toast(err.message)}
  };
  document.body.appendChild(panel);
@@ -1452,7 +1564,7 @@ function shareWhatsApp(message){
 
 
 // PRESENZE ALLENAMENTI - una sessione per categoria e data.
-async function loadAttendance(){
+async function loadAttendance(signal){
   vuAttendanceReady=false;
   try{
     // Supabase PostgREST limits a single response to 1000 rows by default.
@@ -1461,7 +1573,8 @@ async function loadAttendance(){
       const result=[];
       const pageSize=500;
       for(let offset=0;;offset+=pageSize){
-        const {data,error}=await sb.from(table).select('*').order(sortColumn,{ascending:true}).order(table==='training_attendance'?'player_id':'id',{ascending:true}).range(offset,offset+pageSize-1);
+        const request=sb.from(table).select('*').order(sortColumn,{ascending:true}).order(table==='training_attendance'?'player_id':'id',{ascending:true}).range(offset,offset+pageSize-1);
+        const {data,error}=await (signal?request.abortSignal(signal):request);
         if(error)throw error;
         result.push(...(data||[]));
         if(!data||data.length<pageSize)break;
@@ -1945,7 +2058,7 @@ async function exportRosterPdf(mode="download"){
  const downloadBlob=new Blob([bytes],{type:'application/octet-stream'});
  const url=URL.createObjectURL(downloadBlob),a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1000);setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
-function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindPrivateCrops();vuBindCrestCardPanel();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=async()=>{if(vuMatchSaving||$('#save-attendance')?.disabled)return;if(vuFormDirty&&!await vuAsk('Uscire senza salvare le modifiche?','Esci'))return;window.scrollTo(0,0);vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;vuAdminToolsPlayer='';editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-mvp-player]').forEach(host=>{
+function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindPrivateCrops();vuBindCrestCardPanel();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=async()=>{if(vuMatchSaving||$('#save-attendance')?.disabled)return;if(vuFormDirty&&!await vuAsk($('#matchform')?'Uscire dalla convocazione senza inviarla?':'Uscire senza salvare le modifiche?','Esci'))return;window.scrollTo(0,0);vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;vuAdminToolsPlayer='';editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-mvp-player]').forEach(host=>{
  const p=players.find(x=>x.id===host.dataset.mvpPlayer),viewer=me?.id;
  if(!p||!viewer)return;
  const openMatchId=vuRequestedMvp?.player===p.id&&vuRequestedMvp?.viewer===viewer?vuRequestedMvp.match:null;if(openMatchId)vuRequestedMvp=null;
@@ -1953,8 +2066,32 @@ function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-pa
  const album=albumAllowed()?$('#content .vu-album'):null;
  if(album)mountAlbum(album,{p,viewerId:me?.id,matches,scorers:matchScorers,today:vuRomeToday(),category:cats.find(c=>c.id===p.category_id)?.name||'',sb,photo:photoOf(p.id),authorized:albumAllowed,scoreFor:r=>(r.figc_periods?.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–')});
  mountMvpHistory(host,{sb,p,album,openMatchId,badgeHost:document.getElementById('vu-weekly-mvp-'+p.id),photoSource:photoOf(p.id),keeper: /^(p|por|portiere|gk)$/i.test(String(p.primary_role||'').trim()),authorized:()=>me?.id===viewer&&players.some(x=>x.id===p.id),scoreFor:r=>(Array.isArray(r.figc_periods)&&r.figc_periods.length?figcScore(r.figc_periods):[r.goals_for,r.goals_against]).join('–'),dateFor:dateIt,toast});
- });if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='family'||page==='profile')document.querySelectorAll('[data-download-player-caricature]').forEach(button=>{const player=players.find(p=>p.id===button.dataset.downloadPlayerCaricature), viewer=me?.id;void bindCaricatureDownload(button,{sb,player,toast,authorized:()=>!!viewer&&me?.id===viewer&&vuCanDownloadPlayerPhoto(player)});});if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=m.player_ids;await loadAttendance();vuValidateCallup(ids);vuValidateTraining(ids);if(!await vuAsk(`${ids.length} convocati · ${dateIt(m.match_date)}\n${m.opponent||m.tournament_name||m.match_type}\n${m.status==='published'?'Visibile ai genitori':m.status==='scheduled'?'Pubblicazione programmata':'Bozza privata'}`,m.status==='published'?'Pubblica':'Salva'))return;delete m.player_ids;await savePlayingField(m.field_name,$('#field-maps-url')?.value);if(editing){const previous=matches.find(x=>x.id===editing);if(previous?.status==='completed')throw Error('Non puoi riprogrammare una partita già completata');if(previous?.status==='published'&&m.status!=='published')throw Error('Una convocazione già pubblicata non può tornare bozza o programmata');if(previous?.status==='published')m.published_at=previous.published_at||previous.created_at;}if(!editing)m.created_by=me.id;let result=editing?await sb.from('matches').update(m).eq('id',editing).select('id').single():vuPendingMatchId?await sb.from('matches').update(m).eq('id',vuPendingMatchId).select('id').single():await sb.from('matches').insert(m).select('id').single();if(result.error)throw result.error;if(!editing)vuPendingMatchId=result.data.id;let tournamentSaveError=null;if(m.match_type==='TORNEO'){try{await saveTournamentName(m.tournament_name)}catch(e){tournamentSaveError=e.message}}rememberOpponent(m.opponent);let opponentSaveError=null;try{await saveOpponentToSupabase(m.opponent)}catch(e){opponentSaveError=e.message}const matchId=result.data.id;const rosterSave=await sb.rpc('vu_replace_match_players',{p_match_id:matchId,p_player_ids:ids});if(rosterSave.error)throw rosterSave.error;page='callhistory';editing=null;draft=null;selected=[];vuPendingMatchId=null;
-await load();render();if(tournamentSaveError)toast(tournamentSaveError);
+ });if(page==='family'||page==='profile')document.querySelectorAll('[data-vu-profile-lift]').forEach(host=>void vuMountProfileLift(host));if(page==='family'||page==='profile')document.querySelectorAll('[data-download-player-caricature]').forEach(button=>{const player=players.find(p=>p.id===button.dataset.downloadPlayerCaricature), viewer=me?.id;void bindCaricatureDownload(button,{sb,player,toast,authorized:()=>!!viewer&&me?.id===viewer&&vuCanDownloadPlayerPhoto(player)});});if(page==='admin')bindParentsAdmin();if($('#playerformreal'))bindPlayer();if($('#matchform')){const pm=$('#vu-publish-mode'),tw=$('#vu-publish-time-wrap');if(pm&&tw)pm.addEventListener('change',()=>{tw.style.display=pm.value==='scheduled'?'':'none'});bindMatchText();vuBindStaffSelectors();vuRefreshEligibility();vuBindCopy($('#matchform'));$('#date')?.addEventListener('change',vuRefreshEligibility)}if($('#matchform'))$('#matchform').onsubmit=async e=>{e.preventDefault();if(vuMatchSaving)return;vuMatchSaving=true;
+ const form=e.currentTarget,category=$('#category'),wasDisabled=category?.disabled;
+ form.inert=true;if(category)category.disabled=true;
+ const saveButton=e.currentTarget.querySelector('button[type=submit]');if(saveButton){saveButton.disabled=true;saveButton.textContent='⏳ SALVATAGGIO IN CORSO...';}try{
+ const info=form.vuSaveInfo();
+ if(navigator.onLine===false)throw Error('Sei offline. Riprova quando torna la rete.');
+ if(info.edit&&!info.version)throw Error('Ricarica la partita dallo storico.');
+ let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=[...m.player_ids];
+ if(!await loadAttendance(vuDeadline(30000)))throw Error('Verifica presenze interrotta. Riprova.');
+ if(!form.isConnected)return;vuValidateCallup(ids);vuValidateTraining(ids);if(!await vuAsk(`${ids.length} convocati · ${dateIt(m.match_date)}\n${m.opponent||m.tournament_name||m.match_type}\n${m.status==='published'?'Visibile ai genitori':m.status==='scheduled'?'Pubblicazione programmata':'Bozza privata'}`,m.status==='published'?'Pubblica':'Salva'))return;delete m.player_ids;
+ await savePlayingField(m.field_name,$('#field-maps-url')?.value,vuDeadline(15000));
+ if(!form.isConnected)return;
+ const {data:matchId,error}=await sb.rpc('vu_save_callup_v1',{
+  p_id:info.id,p_expected:info.version,p_match:m,p_players:ids
+ }).abortSignal(vuDeadline(25000));
+ if(error?.code==='23505')throw Error('Possibile salvataggio già riuscito. Controlla lo storico prima di riprovare.');
+ if(error)throw error;
+ if(matchId!==info.id)throw Error('Conferma non ricevuta. Verifica lo storico.');
+ form.vuDone();
+ if(!form.isConnected)return;
+ void saveOpponentToSupabase(m.opponent).catch(e=>toast(e.message));
+ if(m.match_type==='TORNEO')void saveTournamentName(m.tournament_name).catch(e=>toast(e.message));
+ try{rememberOpponent(m.opponent)}catch{}
+ page='callhistory';editing=null;draft=null;selected=[];vuFormDirty=false;
+ form.replaceChildren('Convocazione salvata. Aggiornamento storico…');
+ if(!await load()){if(me)render();toast('Convocazione salvata. Aggiorna lo storico quando torna la rete.');return}
 const savedMatch=matches.find(x=>x.id===matchId);
 if(savedMatch){
  const host=$('#historydetail');
@@ -1967,7 +2104,10 @@ if(savedMatch){
   host.scrollIntoView({behavior:'smooth',block:'start'});
  }
 }
-toast(opponentSaveError||'Convocazione salvata')}catch(err){toast(err.message)}finally{vuMatchSaving=false;if(saveButton?.isConnected){saveButton.disabled=false;saveButton.textContent='💾 Salva convocazione';}}};if($('#catform'))$('#catform').onsubmit=async e=>{e.preventDefault();try{await save('categories',{name:val('catname')});toast('Categoria aggiunta')}catch(err){toast(err.message)}};if($('#new-coach-category')){const select=$('#new-coach-category'),target=$('#new-coach-selected');select.onchange=()=>{const id=select.value;if(!id)return;select.value='';if(target.querySelector('[data-newcat="'+id+'"]'))return;const c=cats.find(x=>String(x.id)===id);if(!c)return;const row=document.createElement('div');row.className='item row';row.style.cssText='justify-content:space-between;align-items:center;gap:8px';row.innerHTML='<strong>'+esc(c.name)+'</strong><span class="muted">Vedi ✓ · Convoca ✓</span><input type="checkbox" hidden checked data-newcat="'+esc(id)+'"><input type="checkbox" hidden checked data-newcall="'+esc(id)+'"><button type="button" class="btn alt sm" aria-label="Rimuovi categoria">✕</button>';row.querySelector('button').onclick=()=>row.remove();target.appendChild(row);};} if($('#userform'))$('#userform').onsubmit=async e=>{e.preventDefault();const button=$('#userform button[type=submit], #userform button.btn');button.disabled=true;try{const assignments=cats.filter(c=>document.querySelector(`[data-newcat="${c.id}"]`)?.checked||document.querySelector(`[data-newcall="${c.id}"]`)?.checked).map(c=>({category_id:c.id,can_call_up:!!document.querySelector(`[data-newcall="${c.id}"]`)?.checked}));let r=await adminCall({action:'create',username:val('newuser'),full_name:val('newname')});if(!r.temporary_password||!r.user_id)throw Error('Account creato, ma risposta incompleta: non riprovare la creazione. Usa Reset password.');$('#credential').innerHTML=`<div class="item"><strong>Credenziali da consegnare privatamente</strong><p>Utente: ${esc(r.username)}</p><p>Password temporanea: <b>${esc(r.temporary_password)}</b></p><p>Consegna subito la password al mister: non sarà mostrata nuovamente.</p></div>`;if(assignments.length){try{await adminCall({action:'set-categories',user_id:r.user_id,assignments})}catch(err){toast('Account creato, ma categorie non assegnate: '+err.message)}}users=await query('profiles');access=await query('coach_categories');toast('Account creato. Conserva la password temporanea.')}catch(err){toast(err.message)}finally{button.disabled=false}};document.querySelectorAll('[data-access]').forEach(x=>x.onchange=async()=>{const [user_id,category_id,kind]=x.dataset.access.split('|');if(users.find(u=>u.id===user_id)?.role!=='coach'){x.checked=!x.checked;return toast('I permessi admin non si modificano da questa schermata')}if(kind==='convocate'&&x.checked){const view=document.querySelector(`[data-access="${user_id}|${category_id}|view"]`);if(view)view.checked=true}if(kind==='view'&&!x.checked){const call=document.querySelector(`[data-access="${user_id}|${category_id}|convocate"]`);if(call)call.checked=false}const group=[...document.querySelectorAll('[data-access]')].filter(el=>el.dataset.access.startsWith(user_id+'|'));const assignments=cats.filter(c=>{const view=group.find(el=>el.dataset.access===`${user_id}|${c.id}|view`);const call=group.find(el=>el.dataset.access===`${user_id}|${c.id}|convocate`);return view?.checked||call?.checked}).map(c=>({category_id:c.id,can_call_up:!!group.find(el=>el.dataset.access===`${user_id}|${c.id}|convocate`)?.checked}));try{await adminCall({action:'set-categories',user_id,assignments});access=await query('coach_categories');render();toast('Permessi aggiornati')}catch(err){toast(err.message);x.checked=!x.checked}})}
+toast('Convocazione salvata')}catch(err){
+ const message=/fetch|network|abort|timeout|load failed/i.test(err.message)||!err.message?'Connessione interrotta. Verifica lo storico e riprova dalla stessa copia.':err.message;
+ form.vuError(message);toast(message)
+ }finally{vuMatchSaving=false;form.inert=false;if(category)category.disabled=wasDisabled;if(saveButton?.isConnected){saveButton.disabled=false;saveButton.textContent='💾 Salva convocazione';}}};if($('#catform'))$('#catform').onsubmit=async e=>{e.preventDefault();try{await save('categories',{name:val('catname')});toast('Categoria aggiunta')}catch(err){toast(err.message)}};if($('#new-coach-category')){const select=$('#new-coach-category'),target=$('#new-coach-selected');select.onchange=()=>{const id=select.value;if(!id)return;select.value='';if(target.querySelector('[data-newcat="'+id+'"]'))return;const c=cats.find(x=>String(x.id)===id);if(!c)return;const row=document.createElement('div');row.className='item row';row.style.cssText='justify-content:space-between;align-items:center;gap:8px';row.innerHTML='<strong>'+esc(c.name)+'</strong><span class="muted">Vedi ✓ · Convoca ✓</span><input type="checkbox" hidden checked data-newcat="'+esc(id)+'"><input type="checkbox" hidden checked data-newcall="'+esc(id)+'"><button type="button" class="btn alt sm" aria-label="Rimuovi categoria">✕</button>';row.querySelector('button').onclick=()=>row.remove();target.appendChild(row);};} if($('#userform'))$('#userform').onsubmit=async e=>{e.preventDefault();const button=$('#userform button[type=submit], #userform button.btn');button.disabled=true;try{const assignments=cats.filter(c=>document.querySelector(`[data-newcat="${c.id}"]`)?.checked||document.querySelector(`[data-newcall="${c.id}"]`)?.checked).map(c=>({category_id:c.id,can_call_up:!!document.querySelector(`[data-newcall="${c.id}"]`)?.checked}));let r=await adminCall({action:'create',username:val('newuser'),full_name:val('newname')});if(!r.temporary_password||!r.user_id)throw Error('Account creato, ma risposta incompleta: non riprovare la creazione. Usa Reset password.');$('#credential').innerHTML=`<div class="item"><strong>Credenziali da consegnare privatamente</strong><p>Utente: ${esc(r.username)}</p><p>Password temporanea: <b>${esc(r.temporary_password)}</b></p><p>Consegna subito la password al mister: non sarà mostrata nuovamente.</p></div>`;if(assignments.length){try{await adminCall({action:'set-categories',user_id:r.user_id,assignments})}catch(err){toast('Account creato, ma categorie non assegnate: '+err.message)}}users=await query('profiles');access=await query('coach_categories');toast('Account creato. Conserva la password temporanea.')}catch(err){toast(err.message)}finally{button.disabled=false}};document.querySelectorAll('[data-access]').forEach(x=>x.onchange=async()=>{const [user_id,category_id,kind]=x.dataset.access.split('|');if(users.find(u=>u.id===user_id)?.role!=='coach'){x.checked=!x.checked;return toast('I permessi admin non si modificano da questa schermata')}if(kind==='convocate'&&x.checked){const view=document.querySelector(`[data-access="${user_id}|${category_id}|view"]`);if(view)view.checked=true}if(kind==='view'&&!x.checked){const call=document.querySelector(`[data-access="${user_id}|${category_id}|convocate"]`);if(call)call.checked=false}const group=[...document.querySelectorAll('[data-access]')].filter(el=>el.dataset.access.startsWith(user_id+'|'));const assignments=cats.filter(c=>{const view=group.find(el=>el.dataset.access===`${user_id}|${c.id}|view`);const call=group.find(el=>el.dataset.access===`${user_id}|${c.id}|convocate`);return view?.checked||call?.checked}).map(c=>({category_id:c.id,can_call_up:!!group.find(el=>el.dataset.access===`${user_id}|${c.id}|convocate`)?.checked}));try{await adminCall({action:'set-categories',user_id,assignments});access=await query('coach_categories');render();toast('Permessi aggiornati')}catch(err){toast(err.message);x.checked=!x.checked}})}
 async function vuValidateUniquePlayerDocuments(current){
  const docs=[
   {label:'Codice fiscale',table:'players',column:'fiscal_code',value:val('fiscalcode')},
@@ -2999,7 +3139,6 @@ if(sb){sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){me=null;page
 
 // Quando iOS mantiene la PWA in memoria, non modificare pagina o form
 // al passaggio in background / ritorno in primo piano.
-// Se iOS termina il processo, non è possibile conservare i campi senza
-// persistenza locale (non richiesta).
+// Le convocazioni in corso si recuperano dalla copia locale dopo il login.
 
 /* Il banner automatico degli aggiornamenti è stato rimosso definitivamente. */
