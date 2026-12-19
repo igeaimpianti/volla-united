@@ -134,6 +134,24 @@
       new MutationObserver(updateInstallButton).observe(document.querySelector('#app'), { childList: true });
     })();
   </script>
-  <script type="module" src="app.js?v=20261219-convocazioni-1"></script>
+  <script>
+    // Resta operativo anche se la rete interrompe il download dei moduli.
+    (() => {
+      const splash = document.querySelector('#app > .vu-loading');
+      function offerRetry() {
+        if (!splash?.isConnected || splash.querySelector('button')) return;
+        splash.querySelector('p').textContent = 'Caricamento lento o interrotto. Verifica la connessione e riprova.';
+        const retry = document.createElement('button');
+        retry.className = 'btn';
+        retry.textContent = 'Riprova';
+        retry.onclick = () => { if (splash.isConnected) location.reload(); };
+        splash.append(retry);
+      }
+      setTimeout(offerRetry, 15000);
+      window.addEventListener('offline', offerRetry, {once:true});
+      if (!navigator.onLine) offerRetry();
+    })();
+  </script>
+  <script type="module" src="app.js?v=20261219-convocazioni-2"></script>
 </body>
 </html>
