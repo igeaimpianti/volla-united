@@ -1214,20 +1214,43 @@ const sortPlayers=(a,b)=>{
 
 const playerForm=p=>`<form id="playerformreal" class="panel"><h3>${p?'Modifica':'Nuovo'} calciatore</h3><div class="fields">${p&&me?.role==='admin'?`<div class="field"><label for="player-category">GRUPPO DEL CALCIATORE</label><select id="player-category">${cats.map(c=>`<option value="${esc(c.id)}" ${c.id===p.category_id?'selected':''}>${esc(upper(c.name))}</option>`).join('')}</select></div>`:''}${field('firstname','Nome',p?.first_name)}${field('surname','Cognome',p?.last_name)}${field('birthday','Data di nascita',p?.birth_date,'date')}${field('shirt','Numero maglia',p?.jersey_number,'number')}<div class="field"><label>Ruolo principale</label><select id="role">${roles.map(r=>`<option ${p?.primary_role===r?'selected':''}>${r}</option>`).join('')}</select></div><div class="field"><label>Ruolo secondario</label><select id="role2"><option value="">Nessuno</option>${roles.map(r=>`<option ${p?.secondary_role===r?'selected':''}>${r}</option>`).join('')}</select></div><div class="field"><label>Qualifica</label><select id="teamrole">${[['none','Calciatore'],['captain','Capitano (CAP)'],['vice','Vicecapitano (V.CAP)']].map(([v,t])=>`<option value="${v}" ${((p&&detailOf(p.id).team_role)||'none')===v?'selected':''}>${t}</option>`).join('')}</select></div>${field('identitynumber','Numero carta identità',p?detailOf(p.id).identity_number:'')}${field('figcnumber','Matricola FIGC',p?playerFigc(p):'')}${field('figccardnumber','Tessera FIGC',p?playerFigcCard(p):'')}${field('fiscalcode','Codice fiscale',p?(p.fiscal_code||p.codice_fiscale||''):'')}${p?`<div class="field"><label>Foto del calciatore</label>${photoOf(p.id)?`<img src="${esc(photoOf(p.id))}" alt="Foto profilo" style="max-height:150px;max-width:100%;object-fit:contain">`:''}<input type="file" id="playerphoto" accept="image/jpeg,image/png,image/webp"><p class="muted">La foto originale resta nel profilo riservato. Sul sito può comparire solo il ritaglio autorizzato.</p>${me?.role==='admin'&&vuRosterApprovalsReady?`<label class="muted"><input type="checkbox" id="vu-roster-public" ${vuRosterApprovals.has(p.id)?'checked':''}> Pubblica l’anteprima sul sito (autorizzazione verificata)</label>`:''}${me?.role==='admin'&&playerPhotos.some(x=>x.player_id===p.id)?'<label class="muted"><input type="checkbox" id="vu-roster-remove"> Rimuovi la foto dal profilo e dal sito</label>':''}</div>`:''}</div><div class="actions"><button class="btn">Salva calciatore</button><button type="button" class="btn alt" data-action="close-player">Annulla</button></div></form>`;
 const vuExternalLimit=5;
-let vuCrossAttendance={key:'',pending:false,counts:null};
+let vuCrossAttendance={key:'',state:'idle',counts:null};
 const vuExternalCategory=p=>p.category_name||cats.find(c=>c.id===p.category_id)?.name||'';
-function vuLoadCrossAttendance(){
- if(me?.role!=='coach')return;
- const category=currentCat,date=vuEligibilityDate(),key=me.id+':'+category+':'+date;
- if(vuCrossAttendance.key===key)return;
- const request=vuCrossAttendance={key,pending:true,counts:null};
- sb.rpc('vu_cross_callup_directory',{p_week_end:date}).then(({data,error})=>{
-  if(vuCrossAttendance!==request)return;
-  request.pending=false;
-  request.counts=!error&&data?new Map(data.map(p=>[p.id,p.training_count])):null;
-  if($('#matchform')&&currentCat===category&&vuEligibilityDate()===date)vuRefreshEligibility();
- },()=>{request.pending=false});
+function vuCrossContext(){
+ if(me?.role!=='coach'||!$('#matchform'))return null;
+ const date=vuEligibilityDate();
+ return {date,key:me.id+':'+currentCat+':'+date};
 }
+function vuLoadCrossAttendance(retry=false){
+ const context=vuCrossContext();if(!context)return;
+ const {key,date}=context;
+ if(vuCrossAttendance.key===key&&vuCrossAttendance.state!=='idle'&&(!retry||vuCrossAttendance.state!=='failed'))return;
+ const request=vuCrossAttendance={key,state:'pending',counts:null};
+ if(navigator.onLine===false){request.state='failed';return}
+ const finish=(data,error)=>{
+  if(vuCrossAttendance!==request)return;
+  if(vuCrossContext()?.key!==key){request.state='idle';return}
+  request.state=!error&&Array.isArray(data)?'ready':'failed';
+  if(request.state==='ready')request.counts=new Map(data.filter(p=>Number.isInteger(p.training_count)&&p.training_count>=0).map(p=>[p.id,p.training_count]));
+  vuRefreshEligibility();
+ };
+ Promise.resolve().then(()=>sb.rpc('vu_cross_callup_directory',{p_week_end:date})).then(({data,error})=>finish(data,error),error=>finish(null,error));
+}
+function vuCrossRetryButton(external){
+ let button=$('#vu-retry-cross-attendance');
+ if(!button){
+  button=document.createElement('button');button.type='button';button.id='vu-retry-cross-attendance';button.className='btn alt sm';
+  button.textContent='Riprova a caricare le presenze degli altri gruppi';
+  button.onclick=()=>{vuLoadCrossAttendance(true);vuCrossRetryButton(external)};
+  external.after(button);
+ }
+ button.hidden=vuCrossContext()?.key!==vuCrossAttendance.key||vuCrossAttendance.state!=='failed';
+}
+window.addEventListener('online',()=>{
+ if(vuCrossContext()?.key!==vuCrossAttendance.key||vuCrossAttendance.state!=='failed')return;
+ vuLoadCrossAttendance(true);
+ const external=$('#vu-external-players');if(external)vuCrossRetryButton(external);
+});
 const vuExternalPlayers=()=>players.filter(p=>p.category_id!==currentCat&&p.active!==false).sort(sortPlayers);
 const vuExternalCount=()=>selected.filter(id=>players.some(p=>p.id===id&&p.category_id!==currentCat)).length;
 function vuValidateCallup(ids){
@@ -1320,7 +1343,7 @@ function vuRefreshEligibility(){
  const host=$('#vu-callup-players');if(!host)return;
  vuLoadCrossAttendance();
  host.innerHTML=players.filter(p=>p.category_id===currentCat).sort(sortPlayers).map(p=>vuEligibilityRow(p)).join('')||'<p class="empty">Inserisci prima i calciatori della categoria.</p>';
- const external=$('#vu-external-players');if(external)vuRenderExternal(external);vuUpdateRoster();
+ const external=$('#vu-external-players');if(external){vuRenderExternal(external);if(me?.role==='coach')vuCrossRetryButton(external)}vuUpdateRoster();
  const week=vuEligibilityScope();$('#vu-training-week').textContent=week?`MINIMO 2 PRESENZE · SETTIMANA ${dateIt(week.start)} – ${dateIt(week.end)} · SOLO ALLENAMENTI GIÀ SVOLTI`:'SELEZIONA LA DATA DELLA PARTITA';
  host.closest('form').querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{
   const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);
