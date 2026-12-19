@@ -1245,6 +1245,7 @@ function vuCrossRetryButton(external){
   external.after(button);
  }
  button.hidden=vuCrossContext()?.key!==vuCrossAttendance.key||vuCrossAttendance.state!=='failed';
+ button.style.display=button.hidden?'none':'';
 }
 window.addEventListener('online',()=>{
  if(vuCrossContext()?.key!==vuCrossAttendance.key||vuCrossAttendance.state!=='failed')return;
