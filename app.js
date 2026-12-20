@@ -3268,15 +3268,17 @@ function tlShortcut(){
  document.getElementById('tlResume')?.remove();
  if(tlOpen||!me||!['admin','coach'].includes(me.role))return;
  const m=tlCurrent();if(!m)return;
- const p=tlLoad(tlLastKey);
  const btn=document.createElement('button');btn.id='tlResume';btn.type='button';
  btn.style.cssText='position:fixed;z-index:1050;right:14px;bottom:calc(86px + env(safe-area-inset-bottom));border:1px solid #ee6b7b;border-radius:22px;padding:12px 17px;color:white;background:#9c0b21;box-shadow:0 6px 20px #0005;font:700 14px system-ui';
  btn.onclick=()=>void tlField(m);document.body.append(btn);
+ let timer=null;
  function refresh(){
-  if(!btn.isConnected)return;
-  const elapsed=p.status==='setup'?0:tlSecs(p)-p.origin;
+  if(!btn.isConnected){if(timer)clearTimeout(timer);return}
+  const p=tlLoad(tlLastKey);
+  if(!p||p.id!==m.id||p.owner!==me?.id||Date.now()>p.until||tlOpen){btn.remove();return}
+  const elapsed=p.status==='setup'?0:Math.max(0,tlSecs(p)-p.origin);
   btn.textContent='Riprendi campo · '+p.score.join('–')+' · '+p.period+'° '+tlClock(elapsed);
-  setTimeout(refresh,500)
+  timer=setTimeout(refresh,document.hidden?2000:500)
  }
  refresh()
 }
