@@ -139,6 +139,22 @@
     // Resta operativo anche se la rete interrompe il download dei moduli.
     (() => {
       const splash = document.querySelector('#app > .vu-loading');
+      try {
+        const last=JSON.parse(localStorage.getItem('vu:field:current'));
+        if(last?.until>Date.now()&&Array.isArray(last.score)&&!/[?&](notification|player|vu_match|notifications)=/.test(location.search)){
+          const live=document.createElement('div');
+          live.style.cssText='text-align:center;line-height:1.55;font:700 19px system-ui;color:#fff';
+          live.setAttribute('aria-live','off');
+          splash.querySelector('p').before(live);
+          const paint=()=>{
+            if(!live.isConnected)return;
+            const elapsed=last.status==='setup'?0:last.base-last.origin+(last.start==null?0:Math.max(0,Math.floor((Date.now()-last.start)/1000)));
+            live.textContent='Volla '+last.score.join(' – ')+' Avv. · '+last.period+'° · '+Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0')+({paused:' · Pausa',setup:' · Intervallo'}[last.status]||'');
+            setTimeout(paint,500);
+          };
+          paint();
+        }
+      } catch {}
       function offerRetry() {
         if (!splash?.isConnected || splash.querySelector('button')) return;
         splash.querySelector('p').textContent = 'Caricamento lento o interrotto. Verifica la connessione e riprova.';
@@ -153,6 +169,6 @@
       if (!navigator.onLine) offerRetry();
     })();
   </script>
-  <script type="module" src="app.js?v=20261220-campo2"></script>
+  <script type="module" src="app.js?v=20261220-ripresa1"></script>
 </body>
 </html>
