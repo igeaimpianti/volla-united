@@ -688,3 +688,17 @@ main.login{min-height:100svh;background:linear-gradient(116deg,transparent 58%,#
 .va-modal .va-gallery-layer>.va-gallery-sealed{padding:0;border:none;background:none;border-radius:8px}
 
 .va-thumb canvas.va-team-thumb{object-fit:contain;background:#151317}
+
+/* Live family broadcast graphic. The tabellone remains outside this card. */
+.vuGoalOverlay{position:relative;isolation:isolate;width:min(78%,14rem);margin:.65rem auto .85rem;color:#fff4f3;text-align:center;animation:vuGoalEnter .24s ease-out both}
+.vuGoalHero{position:relative;height:clamp(7.5rem,42vw,10rem);overflow:hidden}
+.vuGoalHero::before{content:"";position:absolute;inset:12% 0 0;background:linear-gradient(150deg,#38101f25,#981333a0),repeating-linear-gradient(128deg,transparent 0 25px,#ed3e5942 26px 28px,transparent 29px 42px);clip-path:polygon(0 0,87% 0,100% 20%,100% 100%,0 100%)}
+.vuGoalPortrait{position:absolute;top:0;left:50%;width:79%;height:auto;transform:translateX(-50%);mask-image:linear-gradient(#000 45%,transparent 100%)}
+.vuGoalFallback{position:absolute;inset:16% 0 0;margin:0 auto;width:30%;height:65%;object-fit:contain}
+.vuGoalNumber{position:absolute;right:5%;top:12%;color:#ffd181;font-size:clamp(1.7rem,9vw,2.65rem);font-weight:900;line-height:1;text-shadow:0 2px 6px #39101e}
+.vuGoalResult{position:relative;margin:-2.2rem 0 0;padding:1.55rem .6rem .5rem;background:linear-gradient(180deg,transparent,#3b0a1a 33%,#5a1025);clip-path:polygon(0 0,100% 0,100% 81%,88% 100%,12% 100%,0 81%);border-bottom:1px solid #d44156}
+.vuGoalResult>b{display:block;font-weight:850;font-size:clamp(.85rem,4vw,1.08rem);letter-spacing:.07em;text-transform:uppercase;overflow-wrap:anywhere;line-height:1.14}
+.vuGoalResult>strong{display:block;font-weight:900;font-size:clamp(2rem,11vw,3.55rem);line-height:1.05;font-variant-numeric:tabular-nums}
+.vuGoalResult i{color:#efadb7;font-style:normal;padding:0 .14em}
+@keyframes vuGoalEnter{from{opacity:0;transform:translateY(.45rem)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.vuGoalOverlay{animation:none}}

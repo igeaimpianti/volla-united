@@ -2793,13 +2793,81 @@ let vuLiveTimer=null,vuLivePoll=null,vuLiveData=null,vuLiveMatchId=null,vuLiveBu
 let vuLiveEpoch=0,vuLiveSignature='',vuLiveFailed=false,vuLiveLastRead=0;
 let vuLiveFamilyRows=[],vuLiveSiblingSignature='';
 let vuLivePinned=null,vuLiveNoticeEpoch=0;
+let vuLiveGoalSeen=null,vuLiveGoalCard=null,vuLiveGoalTimer=null,vuLiveGoalQueue=[];
+function vuLiveGoalClear(){
+ clearTimeout(vuLiveGoalTimer);vuLiveGoalTimer=null;vuLiveGoalCard=null;vuLiveGoalQueue=[];
+}
+function vuLiveGoalAdvance(){
+ clearTimeout(vuLiveGoalTimer);vuLiveGoalTimer=null;
+ vuLiveGoalCard=vuLiveGoalQueue.shift()||null;
+ if(vuLiveGoalCard)vuLiveGoalTimer=setTimeout(()=>{vuLiveGoalAdvance();vuLiveGoalPaint()},7500);
+}
+function vuLiveGoalEvents(g){
+ let home=0,away=0;
+ return (g?.events||[]).flatMap((e,index)=>{
+  if(e.kind==='against')away++;
+  if(e.kind!=='goal')return [];
+  home++;
+  return [{key:JSON.stringify([index,e.period,e.t,e.scorer||'']),index,score:[home,away],scorer:e.scorer}];
+ });
+}
+function vuLiveGoalObserve(data,now=Date.now()){
+ if(vuLiveFailed)return;
+ const games=data?.games||[],g=games.at(-1),match=data?.match_id;
+ if(!match||!g||!['run','paused','setup'].includes(g.status)){
+  vuLiveGoalSeen=null;vuLiveGoalClear();return;
+ }
+ const scope=JSON.stringify([match,games.length,g.phase,g.name]);
+ const events=vuLiveGoalEvents(g),keys=new Set(events.map(e=>e.key)),previous=vuLiveGoalSeen;
+ vuLiveGoalSeen={scope,keys,at:now};
+ if(!previous||previous.scope!==scope||now-previous.at>16000){vuLiveGoalClear();return;}
+ vuLiveGoalQueue=vuLiveGoalQueue.filter(card=>keys.has(card.key));
+ if(vuLiveGoalCard&&!keys.has(vuLiveGoalCard.key))vuLiveGoalAdvance();
+ const goals=events.filter(e=>!previous.keys.has(e.key));
+ if(!goals.length)return;
+ const epoch=vuLiveEpoch,viewer=me?.id,child=activeChild;
+ for(const goal of goals){
+  const card={...goal,scope,surname:goal.scorer?'':'Autogol',number:null,portrait:null};
+  vuLiveGoalQueue.push(card);
+  if(!Number.isInteger(data.rev))continue;
+  void (async()=>{
+   try{
+    const {data:details,error}=await sb.rpc('vu_parent_live_goal_card',{child_in:child,match_in:match,rev_in:data.rev,event_in:goal.index});
+    if(error||!details||epoch!==vuLiveEpoch||viewer!==me?.id||child!==activeChild||
+       (vuLiveGoalCard!==card&&!vuLiveGoalQueue.includes(card)))return;
+    card.surname=String(details.surname||card.surname);
+    card.number=Number.isInteger(details.number)&&details.number>=0&&details.number<=999?details.number:null;
+    card.portrait=typeof details.portrait==='string'&&/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(details.portrait)?details.portrait:null;
+    if(vuLiveGoalCard===card)vuLiveGoalPaint();
+   }catch{ /* Keep the scoreboard and fallback if the portrait is unavailable. */ }
+  })();
+ }
+ if(!vuLiveGoalCard)vuLiveGoalAdvance();
+}
+function vuLiveGoalMarkup(card){
+ return '<figure class="vuGoalOverlay" data-vu-goal-card role="status" aria-label="'+esc('Gol Volla United: '+(card.surname||card.scorer||'')+', '+card.score.join(' a '))+'">'
+  +'<div class="vuGoalHero">'+(card.portrait?'<img class="vuGoalPortrait" alt="" src="'+card.portrait+'">':'<img class="vuGoalFallback" alt="" src="./logo.png">')
+  +(card.number!==null?'<b class="vuGoalNumber">'+card.number+'</b>':'')+'</div>'
+  +'<figcaption class="vuGoalResult"><b>'+esc(card.surname)+'</b><strong>'+card.score[0]+'<i>−</i>'+card.score[1]+'</strong></figcaption></figure>';
+}
+function vuLiveGoalPaint(preserve){
+ const slot=document.getElementById('vu-live-goal-slot');
+ if(!slot)return;
+ if(!vuLiveGoalCard){slot.replaceChildren();return;}
+ const card=vuLiveGoalCard,stamp=JSON.stringify([card.scope,card.key,card.surname,card.number,!!card.portrait]);
+ const current=slot.firstElementChild||preserve;
+ if(current?.dataset.vuGoalStamp===stamp){if(current.parentNode!==slot)slot.append(current);return;}
+ slot.innerHTML=vuLiveGoalMarkup(card);
+ slot.firstElementChild.dataset.vuGoalStamp=stamp;
+}
+
 function vuLiveStop(){
  clearInterval(vuLiveTimer);clearTimeout(vuLivePoll);
  document.removeEventListener('visibilitychange',vuLiveOnVisible);
  window.removeEventListener('online',vuLiveOnVisible);
  vuLiveTimer=null;vuLivePoll=null;vuLiveData=null;vuLiveMatchId=null;vuLiveBusy=false;
  vuLiveEpoch++;vuLiveSignature='';vuLiveFailed=false;vuLiveLastRead=0;
- vuLiveFamilyRows=[];vuLiveSiblingSignature='';
+ vuLiveFamilyRows=[];vuLiveSiblingSignature='';vuLiveGoalSeen=null;vuLiveGoalClear();
 }
 function vuLiveOnVisible(){if(!document.hidden){vuLiveTick();void vuLiveRefresh()}}
 function vuLiveClock(n){n=Math.max(0,Math.floor(Number(n)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
@@ -2837,7 +2905,7 @@ async function vuLiveRefresh(){
   vuLiveMatchId=vuLiveData?.match_id||null;
   vuLiveFailed=false;vuLiveLastRead=Date.now();
  }catch(e){if(epoch===vuLiveEpoch)vuLiveFailed=true}
- finally{if(epoch===vuLiveEpoch){vuLiveBusy=false;vuDrawSiblingLives();vuLiveDraw();vuLiveSchedule()}}
+ finally{if(epoch===vuLiveEpoch){vuLiveBusy=false;vuDrawSiblingLives();vuLiveGoalObserve(vuLiveData);vuLiveDraw();vuLiveSchedule()}}
 }
 async function vuOpenLiveStart(matchId){
  if(!matchId||me?.role!=='parent')return false;
@@ -2952,7 +3020,7 @@ function vuLiveDraw(){
  let n=host.querySelector('#vu-live-panel');
  if(!n){host.innerHTML=vuLiveCard();host.hidden=false;vuLiveSignature='';n=host.querySelector('#vu-live-panel');}
  const signature=JSON.stringify([vuLiveMatchId,vuLiveFailed,vuLiveData]);
- if(signature===vuLiveSignature){vuLiveTick();return}
+ if(signature===vuLiveSignature){vuLiveTick();vuLiveGoalPaint();return}
  vuLiveSignature=signature;
  const type=String(vuLiveData?.match_type||'').trim();
  const category=String(vuLiveData?.category||'').trim();
@@ -2961,6 +3029,7 @@ function vuLiveDraw(){
  const timeline=vuLiveTimeline(g,opponent);
  const info=[category,type].filter(Boolean).map(esc).join(' · ');
  const connection=vuLiveFailed?'<p class="vuLiveHint vuLiveConnection" role="status">Connessione interrotta. '+(g?'Vedi l’ultimo aggiornamento ricevuto.':'Nuovo tentativo in corso.')+'</p>':'';
+ const previousGoal=n.querySelector?.('[data-vu-goal-card]');
  n.innerHTML=`<article class="vuLiveScore vuLiveScore--${state}">
   <div class="vuLiveMeta"><span class="vuLiveState" role="status"><i aria-hidden="true"></i>${label}</span>${info?'<small>'+info+'</small>':''}</div>
   <div class="vuLiveTeams">
@@ -2970,8 +3039,9 @@ function vuLiveDraw(){
    <div class="vuLiveTeam">${vuLiveOpponentBadge(opponent)}<b>${esc(opponent)}</b></div>
   </div>
  </article>${connection}
+ <div id="vu-live-goal-slot"></div>
  <section class="vuLiveChronicle"><h3>Cronaca</h3><p class="vuLiveQuiet" data-live-quiet hidden></p>${timeline?'<ol>'+timeline+'</ol>':'<p class="vuLiveHint">'+(g?'Gli eventi compariranno qui.':'La diretta parte quando il mister avvia il cronometro.')+'</p>'}</section>`;
- vuLiveTick();
+ vuLiveGoalPaint(previousGoal);vuLiveTick();
 }
 function vuLiveMount(){
  vuLiveStop();if(me?.role!=='parent'||!activeChild||!document.getElementById('vu-family-live'))return;
