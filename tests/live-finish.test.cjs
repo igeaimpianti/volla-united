@@ -17,6 +17,14 @@ const board=(period,n,tour=false)=>{
 (async()=>{
  board(1,2);await hit('end');assert.equal(ctx.g.status,'setup');assert.equal(ctx.s.data.final_requested,undefined);
  board(2,2,true);await hit('end');assert.equal(ctx.g.status,'done');assert.equal(ctx.s.data.final_requested,undefined);
+ ctx.figc=true;ctx.figcScore=()=>[2,1];
+ board(3,3);await hit('end');assert.equal(ctx.s.data.final_requested,true);
+ board(3,3);ctx.confirm=()=>false;await hit('fourth');assert.equal(ctx.g.status,'run');assert.equal(ctx.saved,0);
+ ctx.confirm=()=>true;await hit('fourth');assert.equal(ctx.g.status,'setup');assert.equal(ctx.g.period,4);assert.equal(ctx.g.n,4);assert.equal(ctx.g.events.at(-1).period,3);assert.equal(ctx.s.data.final_requested,undefined);
+ ctx.ids=['a','b'];await hit('start');assert.equal(ctx.g.status,'run');await hit('end');assert.equal(ctx.s.data.final_requested,true);assert.equal(ctx.g.events.at(-1).period,4);
+ board(3,4);await hit('end');assert.equal(ctx.g.period,4);assert.equal(ctx.s.data.final_requested,undefined);
+ board(3,3,true);await hit('fourth');assert.equal(ctx.saved,0);
+ ctx.figc=false;board(3,3);await hit('fourth');assert.equal(ctx.saved,0);
  board(2,2);await hit('end');assert.equal(ctx.g.status,'done');assert.equal(ctx.s.data.final_requested,true);assert.equal(ctx.saved,1);
  let calls=0;
  ctx.sb={rpc:async(name,body)=>{

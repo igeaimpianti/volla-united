@@ -3653,6 +3653,7 @@ async function tlField(m){
   tlRemember(s);
   const games=s.data.games,g=game(),r=g&&tlReplay(g),setup=g?.status==='setup',done=g?.status==='done',run=g?.status==='run';
   const btn=tlButton,tot=tlTotals(s.data);
+  const fourth=figc&&!tour&&g?.period===3&&g.n===3;
   const title=closed?'Archivio':tour?'Torneo':'Bordocampo';
   let html=`<header><div><small>${title.toUpperCase()} · ${esc(dateIt(m.match_date))}</small><h2>${esc(tlLabel(m))}</h2></div>${btn('exit','Chiudi')}</header>
    <div class="tlSync"><span data-state role="status"></span>${btn('sync','Verifica')}</div>`;
@@ -3671,7 +3672,7 @@ async function tlField(m){
    }else if(!closed&&!done){
     if(mode==='goal')html+='<h3>Chi ha segnato?</h3><div class="tlGrid">'+r.line.map(id=>btn('goal:'+id,tlName(id))).join('')+btn('goal:','Autogol avversario')+btn('cancel','Annulla')+'</div>';
     else if(mode==='sub')html+=`<label>Esce<select id="tlOut">${opts(r.line)}</select></label><label>Entra<select id="tlIn">${opts(ids.filter(id=>!r.line.includes(id)))}</select></label>${btn('swap','Conferma cambio',true)} ${btn('cancel','Annulla')}`;
-    else html+='<div class="tlGrid">'+btn('scorer','+ Gol Volla',true)+btn('against','+ Gol avversario')+btn('sub','Sostituzione')+btn('pause',run?'Pausa':'Riprendi')+'</div>'+btn('end',!tour&&g.period===g.n?'Fine partita':'Fine '+g.period+'° tempo',true);
+    else html+='<div class="tlGrid">'+btn('scorer','+ Gol Volla',true)+btn('against','+ Gol avversario')+btn('sub','Sostituzione')+btn('pause',run?'Pausa':'Riprendi')+'</div>'+btn('end',!tour&&g.period===g.n?'Fine partita':'Fine '+g.period+'° tempo',true)+(fourth?btn('fourth','Gioca 4° tempo'):'');
    }else if(!closed&&done){
     html+=s.data.final_requested?'<p class="tlItem">Finale in attesa di pubblicazione. Alla connessione il risultato verrà salvato nello storico.</p>':
      '<div class="tlGrid">'+(tour?btn('new','+ Prossima gara'):'')+btn('finish',tour?'Chiudi torneo':'Pubblica risultato',true)+'</div>';
@@ -3740,11 +3741,16 @@ async function tlField(m){
    event('start',{ids:[...g.line]});g.start=Date.now();g.status='run'
   }else if(k==='pause'){
    if(g.start){g.base=t;g.start=null;g.status='paused'}else{g.start=Date.now();g.status='run'}
-  }else if(k==='end'){
-   const last=g.period===g.n, finish=!tour&&last;
+  }else if(k==='end'||k==='fourth'){
+   if(!g||!['run','paused'].includes(g.status)||mode)return;
+   const fourth=k==='fourth';
+   if(fourth&&(!figc||tour||g.period!==3||g.n!==3))return;
+   const last=!fourth&&g.period===g.n, finish=!tour&&last;
    if(!confirm(finish?'Finire la partita ('+(figc?figcScore(r.periods):r.score).join('–')+')? Il risultato sarà salvato e le famiglie avvisate.':
+    fourth?'Chiudere il 3° tempo e preparare il 4° senza pubblicare il risultato?':
     'Chiudere il '+g.period+'° tempo a '+tlClock(t-(g.events.find(e=>e.kind==='start'&&e.period===g.period)?.t||0))+'?'))return;
    event('end');g.base=t;g.start=null;g.line=r.line;
+   if(fourth)g.n=4;
    if(last)g.status='done';else{g.period++;g.status='setup'}
    if(finish){s.data.final_requested=true;undo=null;save();return;}
   }else if(k==='swap'){
