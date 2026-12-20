@@ -1002,6 +1002,32 @@ async function vuReviewPlayerRequest(id,approve){if(me?.role!=='admin')return;co
 
 const vuDashDate=d=>d?new Date(d+'T12:00:00'):null;
 const vuDashToday=()=>vuRomeToday();
+function vuDashWeekStart(today=vuDashToday()){
+ const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);
+}
+function vuDashOpenEntry(kind,id){
+ if(page!=='home'||!['admin','coach'].includes(me?.role))return;
+ const ids=permitted();
+ if(kind==='match'){
+  const m=matches.find(x=>x.id===id&&x.status==='completed'&&ids.includes(x.category_id));if(!m)return;
+  currentCat=m.category_id;page='history';render();return act('view-match',m.id);
+ }
+ if(kind==='session'){
+  const x=sessions.find(x=>x.id===id&&ids.includes(x.category_id));if(!x)return;
+  currentCat=x.category_id;attendanceDate=x.training_date;attendanceFrom=vuDashWeekStart();attendanceTo=vuDashToday();attendancePlayer='';
+  page='attendance';render();document.getElementById('training-date')?.scrollIntoView({block:'center'});return;
+ }
+ if(kind==='category'&&ids.includes(id)&&cats.some(c=>c.id===id)){
+  currentCat=id;page='players';render();window.scrollTo(0,0);
+ }
+}
+function vuDashEntryButton(style,kind,id,title,sub,right=''){
+ return `<button type="button" class="${style} vu-dash-entry" data-dash-entry="${kind}" data-dash-id="${esc(id)}"><span class="vu-dash-entry-label"><strong>${esc(title)}</strong><small>${esc(sub)}</small></span>${right?`<b>${esc(right)}</b>`:''}<span class="vu-dash-chevron" aria-hidden="true">›</span></button>`;
+}
+function vuDashBindEntries(root,close=()=>{}){
+ root.querySelectorAll('[data-dash-entry]').forEach(b=>b.onclick=()=>{const {dashEntry,dashId}=b.dataset;close();void vuDashOpenEntry(dashEntry,dashId);});
+}
+
 const vuDashScore=m=>isFigc(m)&&Array.isArray(m.figc_periods)&&m.figc_periods.length?figcScore(m.figc_periods):[Number(m.goals_for),Number(m.goals_against)];
 function vuCalendarDashboardAll(){
  const existing=vuCalendarFixtures.slice();
@@ -1029,8 +1055,7 @@ function vuDashHome(){
  const draws=normal.filter(m=>vuDashScore(m)[0]===vuDashScore(m)[1]).length;
  const losses=normal.filter(m=>vuDashScore(m)[0]<vuDashScore(m)[1]).length;
  const registered=players.filter(p=>ids.includes(p.category_id)&&p.active!==false).length;
- const thisWeekStart=new Date();thisWeekStart.setHours(0,0,0,0);thisWeekStart.setDate(thisWeekStart.getDate()-((thisWeekStart.getDay()+6)%7));
- const weekKey=thisWeekStart.toLocaleDateString('en-CA');
+ const weekKey=vuDashWeekStart(today);
  const weekSessions=sessions.filter(x=>ids.includes(x.category_id)&&x.training_date>=weekKey&&x.training_date<=today);
  const sessionIds=new Set(weekSessions.map(x=>x.id));
  const weekAttendance=attendance.filter(x=>sessionIds.has(x.session_id));
@@ -1058,10 +1083,10 @@ function vuDashHome(){
  ${next?`<section class="vu-dash-feature">${vuClock(next)}<div class="vu-dash-tag">${esc(catName(next.category_id))} · ${esc(upper(next.match_type||'PARTITA'))}</div><div class="vu-dash-opponent">${esc(upper(isTournament(next)?next.tournament_name||'TORNEO':next.opponent||'AVVERSARIO DA DEFINIRE'))}</div><div class="vu-dash-meta">📅 ${esc(dateIt(next.match_date))} · ⏰ ${esc((next.kick_off_time||'').slice(0,5)||'DA DEFINIRE')}</div><div class="vu-dash-meta">🏟️ ${esc(upper(next.field_name||'CAMPO DA DEFINIRE'))}</div><button class="vu-dash-link" data-page="callhistory">APRI CONVOCAZIONI →</button></section>`:`<section class="vu-dash-feature"><div class="vu-dash-opponent">NESSUNA PARTITA IN PROGRAMMA</div><div class="vu-dash-meta">LE PROSSIME CONVOCAZIONI APPARIRANNO QUI.</div><button class="vu-dash-link" data-page="matches">CREA CONVOCAZIONE →</button></section>`}
 
  <div class="vu-dash-heading"><h2>RIEPILOGO SETTIMANALE</h2></div>
- <section class="vu-dash-panel"><div class="vu-dash-trio"><div><strong>${weekMatches.length}</strong><span>PARTITE</span></div><div><strong>${weekMatches.filter(m=>!isTournament(m)&&vuDashScore(m)[0]>vuDashScore(m)[1]).length}</strong><span>VITTORIE</span></div><div><strong>${weekSessions.length}</strong><span>ALLENAMENTI</span></div></div><div class="vu-dash-footnote">${weekPct===null?'NESSUNA PRESENZA REGISTRATA QUESTA SETTIMANA':'PRESENZA MEDIA REGISTRATA: '+weekPct+'%'}</div></section>
- <div class="vu-dash-heading"><h2>ULTIMI RISULTATI</h2></div><section class="vu-dash-panel">${normal.slice(0,4).map(m=>`<div class="vu-dash-result"><div><strong>${esc(upper(vuAtHome(m)?'VOLLA UNITED – '+(m.opponent||'AVVERSARIO'):(m.opponent||'AVVERSARIO')+' – VOLLA UNITED'))}</strong><small>${esc(catName(m.category_id))} · ${esc(dateIt(m.match_date))}</small></div><b>${esc((vuAtHome(m)?vuDashScore(m):[...vuDashScore(m)].reverse()).join(' – '))}</b></div>`).join('')||'<div class="vu-dash-empty">NESSUN RISULTATO ANCORA REGISTRATO</div>'}<button class="vu-dash-link" data-page="history">VEDI STORICO COMPLETO →</button></section>
- <div class="vu-dash-heading"><h2>ULTIMI PIAZZAMENTI TORNEI</h2></div><section class="vu-dash-panel">${tournaments.slice(0,5).map(m=>`<div class="vu-dash-result"><div><strong>${esc(upper(m.tournament_name||'TORNEO'))}</strong><small>${esc(catName(m.category_id))} · ${esc(dateIt(m.match_date))}</small></div><b>${esc(m.tournament_position?`${m.tournament_position}° POSTO${m.tournament_band?` · ${upper(m.tournament_band)}`:''}`:'PIAZZAMENTO NON DISPONIBILE')}</b></div>`).join('')||'<div class="vu-dash-empty">NESSUN TORNEO CONCLUSO</div>'}<button class="vu-dash-link" data-page="history">VEDI STORICO TORNEI →</button></section>
- <div class="vu-dash-heading"><h2>${admin?'TUTTE LE CATEGORIE':'LE TUE CATEGORIE'}</h2></div><section class="vu-dash-panel">${cats.filter(c=>ids.includes(c.id)).map(c=>`<div class="vu-dash-category"><div><strong>${esc(upper(c.name))}</strong><small>${players.filter(p=>p.category_id===c.id&&p.active!==false).length} CALCIATORI · ${allowed(c.id,'convocate')?'PUOI CONVOCARE':'SOLO VISUALIZZAZIONE'}</small></div></div>`).join('')||'<div class="vu-dash-empty">NESSUNA CATEGORIA ASSEGNATA</div>'}</section>
+ <section class="vu-dash-panel"><div class="vu-dash-trio">${[[weekMatches.length,'PARTITE','week-matches'],[weekMatches.filter(m=>vuDashScore(m)[0]>vuDashScore(m)[1]).length,'VITTORIE','week-wins'],[weekSessions.length,'ALLENAMENTI','week-training']].map(([n,t,k])=>`<button type="button" class="vu-dash-metric" data-dash-detail="${k}"><strong>${n}</strong><span>${t} <i aria-hidden="true">›</i></span></button>`).join('')}</div><button type="button" class="vu-dash-footnote vu-dash-presence" data-dash-detail="attendance">${weekPct===null?'NESSUNA PRESENZA REGISTRATA QUESTA SETTIMANA':'PRESENZA MEDIA REGISTRATA: '+weekPct+'%'} <span aria-hidden="true">›</span></button></section>
+ <div class="vu-dash-heading"><h2>ULTIMI RISULTATI</h2></div><section class="vu-dash-panel">${normal.slice(0,4).map(m=>vuDashEntryButton('vu-dash-result','match',m.id,upper(vuAtHome(m)?'VOLLA UNITED – '+(m.opponent||'AVVERSARIO'):(m.opponent||'AVVERSARIO')+' – VOLLA UNITED'),catName(m.category_id)+' · '+dateIt(m.match_date),(vuAtHome(m)?vuDashScore(m):[...vuDashScore(m)].reverse()).join(' – '))).join('')||'<div class="vu-dash-empty">NESSUN RISULTATO ANCORA REGISTRATO</div>'}<button type="button" class="vu-dash-link" data-dash-detail="matches">VEDI STORICO COMPLETO →</button></section>
+ <div class="vu-dash-heading"><h2>ULTIMI PIAZZAMENTI TORNEI</h2></div><section class="vu-dash-panel">${tournaments.slice(0,5).map(m=>vuDashEntryButton('vu-dash-result','match',m.id,upper(m.tournament_name||'TORNEO'),catName(m.category_id)+' · '+dateIt(m.match_date),m.tournament_position?`${m.tournament_position}° POSTO${m.tournament_band?` · ${upper(m.tournament_band)}`:''}`:'PIAZZAMENTO NON DISPONIBILE')).join('')||'<div class="vu-dash-empty">NESSUN TORNEO CONCLUSO</div>'}<button type="button" class="vu-dash-link" data-dash-detail="tournaments">VEDI STORICO TORNEI →</button></section>
+ <div class="vu-dash-heading"><h2>${admin?'TUTTE LE CATEGORIE':'LE TUE CATEGORIE'}</h2></div><section class="vu-dash-panel">${cats.filter(c=>ids.includes(c.id)).map(c=>vuDashEntryButton('vu-dash-category','category',c.id,upper(c.name),players.filter(p=>p.category_id===c.id&&p.active!==false).length+' CALCIATORI · '+(allowed(c.id,'convocate')?'PUOI CONVOCARE':'SOLO VISUALIZZAZIONE'))).join('')||'<div class="vu-dash-empty">NESSUNA CATEGORIA ASSEGNATA</div>'}</section>
  <div class="vu-dash-footnote">RISULTATI FIGC CALCOLATI PER TEMPI · TORNEI E PIAZZAMENTI SEPARATI DALLE STATISTICHE PARTITE.</div>
  <div id="vu-dash-detail-host"></div></div>`;
 }
@@ -1099,18 +1124,30 @@ const vuDashStyles=`<style id="vu-dashboard-style">
 .vu-dash-result>b{font-size:14px;text-align:right;max-width:48%;overflow-wrap:anywhere}
 .vu-dash-empty{font-size:12px;color:#d7b0bc;padding:10px 0}
 .vu-roster-group{border:1px solid #744052;border-radius:12px;margin:10px 0;overflow:hidden;background:#2b1923}.vu-roster-group>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 12px;cursor:pointer;font-size:13px;font-weight:800;list-style:none}.vu-roster-group>summary::-webkit-details-marker{display:none}.vu-roster-group>summary span{font-size:10px;color:#f0b4c4;white-space:nowrap}.vu-roster-group[open]>summary{background:#512538}.vu-roster-members{padding:0 12px 8px}.vu-detail-overlay{position:fixed;inset:0;z-index:99999;background:#000d;display:flex;align-items:center;justify-content:center;padding:14px}.vu-detail-dialog{background:#21151d;border:1px solid #9e4656;border-radius:18px;width:min(100%,600px);max-height:90dvh;display:flex;flex-direction:column;padding:15px;color:#fff}.vu-detail-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.vu-detail-head button{background:#80304a;color:white;border:0;border-radius:8px;padding:10px}.vu-detail-scroll{overflow-y:auto;min-height:0;flex:1}.vu-detail-overlay{overscroll-behavior:contain;touch-action:none}.vu-detail-dialog{overscroll-behavior:contain;touch-action:pan-y}.vu-detail-scroll{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.vu-player-search{position:sticky;top:0;z-index:2;background:#21151d;padding:10px 2px 14px;display:grid;gap:7px}.vu-player-search label{font-size:12px;font-weight:850;color:#f3b4c7}.vu-player-search input{width:100%;min-height:48px;border:1px solid #94485f;border-radius:12px;background:#33202a;color:white;padding:12px;font-size:16px}.vu-player-search small{color:#cb9eaf;font-size:11px}.vu-player-search-results[hidden],#vu-player-category-list[hidden]{display:none!important}.vu-detail-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #603547;padding:12px 3px}.vu-detail-row strong,.vu-detail-row small{display:block}.vu-detail-row small{font-size:10px;color:#d6aab8;margin-top:4px}.vu-detail-row b{font-size:13px}.vu-detail-player{background:transparent;border:0;color:#fff;text-align:left;width:100%;cursor:pointer}.vu-detail-summary{padding:12px;background:#4a2635;border-radius:10px;margin:8px 0}@media(max-width:360px){.vu-dash-hero img{width:55px;height:55px}.vu-dash-actions b{font-size:9px}}
+
+.vu-dash-metric,.vu-dash-presence,.vu-dash-entry{font:inherit;color:inherit;cursor:pointer;background:transparent}
+.vu-dash-metric{display:grid;place-items:center;gap:4px;padding:8px 2px;border:1px solid #e3a8b32c;border-radius:10px;min-height:60px}
+.vu-dash-metric i{font-style:normal;color:#ff8db4;font-size:13px}
+.vu-dash-presence{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;width:100%;border:0;border-top:1px solid #e3a8b32c;padding:8px 0 0;text-align:left;font-size:10px;color:#caa4b0}
+.vu-dash-entry{width:100%;min-height:48px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:center;text-align:left;border:0;border-bottom:1px solid #c6a4b02d}
+.vu-dash-entry:last-child{border-bottom:0}
+.vu-dash-entry-label{min-width:0;overflow-wrap:anywhere}
+.vu-dash-entry>b{max-width:100%;text-align:right}
+.vu-dash-entry[data-dash-entry="category"]{grid-template-columns:minmax(0,1fr) auto}
+.vu-dash-chevron,.vu-dash-presence span{font-size:21px;color:#ed91b0}
+.vu-dash-entry:active,.vu-dash-metric:active,.vu-dash-presence:active{background:#ff99b51a}
+.vu-dash-entry:focus-visible,.vu-dash-metric:focus-visible,.vu-dash-presence:focus-visible{outline:2px solid #f7afc2;outline-offset:2px}
 </style>`;
 function vuDashDetail(kind){
- if(!['players','matches','wins','attendance','tournaments','first'].includes(kind)||!['admin','coach'].includes(me?.role))return;
+ if(!['players','matches','wins','attendance','tournaments','first','week-matches','week-wins','week-training'].includes(kind)||!['admin','coach'].includes(me?.role))return;
  const host=document.getElementById('vu-dash-detail-host');if(!host)return;
  const ids=permitted(),today=vuDashToday();
  const completed=matches.filter(m=>ids.includes(m.category_id)&&m.status==='completed').sort((a,b)=>String(b.match_date).localeCompare(String(a.match_date)));
  const games=completed.filter(m=>!isTournament(m)&&m.goals_for!=null&&m.goals_against!=null&&vuDashScore(m).every(Number.isFinite));
  const tournaments=completed.filter(isTournament);
  const cat=id=>upper(cats.find(c=>c.id===id)?.name||'CATEGORIA');
- const row=(title,sub,right='')=>`<div class="vu-detail-row"><div><strong>${esc(title)}</strong><small>${esc(sub)}</small></div>${right?`<b>${esc(right)}</b>`:''}</div>`;
- const game=m=>{const score=vuDashScore(m),home=vuAtHome(m);return row(upper(home?'VOLLA UNITED – '+(m.opponent||'AVVERSARIO'):(m.opponent||'AVVERSARIO')+' – VOLLA UNITED'),`${cat(m.category_id)} · ${dateIt(m.match_date)} · ${upper(m.field_name||'CAMPO NON INDICATO')}`,(home?score:[...score].reverse()).join(' – '))};
- const tour=m=>row(upper(m.tournament_name||'TORNEO'),`${cat(m.category_id)} · ${dateIt(m.match_date)}`,`${m.tournament_position||'—'}° POSTO${m.tournament_band?' · '+upper(m.tournament_band):''}`);
+ const game=m=>{const score=vuDashScore(m),home=vuAtHome(m);return vuDashEntryButton('vu-detail-row','match',m.id,upper(home?'VOLLA UNITED – '+(m.opponent||'AVVERSARIO'):(m.opponent||'AVVERSARIO')+' – VOLLA UNITED'),`${cat(m.category_id)} · ${dateIt(m.match_date)} · ${upper(m.field_name||'CAMPO NON INDICATO')}`,(home?score:[...score].reverse()).join(' – '))};
+ const tour=m=>vuDashEntryButton('vu-detail-row','match',m.id,upper(m.tournament_name||'TORNEO'),`${cat(m.category_id)} · ${dateIt(m.match_date)}`,`${m.tournament_position||'—'}° POSTO${m.tournament_band?' · '+upper(m.tournament_band):''}`);
  let title='',body='';
  if(kind==='players'){
     title='👥 CALCIATORI PER CATEGORIA';
@@ -1139,14 +1176,19 @@ function vuDashDetail(kind){
  if(kind==='wins'){title='🏆 PARTITE VINTE';body=games.filter(m=>vuDashScore(m)[0]>vuDashScore(m)[1]).map(game).join('')}
  if(kind==='tournaments'){title='🏆 TORNEI DISPUTATI';body=tournaments.map(tour).join('')}
  if(kind==='first'){title='🥇 PRIMI POSTI';body=tournaments.filter(m=>Number(m.tournament_position)===1).map(tour).join('')}
- if(kind==='attendance'){
-   title='📈 PRESENZE DELLA SETTIMANA';
-   const monday=new Date();monday.setHours(0,0,0,0);monday.setDate(monday.getDate()-((monday.getDay()+6)%7));const from=monday.toLocaleDateString('en-CA');
+ if(kind==='week-matches'||kind==='week-wins'){
+   const from=vuDashWeekStart(today), winsOnly=kind==='week-wins';
+   title=winsOnly?'🏆 VITTORIE DELLA SETTIMANA':'🏟️ PARTITE DELLA SETTIMANA';
+   body=games.filter(m=>m.match_date>=from&&m.match_date<=today&&(!winsOnly||vuDashScore(m)[0]>vuDashScore(m)[1])).map(game).join('');
+ }
+ if(kind==='attendance'||kind==='week-training'){
+   title=kind==='attendance'?'📈 PRESENZE DELLA SETTIMANA':'⚽ ALLENAMENTI DELLA SETTIMANA';
+   const from=vuDashWeekStart(today);
    const week=sessions.filter(x=>ids.includes(x.category_id)&&x.training_date>=from&&x.training_date<=today).sort((a,b)=>String(b.training_date).localeCompare(String(a.training_date)));
    const weekIds=new Set(week.map(x=>x.id)),rows=attendance.filter(a=>weekIds.has(a.session_id));const yes=rows.filter(a=>a.present).length;
    body=`<div class="vu-detail-summary">${week.length} ALLENAMENTI · ${yes} PRESENZE · ${rows.length-yes} ASSENZE · ${rows.length?Math.round(100*yes/rows.length)+'%':'—'} MEDIA REGISTRATA</div>`;
-   body+=week.map(x=>{const records=rows.filter(a=>a.session_id===x.id),present=records.filter(a=>a.present).length;return row(`${cat(x.category_id)} · ${dateIt(x.training_date)}`,`${present} PRESENTI · ${records.length-present} ASSENTI`,records.length?Math.round(100*present/records.length)+'%':'—')}).join('');
-   if(rows.length){const perPlayer=new Map();for(const a of rows){const p=players.find(p=>p.id===a.player_id);if(!p)continue;const k=p.id,v=perPlayer.get(k)||{p,total:0,present:0};v.total++;if(a.present)v.present++;perPlayer.set(k,v)}body+='<h3>DETTAGLIO CALCIATORI</h3>'+[...perPlayer.values()].sort((a,b)=>sortPlayers(a.p,b.p)).map(x=>row(upper(fullName(x.p)),`${cat(x.p.category_id)} · ${x.present} PRESENTE/I SU ${x.total}`,Math.round(x.present*100/x.total)+'%')).join('')}
+   body+=week.map(x=>{const records=rows.filter(a=>a.session_id===x.id),present=records.filter(a=>a.present).length;return vuDashEntryButton('vu-detail-row','session',x.id,`${cat(x.category_id)} · ${dateIt(x.training_date)}`,`${present} PRESENTI · ${records.length-present} ASSENTI`,records.length?Math.round(100*present/records.length)+'%':'—')}).join('');
+   if(kind==='attendance'&&rows.length){const perPlayer=new Map();for(const a of rows){const p=players.find(p=>p.id===a.player_id);if(!p)continue;const k=p.id,v=perPlayer.get(k)||{p,total:0,present:0};v.total++;if(a.present)v.present++;perPlayer.set(k,v)}body+='<h3>DETTAGLIO CALCIATORI</h3>'+[...perPlayer.values()].sort((a,b)=>sortPlayers(a.p,b.p)).map(x=>`<button type="button" class="vu-detail-row vu-detail-player" data-dash-player="${esc(x.p.id)}"><span><strong>${esc(upper(fullName(x.p)))}</strong><small>${esc(cat(x.p.category_id))} · ${x.present} PRESENTE/I SU ${x.total}</small></span><b>${Math.round(x.present*100/x.total)}% ›</b></button>`).join('')}
  }
  host.innerHTML=`<div class="vu-detail-overlay" role="presentation"><section class="vu-detail-dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="vu-detail-head"><h2>${title}</h2><button type="button" data-dash-close aria-label="Chiudi">✕</button></div><div class="vu-detail-scroll">${body||'<p class="vu-dash-empty">NESSUN DATO DISPONIBILE</p>'}</div><button type="button" class="vu-dash-link" data-dash-close>CHIUDI</button></section></div>`;
  const savedScroll=window.scrollY,oldBodyPosition=document.body.style.position,oldBodyTop=document.body.style.top,oldBodyWidth=document.body.style.width;
@@ -1154,7 +1196,7 @@ function vuDashDetail(kind){
  let closed=false;
  const closeDash=()=>{if(closed)return;closed=true;document.body.style.position=oldBodyPosition;document.body.style.top=oldBodyTop;document.body.style.width=oldBodyWidth;window.scrollTo(0,savedScroll);host.replaceChildren();window.__vuDashPlayerSearchIndex=null;};
  const bindPlayers=root=>root.querySelectorAll('[data-dash-player]').forEach(b=>b.onclick=()=>{const id=b.dataset.dashPlayer;closeDash();profilePlayerId=id;profileSearch='';vuAdminToolsPlayer='';page='profile';render();document.getElementById('profile-detail')?.scrollIntoView({block:'start'})});
- bindPlayers(host);
+ bindPlayers(host);vuDashBindEntries(host,closeDash);
  const search=host.querySelector('#vu-player-global-search');
  if(search){const results=host.querySelector('#vu-player-search-results'),categories=host.querySelector('#vu-player-category-list'),normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
  search.addEventListener('input',()=>{const q=normalize(search.value);categories.hidden=!!q;results.hidden=!q;if(!q){results.replaceChildren();return}
@@ -1165,6 +1207,7 @@ function vuDashDetail(kind){
  host.querySelector('.vu-detail-overlay').addEventListener('click',e=>{if(e.target.classList.contains('vu-detail-overlay'))closeDash()});
  host.querySelector('.vu-detail-dialog').setAttribute('tabindex','-1');
  host.querySelector('.vu-detail-dialog').focus();
+ host.querySelector('.vu-detail-dialog').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();closeDash();}});
 }
 const home=()=>vuDashHome();
 const catSelector=(ids=permitted())=>`<div class="field"><label>Categoria</label><select id="category">${categoryOptions(ids)}</select></div>`;
@@ -2095,7 +2138,7 @@ async function exportRosterPdf(mode="download"){
  const downloadBlob=new Blob([bytes],{type:'application/octet-stream'});
  const url=URL.createObjectURL(downloadBlob),a=document.createElement('a');a.href=url;a.download=filename;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1000);setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
-function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindPrivateCrops();vuBindCrestCardPanel();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=async()=>{if(vuMatchSaving||$('#save-attendance')?.disabled)return;if(vuFormDirty&&!await vuAsk($('#matchform')?'Uscire dalla convocazione senza inviarla?':'Uscire senza salvare le modifiche?','Esci'))return;window.scrollTo(0,0);vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;vuAdminToolsPlayer='';editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-mvp-player]').forEach(host=>{
+function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{resetCalendarHome();page='calendari';render();window.scrollTo(0,0);});document.querySelectorAll('[data-action="logout"]').forEach(b=>b.onclick=()=>act('logout'));return;}if(page==='distinte'&&me?.role==='admin')vuBindStandaloneDistinta();document.querySelectorAll('[data-download-player-photo]').forEach(b=>b.addEventListener('click',()=>vuDownloadPlayerPhoto(b.dataset.downloadPlayerPhoto,b)));document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse));document.querySelectorAll('[data-action="view-callup"]').forEach(b=>b.onclick=async()=>{await vuLoadCallupResponses();const m=matches.find(x=>x.id===b.dataset.id),host=$('#historydetail');if(m&&host){host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);host.scrollIntoView({behavior:'smooth'})}});document.querySelectorAll('[data-review-player]').forEach(b=>b.onclick=()=>vuReviewPlayerRequest(b.dataset.reviewPlayer,b.dataset.approve==='yes'));if(page==='home')vuDashBindEntries(document);document.querySelectorAll('[data-dash-detail]').forEach(b=>b.addEventListener('click',()=>vuDashDetail(b.dataset.dashDetail)));if(me?.role==='admin'&&page==='admin'){vuBindFilterAdmin();vuBindBulkRoster();vuBindPrivateCrops();vuBindCrestCardPanel();vuBindMatchTypes();}document.querySelector('#vu-enable-push')?.addEventListener('click',vuEnablePush);document.querySelector('[data-action="open-notifications"]')?.addEventListener('click',()=>{page='notifications';render()});document.querySelector('[data-action="read-all-notifications"]')?.addEventListener('click',vuReadAllNotifications);document.querySelectorAll('[data-birthday-share]').forEach(b=>b.addEventListener('click',()=>vuShareBirthday(b.dataset.birthdayShare)));document.querySelectorAll('[data-notification]').forEach(b=>b.addEventListener('click',()=>vuOpenNotification(b.dataset.notification)));document.querySelectorAll('[data-action="vu-more"]').forEach(b=>b.onclick=()=>{const m=$('#vu-more-menu');if(m)m.hidden=!m.hidden});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=async()=>{if(vuMatchSaving||$('#save-attendance')?.disabled)return;if(vuFormDirty&&!await vuAsk($('#matchform')?'Uscire dalla convocazione senza inviarla?':'Uscire senza salvare le modifiche?','Esci'))return;window.scrollTo(0,0);vuEligibilityContext='';vuAttendanceExceptions.clear();page=b.dataset.page;vuAdminToolsPlayer='';editing=null;draft=null;selected=[];render()});document.querySelectorAll('[data-action]').forEach(b=>{if(!['open-notifications','read-all-notifications','view-callup'].includes(b.dataset.action))b.onclick=()=>act(b.dataset.action,b.dataset.id)});$('#category')?.addEventListener('change',e=>{currentCat=e.target.value;selected=[];draft=null;render()});document.querySelectorAll('[data-player]').forEach(el=>el.onchange=()=>{const ids=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);try{vuValidateCallup(ids);selected=ids}catch(err){el.checked=false;selected=[...document.querySelectorAll('[data-player]:checked')].map(x=>x.dataset.player);toast(err.message)}$('#count').textContent=selected.length;const n=$('#vu-external-count');if(n)n.textContent=vuExternalCount()});if(page==='attendance')bindAttendance();if(page==='family')bindFamily();if(page==='profile')bindProfile();if(page==='family'||page==='profile')document.querySelectorAll('[data-mvp-player]').forEach(host=>{
  const p=players.find(x=>x.id===host.dataset.mvpPlayer),viewer=me?.id;
  if(!p||!viewer)return;
  const openMatchId=vuRequestedMvp?.player===p.id&&vuRequestedMvp?.viewer===viewer?vuRequestedMvp.match:null;if(openMatchId)vuRequestedMvp=null;
