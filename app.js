@@ -2746,17 +2746,52 @@ function vuIsUpcomingCallup(m,playerId,today){
  return m.player_ids?.includes(playerId)&&m.status==='published'&&m.match_date>=today;
 }
 let vuLiveTimer=null,vuLivePoll=null,vuLiveData=null,vuLiveMatchId=null,vuLiveBusy=false;
-function vuLiveStop(){clearInterval(vuLiveTimer);clearInterval(vuLivePoll);vuLiveTimer=null;vuLivePoll=null;vuLiveData=null;vuLiveMatchId=null}
-function vuLiveClock(n){n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
+let vuLiveEpoch=0,vuLiveSignature='',vuLiveFailed=false,vuLiveLastRead=0;
+function vuLiveStop(){
+ clearInterval(vuLiveTimer);clearInterval(vuLivePoll);
+ document.removeEventListener('visibilitychange',vuLiveOnVisible);
+ window.removeEventListener('online',vuLiveOnVisible);
+ vuLiveTimer=null;vuLivePoll=null;vuLiveData=null;vuLiveMatchId=null;vuLiveBusy=false;
+ vuLiveEpoch++;vuLiveSignature='';vuLiveFailed=false;vuLiveLastRead=0;
+}
+function vuLiveOnVisible(){if(!document.hidden){vuLiveTick();void vuLiveRefresh()}}
+function vuLiveClock(n){n=Math.max(0,Math.floor(Number(n)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
 function vuLiveScore(g){let a=0,b=0;for(const e of g.events||[]){if(e.kind==='goal')a++;if(e.kind==='against')b++}return [a,b]}
-function vuLiveElapsed(g){return Number(g.base||0)+(g.start&&g.status==='run'?Math.max(0,Math.floor((Date.now()-Number(g.start))/1000)):0)}
-function vuLiveCard(m){return '<section class="tlBox vuLiveBox"><small>🔴 LIVE MATCH · AREA GENITORI</small><h3>'+esc(cats.find(c=>c.id===m.category_id)?.name||'Volla United')+'</h3><div id="vu-live-panel"><p>Caricamento diretta…</p></div></section>'}
+function vuLiveElapsed(g,now=Date.now()){
+ const origin=(g.events||[]).find(e=>e.kind==='start'&&e.period===g.period);
+ if(!origin)return 0;
+ return Math.max(0,Number(g.base||0)-Number(origin.t||0)+(g.start&&g.status==='run'?Math.max(0,Math.floor((now-Number(g.start))/1000)):0));
+}
+function vuLiveCandidates(){
+ const today=vuRomeToday(), now=Date.now();
+ return matches.filter(m=>m.match_date===today&&['published','completed'].includes(m.status)&&m.player_ids?.includes(activeChild))
+  .sort((a,b)=>Math.abs((vuKickoff(a)||now)-now)-Math.abs((vuKickoff(b)||now)-now)).slice(0,6);
+}
+function vuLiveCard(){return '<section class="tlBox vuLiveBox"><header class="vuLiveHeader"><span aria-hidden="true">◉</span><div><small>VOLLA UNITED ACADEMY</small><h2>Live Match</h2></div></header><div id="vu-live-panel"><p class="vuLiveHint" role="status">Caricamento diretta…</p></div></section>'}
 async function vuLiveRefresh(){
- if(vuLiveBusy||!vuLiveMatchId||me?.role!=='parent')return;
- vuLiveBusy=true;try{const {data,error}=await sb.rpc('vu_parent_live',{mid_in:vuLiveMatchId});if(error)throw error;
- if(!data){vuLiveData=null;const n=document.getElementById('vu-live-panel');if(n)n.textContent='Diretta non disponibile.'}
- else vuLiveData=data;
- }catch(e){console.warn('Live match:',e)}finally{vuLiveBusy=false;vuLiveDraw()}
+ if(vuLiveBusy||me?.role!=='parent'||!document.getElementById('vu-live-panel'))return;
+ const epoch=vuLiveEpoch,candidates=vuLiveCandidates(),child=activeChild;
+ vuLiveBusy=true;
+ try{
+  const options=await Promise.all(candidates.map(async m=>{
+   const {data,error}=await sb.rpc('vu_parent_live',{mid_in:m.id});
+   return {m,data,error};
+  }));
+  if(epoch!==vuLiveEpoch||child!==activeChild||me?.role!=='parent')return;
+  const rank=x=>{
+   const g=x.data?.games?.at(-1);
+   if(x.data?.status==='completed'||g?.status==='done')return 2;
+   if(g?.status==='run'||g?.status==='paused')return 0;
+   return g&&(g.events||[]).some(e=>e.kind==='start')?1:3;
+  };
+  const playable=options.filter(x=>x.data?.games?.length).sort((a,b)=>rank(a)-rank(b));
+  const pick=playable[0];
+  if(options.some(x=>x.error)&&(!pick||options.find(x=>x.m.id===vuLiveMatchId)?.error))throw Error('Live Match non raggiungibile');
+  vuLiveMatchId=pick?.m.id||candidates.find(m=>m.status==='published')?.id||null;
+  vuLiveData=pick?.data||null;
+  vuLiveFailed=false;vuLiveLastRead=Date.now();
+ }catch(e){if(epoch===vuLiveEpoch)vuLiveFailed=true}
+ finally{if(epoch===vuLiveEpoch){vuLiveBusy=false;vuLiveDraw()}}
 }
 function vuLiveOpponentName(value){
  return String(value??'').trim().replace(/\s+/gu,' ').toLocaleUpperCase('it')||'AVVERSARIO';
@@ -2782,18 +2817,85 @@ function vuLiveOpponentBadge(name){
  }).join('');
  return '<svg class="vuLiveOpponentCrest" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><image href="./live-opponent-crest.svg" width="128" height="128"/>'+labels+'</svg>';
 }
-function vuLiveDraw(){const n=document.getElementById('vu-live-panel');if(!n||!vuLiveData)return;
- const games=vuLiveData.games||[],g=games.at(-1);if(!g){n.textContent='In attesa del calcio d’inizio';return}
- const opponent=vuLiveOpponentName(vuLiveData.opponent?.trim()||matches.find(m=>m.id===vuLiveMatchId)?.opponent);
- const score=games.reduce((sum,x)=>{const a=vuLiveScore(x);return [sum[0]+a[0],sum[1]+a[1]]},[0,0]);
- const state=vuLiveData.status==='completed'?'Gara terminata':g.status==='run'?'In diretta':g.status==='paused'?'In pausa':g.status==='done'?'Fine tempo':'In attesa del tempo';
- const events=games.flatMap(x=>(x.events||[]).filter(e=>['goal','against','start','end'].includes(e.kind)).map(e=>({...e}))).reverse().slice(0,25);
- n.innerHTML='<div class="vuLiveScore"><small>'+esc(state)+' · '+esc(g.period)+'° tempo</small><div><span class="vuLiveTeam"><img class="vuLiveCrest" src="./logo.png" alt="Stemma ufficiale Volla United"><b>VOLLA UNITED</b></span><strong>'+score.join(' – ')+'</strong><span class="vuLiveTeam">'+vuLiveOpponentBadge(opponent)+'<b>'+esc(opponent)+'</b></span></div><time>'+vuLiveClock(vuLiveElapsed(g))+'</time></div><h3>Eventi della gara</h3>'+(events.length?events.map(e=>'<p class="vuLiveEvent">'+(e.kind==='goal'?'⚽ Gol Volla · '+esc(e.scorer||'Marcatore'):e.kind==='against'?'⚽ Gol avversario':e.kind==='start'?'▶️ Inizio tempo':'⏹️ Fine tempo')+' · '+esc(e.period)+'° '+vuLiveClock(e.t)+'</p>').join(''):'<p>In attesa di eventi.</p>');
+function vuLiveState(data,g){
+ if(data?.status==='completed'||g?.status==='done')return ['final','Finale'];
+ if(g?.status==='run')return ['run','In diretta'];
+ if(g?.status==='paused')return ['pause','In pausa'];
+ if(g&&(g.events||[]).some(e=>e.kind==='end'))return ['pause','Intervallo'];
+ return ['wait','In attesa'];
 }
-function vuLiveMount(){vuLiveStop();if(me?.role!=='parent'||!activeChild)return;
- const m=matches.find(x=>x.status==='published'&&(x.player_ids||[]).includes(activeChild));if(!m)return;
+function vuLiveTimeline(g,opponent){
+ const origins=new Map();
+ return (g?.events||[]).flatMap(e=>{
+   if(e.kind==='start')origins.set(e.period,Number(e.t)||0);
+   const p=esc(e.period||1), clock=vuLiveClock((Number(e.t)||0)-(origins.get(e.period)||0));
+   const captions={goal:['⚽','Gol Volla United',e.scorer||'Autogol avversario'],against:['⚽','Gol '+opponent,''],sub:['↔','Sostituzione Volla United',''],start:['▶','Inizio '+p+'° tempo',''],end:['■','Fine '+p+'° tempo','']};
+   return captions[e.kind]?[{kind:e.kind,p,clock,caption:captions[e.kind]}]:[];
+ }).reverse().slice(0,25).map((e,i)=>
+  '<li class="vuLiveMoment vuLiveMoment--'+e.kind+(i===0?' is-latest':'')+'"><span class="vuLiveMomentTime"><strong>'+e.clock+'</strong><small>'+e.p+'° tempo</small></span><span class="vuLiveMomentIcon" aria-hidden="true">'+e.caption[0]+'</span><span class="vuLiveMomentText"><strong>'+esc(e.caption[1])+'</strong>'+(e.caption[2]?'<small>'+esc(e.caption[2])+'</small>':'')+'</span></li>'
+ ).join('');
+}
+function vuLiveQuietNote(data,now,failed){
+ const g=data?.games?.at(-1);
+ if(failed||!g||data.status==='completed'||g.status!=='run')return '';
+ const periodEvents=(g.events||[]).filter(e=>e.period===g.period);
+ const origin=periodEvents.find(e=>e.kind==='start');
+ if(!origin)return '';
+ const last=periodEvents.reduce((t,e)=>Math.max(t,Number(e.t)||0),Number(origin.t)||0);
+ const elapsed=vuLiveElapsed(g,now), interval=Math.floor((elapsed-(last-(Number(origin.t)||0)))/120);
+ if(interval<1)return '';
+ const [a,b]=vuLiveScore(g);
+ const stamp=vuLiveClock(last-(Number(origin.t)||0)+interval*120);
+ const note=interval%2===0?'Si continua a giocare. Nessun nuovo evento registrato.':a===b
+  ?'Si gioca, con il punteggio ancora in parità.'
+  :a>b?'Il Volla United è ancora avanti.':'Gli avversari sono ancora avanti.';
+ return stamp+' · '+note;
+}
+function vuLiveTick(){
+ const el=document.querySelector('#vu-live-panel [data-live-clock]'),g=vuLiveData?.games?.at(-1);
+ const quiet=document.querySelector('#vu-live-panel [data-live-quiet]');
+ if(quiet){
+  const note=vuLiveQuietNote(vuLiveData,Date.now(),vuLiveFailed);
+  if(quiet.textContent!==note)quiet.textContent=note;
+  quiet.hidden=!note;
+ }
+ if(el&&g){const clock=vuLiveClock(vuLiveElapsed(g,vuLiveFailed&&vuLiveLastRead?vuLiveLastRead:Date.now()));if(el.textContent!==clock)el.textContent=clock;}
+}
+function vuLiveDraw(){
+ const n=document.getElementById('vu-live-panel');if(!n)return;
+ const m=matches.find(x=>x.id===vuLiveMatchId),g=vuLiveData?.games?.at(-1);
+ const signature=JSON.stringify([vuLiveMatchId,vuLiveFailed,vuLiveData]);
+ if(signature===vuLiveSignature){vuLiveTick();return}
+ vuLiveSignature=signature;
+ const type=String(m?.match_type||'').trim();
+ const category=String(vuLiveData?.category||cats.find(c=>c.id===m?.category_id)?.name||'').trim();
+ const opponent=vuLiveOpponentName((type.toUpperCase().startsWith('TORNEO')?g?.name:'')||m?.opponent?.trim()||vuLiveData?.opponent?.trim());
+ const [state,label]=vuLiveState(vuLiveData,g), score=g?vuLiveScore(g):null;
+ const timeline=vuLiveTimeline(g,opponent);
+ const info=[category,type].filter(Boolean).map(esc).join(' · ');
+ const connection=vuLiveFailed?'<p class="vuLiveHint vuLiveConnection" role="status">Connessione interrotta. '+(g?'Vedi l’ultimo aggiornamento ricevuto.':'Nuovo tentativo in corso.')+'</p>':'';
+ if(!m&&!g){n.innerHTML=connection||'<p class="vuLiveHint">Nessuna diretta in programma oggi.</p>';return;}
+ n.innerHTML=`<article class="vuLiveScore vuLiveScore--${state}">
+  <div class="vuLiveMeta"><span class="vuLiveState" role="status"><i aria-hidden="true"></i>${label}</span>${info?'<small>'+info+'</small>':''}</div>
+  <div class="vuLiveTeams">
+   <div class="vuLiveTeam"><img class="vuLiveCrest" src="./logo.png" alt=""><b>Volla United</b></div>
+   <div class="vuLiveNumbers">${score?'<strong aria-live="polite" aria-label="Risultato: '+score.join(' a ')+'">'+score.join('<em aria-hidden="true">:</em>')+'</strong>':'<strong aria-label="Risultato non disponibile">– : –</strong>'}
+   ${g&&state!=='final'?'<time data-live-clock>'+vuLiveClock(vuLiveElapsed(g))+'</time><small>'+esc(g.period||1)+'° tempo</small>':state==='final'?'<small>Risultato finale</small>':m?.kick_off_time?'<small>Ore '+esc(String(m.kick_off_time).slice(0,5))+'</small>':''}</div>
+   <div class="vuLiveTeam">${vuLiveOpponentBadge(opponent)}<b>${esc(opponent)}</b></div>
+  </div>
+ </article>${connection}
+ <section class="vuLiveChronicle"><h3>Cronaca</h3><p class="vuLiveQuiet" data-live-quiet hidden></p>${timeline?'<ol>'+timeline+'</ol>':'<p class="vuLiveHint">'+(g?'Gli eventi compariranno qui.':'La diretta parte quando il mister avvia il cronometro.')+'</p>'}</section>`;
+ vuLiveTick();
+}
+function vuLiveMount(){
+ vuLiveStop();if(me?.role!=='parent'||!activeChild||!vuLiveCandidates().length)return;
  const p=document.getElementById('vu-family-live');if(!p)return;
- p.innerHTML=vuLiveCard(m);vuLiveMatchId=m.id;void vuLiveRefresh();vuLiveTimer=setInterval(()=>{if(!document.hidden)vuLiveDraw()},500);vuLivePoll=setInterval(()=>{if(!document.hidden)void vuLiveRefresh()},3500);
+ p.innerHTML=vuLiveCard();vuLiveMatchId=vuLiveCandidates().find(m=>m.status==='published')?.id||null;
+ if(vuLiveMatchId)vuLiveDraw();void vuLiveRefresh();
+ vuLiveTimer=setInterval(()=>{if(!document.hidden)vuLiveTick()},500);
+ vuLivePoll=setInterval(()=>{if(!document.hidden)void vuLiveRefresh()},3500);
+ document.addEventListener('visibilitychange',vuLiveOnVisible);
+ window.addEventListener('online',vuLiveOnVisible);
 }
 function familyPage(){
  const p=players.find(x=>x.id===activeChild);
