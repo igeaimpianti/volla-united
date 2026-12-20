@@ -3547,27 +3547,48 @@ function tlPersist(s){
 }
 function tlStatus(s){
  const node=s.d?.querySelector('[data-state]');if(!node)return;
- node.textContent=s.conflict?'Versioni diverse · verifica prima di proseguire':s.busy?'Sincronizzazione…':s.dirty?(s.local?'Salvato su questo dispositivo · '+(s.error||'invio in attesa'):'Salvataggio locale fallito · non uscire'):s.rev?'Sincronizzato':'Nuova sessione';
+ node.textContent=s.finalized?'Risultato nello storico':s.conflict?'Versioni diverse · verifica prima di proseguire':s.busy?(s.data.final_requested?'Pubblicazione risultato…':'Sincronizzazione…'):s.dirty?(s.local?'Salvato su questo dispositivo · '+(s.error||'invio in attesa'):'Salvataggio locale fallito · non uscire'):s.rev?'Sincronizzato':'Nuova sessione';
  node.classList.toggle('warn',!!s.dirty);
  const retry=s.d.querySelector('[data-tl="sync"]');if(retry)retry.hidden=!s.dirty||s.busy
+}
+function tlApplyFinal(s,result){
+ s.finalized=result;s.dirty=false;s.error='';s.conflict=false;
+ if(Number.isInteger(result.rev))s.rev=result.rev;
+ if(me?.id!==s.owner)return;
+ const m=matches.find(x=>x.id===s.id);
+ if(m){
+  Object.assign(m,{status:'completed',goals_for:result.goals_for,goals_against:result.goals_against,figc_periods:result.figc_periods});
+  if(Array.isArray(result.played_ids))m.played_ids=result.played_ids;
+  if(Array.isArray(result.scorers))matchScorers=[...matchScorers.filter(x=>x.match_id!==s.id),...result.scorers.map(x=>({...x,match_id:s.id}))];
+ }
+ tlForget(s.id);
 }
 async function tlSync(s){
  if(s.busy)return s.busy;
  if(!s.dirty||s.conflict||!navigator.onLine||me?.id!==s.owner)return;
- const token=s.data.token;
+ const token=s.data.token,send=structuredClone(s.data);
  s.busy=(async()=>{
  try{
-  s.rev=await tlRpc('write',s.id,{rev:s.rev,data:structuredClone(s.data)});
-  s.dirty=token!==s.data.token;s.error='';
+  if(send.final_requested){
+   const {data,error}=await sb.rpc('vu_finish_touchline_match',{p_match_id:s.id,p_rev:Number(s.rev||0),p_data:send});
+   if(error)throw error;
+   if(!['completed','already_completed'].includes(data?.status))throw Error('Risultato non confermato');
+   tlApplyFinal(s,data);
+  }else{
+   s.rev=await tlRpc('write',s.id,{rev:s.rev,data:send});
+   s.dirty=token!==s.data.token;s.error='';
+  }
  }catch(e){
-  if(e.message.includes('CONFLITTO')){
+  const message=String(e?.message||'Invio non riuscito');
+  if(message.includes('CONFLITTO')){
    const remote=await tlRpc('read',s.id).catch(()=>null);
-   if(remote?.data?.token===s.data.token){s.rev=remote.rev;s.dirty=false}
-   else s.conflict=true
-  }else s.error=e.message.slice(0,90)
+   if(!send.final_requested&&remote?.data?.token===s.data.token){s.rev=remote.rev;s.dirty=false}
+   else s.conflict=true;
+  }else s.error=message.slice(0,120)
  }finally{
   s.busy=null;tlPersist(s);
-  if(s.dirty&&!s.conflict&&token!==s.data.token)void tlSync(s);
+  if(s.finalized&&s.d?.open)s.d.onfinalized?.(s.finalized);
+  else if(s.dirty&&!s.conflict&&token!==s.data.token)void tlSync(s);
  }
  })();tlStatus(s);return s.busy
 }
@@ -3590,6 +3611,12 @@ async function tlField(m){
  const d=document.createElement('dialog');tlOpen=d;document.getElementById('tlResume')?.remove();d.className='tlBoard';document.body.append(d);
  d.innerHTML='<p>Recupero gara…</p>'+tlButton('exit','Chiudi');d.onclick=()=>d.close();
  let clock,watch;d.onclose=()=>{clearInterval(watch);clearInterval(clock);tlOpen=null;d.remove();tlShortcut()};
+ d.onfinalized=result=>{
+  if(me?.id!==owner||!d.open)return;
+  d.close();page='history';currentCat=m.category_id;render();
+  toast(result.status==='already_completed'?'Risultato già nello storico':'Risultato salvato nello storico');
+  void load();
+ };
  d.showModal();
  let s=tlActive.get(key);
  if(!s){const cached=tlLoad(key);s={owner,id:m.id,key,rev:0,data:{games:[]},...cached,local:!!cached};tlActive.set(key,s)}
@@ -3644,13 +3671,14 @@ async function tlField(m){
    }else if(!closed&&!done){
     if(mode==='goal')html+='<h3>Chi ha segnato?</h3><div class="tlGrid">'+r.line.map(id=>btn('goal:'+id,tlName(id))).join('')+btn('goal:','Autogol avversario')+btn('cancel','Annulla')+'</div>';
     else if(mode==='sub')html+=`<label>Esce<select id="tlOut">${opts(r.line)}</select></label><label>Entra<select id="tlIn">${opts(ids.filter(id=>!r.line.includes(id)))}</select></label>${btn('swap','Conferma cambio',true)} ${btn('cancel','Annulla')}`;
-    else html+='<div class="tlGrid">'+btn('scorer','+ Gol Volla',true)+btn('against','+ Gol avversario')+btn('sub','Sostituzione')+btn('pause',run?'Pausa':'Riprendi')+'</div>'+btn('end','Fine '+g.period+'° tempo',true);
+    else html+='<div class="tlGrid">'+btn('scorer','+ Gol Volla',true)+btn('against','+ Gol avversario')+btn('sub','Sostituzione')+btn('pause',run?'Pausa':'Riprendi')+'</div>'+btn('end',!tour&&g.period===g.n?'Fine partita':'Fine '+g.period+'° tempo',true);
    }else if(!closed&&done){
-    html+='<div class="tlGrid">'+(tour?btn('new','+ Prossima gara'):'')+btn('finish',tour?'Chiudi torneo':'Verifica risultato',true)+'</div>'
+    html+=s.data.final_requested?'<p class="tlItem">Finale in attesa di pubblicazione. Alla connessione il risultato verrà salvato nello storico.</p>':
+     '<div class="tlGrid">'+(tour?btn('new','+ Prossima gara'):'')+btn('finish',tour?'Chiudi torneo':'Pubblica risultato',true)+'</div>';
    }
-   if(!closed&&done&&g.n<4)html+=btn('extend','Aggiungi '+(g.n+1)+'° tempo');
+   if(!closed&&done&&!s.data.final_requested&&g.n<4)html+=btn('extend','Aggiungi '+(g.n+1)+'° tempo');
    if(!closed&&g&&!done&&!mode)html+='<div class="tlItem">'+btn('abort','Annulla modalità campo')+'<small>Elimina la registrazione della gara corrente solo dopo conferma.</small></div>';
-   if(!closed&&undo&&!mode)html+=btn('undo','Annulla ultima azione');
+   if(!closed&&undo&&!mode&&!s.data.final_requested)html+=btn('undo','Annulla ultima azione');
    if(!closed&&tlInPlay(g)&&!mode)html+='<div class="tlItem">'+btn('pin',tlPinned(m.id)?'Rimuovi collegamento':'Notifica per riaprire la gara')+'<small>Facoltativa · Un solo collegamento su questo dispositivo. iPhone può rimuoverlo.</small></div>';
    html+='<h3>Riepilogo · '+(tour?'torneo':'partita')+'</h3>';
    for(const a of [...games].reverse()){
@@ -3675,10 +3703,14 @@ async function tlField(m){
     try{const fresh=await tlRpc('read',m.id);if(!fresh)throw Error('Nessuna versione disponibile');localStorage.setItem(key+':backup',JSON.stringify(s.data));Object.assign(s,{data:fresh.data,rev:fresh.rev,dirty:false,conflict:false,undo:null});undo=null;mode='';tlPersist(s);draw()}catch(e){alert(e.message)}
    }return
   }
-  if(closed||s.conflict||me?.id!==owner)return;
+  if(closed||s.conflict||s.data.final_requested||me?.id!==owner)return;
   const g=game(),r=g&&tlReplay(g),t=g&&tlSecs(g);
   if(['scorer','sub','cancel','new'].includes(k)){mode=k==='scorer'?'goal':k==='cancel'?'':k;at=t;draw();return}
   if(k==='finish'){
+   if(!tour){
+    if(g?.status!=='done'||!confirm('Pubblicare il risultato finale '+r.score.join('–')+' nello storico e avvisare le famiglie?'))return;
+    s.data.final_requested=true;undo=null;save();return;
+   }
    working=true;try{
     if(s.busy)await s.busy;if(s.dirty)await tlSync(s);
     if(s.dirty||s.busy)return alert('Prima sincronizza la gara. I dati restano sul dispositivo.');
@@ -3709,9 +3741,12 @@ async function tlField(m){
   }else if(k==='pause'){
    if(g.start){g.base=t;g.start=null;g.status='paused'}else{g.start=Date.now();g.status='run'}
   }else if(k==='end'){
-   if(!confirm('Chiudere il '+g.period+'° tempo a '+tlClock(t-(g.events.find(e=>e.kind==='start'&&e.period===g.period)?.t||0))+'?'))return;
+   const last=g.period===g.n, finish=!tour&&last;
+   if(!confirm(finish?'Finire la partita ('+(figc?figcScore(r.periods):r.score).join('–')+')? Il risultato sarà salvato e le famiglie avvisate.':
+    'Chiudere il '+g.period+'° tempo a '+tlClock(t-(g.events.find(e=>e.kind==='start'&&e.period===g.period)?.t||0))+'?'))return;
    event('end');g.base=t;g.start=null;g.line=r.line;
-   if(g.period===g.n)g.status='done';else{g.period++;g.status='setup'}
+   if(last)g.status='done';else{g.period++;g.status='setup'}
+   if(finish){s.data.final_requested=true;undo=null;save();return;}
   }else if(k==='swap'){
    const out=d.querySelector('#tlOut').value,sub=d.querySelector('#tlIn').value;
    if(!sub||!out)return alert('Nessun cambio disponibile');
