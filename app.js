@@ -3562,6 +3562,11 @@ async function tlField(m){
     ${btn('start','Inizia '+g.period+'° tempo',true)} ${!g.events.length?btn('reset','Rivedi impostazioni'):''}`;
    }else if(!closed&&!done){
     if(mode==='goal')html+='<h3>Chi ha segnato?</h3><div class="tlGrid">'+r.line.map(id=>btn('goal:'+id,tlName(id))).join('')+btn('goal:','Autogol avversario')+btn('cancel','Annulla')+'</div>';
+    else if(mode==='keeper'){
+     const inGoal=r.line.filter(id=>/portiere/i.test(players.find(p=>p.id===id)?.primary_role||''));
+     const others=r.line.filter(id=>!inGoal.includes(id));
+     html+='<h3>Chi era in porta?</h3><p class="muted">Il gol viene registrato subito dopo la scelta. L’avviso va solo alla famiglia del portiere selezionato.</p><div class="tlGrid">'+[...inGoal,...others].map(id=>btn('against:'+id,tlName(id),inGoal.length===1&&id===inGoal[0])).join('')+btn('against:','Registra senza notifica')+btn('cancel','Indietro')+'</div>';
+    }
     else if(mode==='sub')html+=`<label>Esce<select id="tlOut">${opts(r.line)}</select></label><label>Entra<select id="tlIn">${opts(ids.filter(id=>!r.line.includes(id)))}</select></label>${btn('swap','Conferma cambio',true)} ${btn('cancel','Annulla')}`;
     else html+='<div class="tlGrid">'+btn('scorer','+ Gol Volla',true)+btn('against','+ Gol avversario')+btn('sub','Sostituzione')+btn('pause',run?'Pausa':'Riprendi')+'</div>'+btn('end','Fine '+g.period+'° tempo',true);
    }else if(!closed&&done){
@@ -3596,7 +3601,7 @@ async function tlField(m){
   }
   if(closed||s.conflict||me?.id!==owner)return;
   const g=game(),r=g&&tlReplay(g),t=g&&tlSecs(g);
-  if(['scorer','sub','cancel','new'].includes(k)){mode=k==='scorer'?'goal':k==='cancel'?'':k;at=t;draw();return}
+  if(['scorer','against','sub','cancel','new'].includes(k)){mode=k==='scorer'?'goal':k==='against'?'keeper':k==='cancel'?'':k;at=t;draw();return}
   if(k==='finish'){
    working=true;try{
     if(s.busy)await s.busy;if(s.dirty)await tlSync(s);
@@ -3615,7 +3620,7 @@ async function tlField(m){
   }
   if(k==='undo'){if(undo&&confirm('Annullare l’ultima azione?')){s.data=undo;undo=null;save()}return}
   const before=structuredClone(s.data);
-  const event=(kind,extra={})=>g.events.push({kind,t,period:g.period,...extra});
+  const event=(kind,extra={})=>g.events.push({kind,t,period:g.period,wall:Date.now(),...extra});
   if(k==='create'){
    const name=tour?d.querySelector('#tlOpp').value.trim():tlLabel(m);if(!name)return alert('Indica l’avversario');
    s.data.games.push(tlGame(name,tour?d.querySelector('#tlPhase').value:'Partita',Number(d.querySelector('#tlN').value)))
@@ -3635,8 +3640,13 @@ async function tlField(m){
    const out=d.querySelector('#tlOut').value,sub=d.querySelector('#tlIn').value;
    if(!sub||!out)return alert('Nessun cambio disponibile');
    event('sub',{out,in:sub,t:at});
-  }else if(k.startsWith('goal:'))event('goal',{id:k.slice(5),t:at});
-  else if(k==='against')event('against');else return;
+  }else if(k.startsWith('goal:')){
+   const scorer=k.slice(5);if(mode!=='goal'||(scorer&&!r.line.includes(scorer)))return;
+   event('goal',{id:scorer,t:at});
+  }else if(k.startsWith('against:')){
+   const keeper=k.slice(8);if(mode!=='keeper'||(keeper&&!r.line.includes(keeper)))return;
+   event('against',keeper?{keeper,t:at}:{t:at});
+  }else return;
   undo=before;save()
  };
  draw();clock=setInterval(tick,500);
