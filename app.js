@@ -2826,13 +2826,19 @@ function vuLiveState(data,g){
 }
 function vuLiveTimeline(g,opponent){
  const origins=new Map();
+ let scoreFor=0,scoreAgainst=0;
  return (g?.events||[]).flatMap(e=>{
    if(e.kind==='start')origins.set(e.period,Number(e.t)||0);
-   const p=esc(e.period||1), clock=vuLiveClock((Number(e.t)||0)-(origins.get(e.period)||0));
-   const captions={goal:['⚽','Gol Volla United',e.scorer||'Autogol avversario'],against:['⚽','Gol '+opponent,''],sub:['↔','Sostituzione Volla United',''],start:['▶','Inizio '+p+'° tempo',''],end:['■','Fine '+p+'° tempo','']};
+   if(e.kind==='goal')scoreFor++;
+   if(e.kind==='against')scoreAgainst++;
+   const p=e.period||1;
+   const endLabel=p===1&&scoreFor===0&&scoreAgainst===0?'Primo tempo chiuso sullo 0–0':'Fine '+p+'° tempo';
+   const endDetail=p===1&&scoreFor===0&&scoreAgainst===0?'':'Punteggio: '+scoreFor+'–'+scoreAgainst;
+   const clock=vuLiveClock((Number(e.t)||0)-(origins.get(e.period)||0));
+   const captions={goal:['⚽','Gol Volla United',e.scorer||'Autogol avversario'],against:['⚽','Gol '+opponent,''],sub:['↔','Sostituzione Volla United',''],start:['▶','Inizio '+p+'° tempo',''],end:['■',endLabel,endDetail]};
    return captions[e.kind]?[{kind:e.kind,p,clock,caption:captions[e.kind]}]:[];
  }).reverse().slice(0,25).map((e,i)=>
-  '<li class="vuLiveMoment vuLiveMoment--'+e.kind+(i===0?' is-latest':'')+'"><span class="vuLiveMomentTime"><strong>'+e.clock+'</strong><small>'+e.p+'° tempo</small></span><span class="vuLiveMomentIcon" aria-hidden="true">'+e.caption[0]+'</span><span class="vuLiveMomentText"><strong>'+esc(e.caption[1])+'</strong>'+(e.caption[2]?'<small>'+esc(e.caption[2])+'</small>':'')+'</span></li>'
+  '<li class="vuLiveMoment vuLiveMoment--'+e.kind+(i===0?' is-latest':'')+'"><span class="vuLiveMomentTime"><strong>'+e.clock+'</strong><small>'+esc(e.p)+'° tempo</small></span><span class="vuLiveMomentIcon" aria-hidden="true">'+e.caption[0]+'</span><span class="vuLiveMomentText"><strong>'+esc(e.caption[1])+'</strong>'+(e.caption[2]?'<small>'+esc(e.caption[2])+'</small>':'')+'</span></li>'
  ).join('');
 }
 function vuLiveQuietNote(data,now,failed){
@@ -2841,12 +2847,12 @@ function vuLiveQuietNote(data,now,failed){
  const periodEvents=(g.events||[]).filter(e=>e.period===g.period);
  const origin=periodEvents.find(e=>e.kind==='start');
  if(!origin)return '';
- const last=periodEvents.reduce((t,e)=>Math.max(t,Number(e.t)||0),Number(origin.t)||0);
+ const last=periodEvents.filter(e=>e.kind==='goal'||e.kind==='against').reduce((t,e)=>Math.max(t,Number(e.t)||0),Number(origin.t)||0);
  const elapsed=vuLiveElapsed(g,now), interval=Math.floor((elapsed-(last-(Number(origin.t)||0)))/120);
  if(interval<1)return '';
  const [a,b]=vuLiveScore(g);
  const stamp=vuLiveClock(last-(Number(origin.t)||0)+interval*120);
- const note=interval%2===0?'Si continua a giocare. Nessun nuovo evento registrato.':a===b
+ const note=interval%2===0?'Si continua a giocare. Nessun nuovo gol registrato.':a===b
   ?'Si gioca, con il punteggio ancora in parità.'
   :a>b?'Il Volla United è ancora avanti.':'Gli avversari sono ancora avanti.';
  return stamp+' · '+note;
