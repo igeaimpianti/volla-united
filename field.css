@@ -45,3 +45,9 @@ dialog.tlBoard{background:#17171d;border-color:#62616b;padding:20px 17px}
 .tlScore>div strong{font-size:clamp(30px,8vw,42px);white-space:nowrap;line-height:1.1}
 .tlScore time{font-size:clamp(54px,14vw,76px);line-height:1.15;color:#fff;text-shadow:0 2px 12px #0007}
 @media(max-width:390px){.tlScore>div{gap:6px}.tlScore{padding:18px 9px}.tlBoard header small{font-size:12px}}
+
+.vuLiveBox{border-color:#9f3048;background:linear-gradient(145deg,#32131d,#14151a 70%)}
+.vuLiveScore{padding:18px 10px;text-align:center;border-radius:16px;background:#260e16;border:1px solid #934258;color:white}
+.vuLiveScore>div{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;margin:12px 0}
+.vuLiveScore span{font-size:12px;font-weight:750;overflow-wrap:anywhere}.vuLiveScore strong{font-size:32px;white-space:nowrap}.vuLiveScore time{display:block;font:800 54px/1.2 system-ui;font-variant-numeric:tabular-nums}
+.vuLiveEvent{border-bottom:1px solid #ffffff1b;padding:9px 0;color:#f5eef0!important}
