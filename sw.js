@@ -70,6 +70,11 @@ self.addEventListener('push', event => {
     data
   };
 
+  if (n.title?.startsWith('⏱ Volla ')) {
+    options.tag = 'vu-bordocampo';
+    options.renotify = false;
+    options.silent = true;
+  }
   event.waitUntil(
     self.registration.showNotification(
       n.title || '⚽ Volla United Academy',

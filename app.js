@@ -433,7 +433,7 @@ const vuNotificationFields='id,title,body,match_id,player_request_id,mvp_player_
 async function vuLoadNotifications(){
  vuNotifications=[];vuNotificationError='';
  if(!['parent','coach','admin'].includes(me?.role))return;
- const {data,error}=await sb.from('notifications').select(vuNotificationFields).eq('recipient_id',me.id).order('created_at',{ascending:false}).limit(100);
+ const {data,error}=await sb.from('notifications').select(vuNotificationFields).eq('recipient_id',me.id).not('title','like','⏱ Volla %').order('created_at',{ascending:false}).limit(100);
  if(error){vuNotificationError='Notifiche non disponibili: verifica lo script SQL su Supabase.';console.warn('Notifiche:',error);return}
  vuNotifications=data||[];
 }
@@ -568,6 +568,13 @@ function vuNotificationsPage(){
 async function vuOpenNotification(id,playerId=null){
  const n=vuNotifications.find(x=>x.id===id);if(!n)return;
  if(!n.read_at){const {error}=await sb.from('notifications').update({read_at:new Date().toISOString()}).eq('id',id).eq('recipient_id',me.id);if(error)console.warn('Aggiornamento lettura notifica:',error);else n.read_at=new Date().toISOString()}
+ if(n.title?.startsWith('⏱ Volla ')&&n.match_id){
+  const game=matches.find(x=>x.id===n.match_id);
+  if(tlAccess(game)&&['published','completed'].includes(game.status)){
+   page='home';render();await tlField(game);return
+  }
+  toast('Gara non disponibile');return
+ }
  if(n.album_player_id&&me?.role==='parent'){
   if(!players.some(p=>p.id===n.album_player_id))return toast('Profilo non disponibile per questo account');
   activeChild=n.album_player_id;vuGoAlbum();return;
@@ -3271,6 +3278,35 @@ async function tlField(m){
  if(s.data.games.some(g=>g.events.some(ev=>ev.kind==='start'&&ev.ids.some(id=>!ids.includes(id)))))alert('La rosa è cambiata. Verifica gli atleti prima di chiudere.');
  const game=()=>s.data.games.at(-1);
  let mode='',undo=s.undo||null;
+ let alerts=null,changing=false;
+ const choices=[[-1,'Disattivati'],[0,'Solo eventi'],[5,'Ogni 5 min'],[1,'Ogni minuto']];
+ async function configure(minutes_in=null){
+  if(changing||me?.id!==owner||!d.open)return;
+  changing=true;
+  try{
+   if(minutes_in!==null&&minutes_in>=0&&vuPushDeviceState()!=='active'){
+    await vuEnablePush();
+    if(vuPushDeviceState()!=='active'){alert(vuPushDeviceState()==='blocked'?vuPushBlockedHelp:vuPushDeviceState()==='unsupported'?vuPushUnsupportedHelp:'Attiva le notifiche e riprova.');return}
+   }
+   if(me?.id!==owner||!d.open)return;
+   const {data,error}=await sb.rpc('vu_score_watch',{game_id:m.id,minutes_in}).abortSignal(vuDeadline(12000));
+   if(error)throw error;
+   alerts=data;
+   if(minutes_in===-1&&'serviceWorker' in navigator)navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:'vu-bordocampo'})).then(list=>list.forEach(n=>n.close())).catch(()=>{});
+  }catch(e){if(minutes_in!==null)alert('Impostazione non confermata. '+e.message);alerts=null}
+  finally{changing=false;paintAlerts()}
+ }
+ function paintAlerts(){
+  const target=d.querySelector('[data-alerts]');if(!target)return;
+  target.textContent=choices.find(([v])=>v===alerts)?.[1]||'Verifica';
+  for(const button of d.querySelectorAll('[data-tl^="watch:"]')){
+   const active=Number(button.dataset.tl.split(':')[1])===alerts;
+   button.setAttribute('aria-pressed',String(active));button.classList.toggle('hot',active);
+  }
+ }
+ if(!closed)void configure();
+ const online=()=>{if(!closed)void configure()};window.addEventListener('online',online);d.addEventListener('close',()=>window.removeEventListener('online',online),{once:true});
+
  function tick(){
   const g=game(),el=d.querySelector('time');if(!el||!g)return;
   const first=g.events.find(x=>x.period===g.period&&x.kind==='start');
@@ -3285,6 +3321,10 @@ async function tlField(m){
   const title=closed?'Archivio':tour?'Torneo':'Bordocampo';
   let html=`<header><div><small>${title.toUpperCase()} · ${esc(dateIt(m.match_date))}</small><h2>${esc(tlLabel(m))}</h2></div>${btn('exit','Chiudi')}</header>
    <div class="tlSync"><span data-state role="status"></span>${btn('sync','Verifica')}</div>`;
+  if(!closed&&!mode)html+=`<details class="tlAlertBox"><summary>Avvisi sul blocco schermo · <span data-alerts></span></summary>
+   <p>Risultato e minuto per i tuoi dispositivi. Scegli una sola gara alla volta. Gli avvisi durano al massimo 8 ore.</p>
+   <p>Gol, pause, riprese e fine tempo sono inclusi. Gli aggiornamenti periodici possono arrivare in ritardo o emettere un suono. Serve rete per inviare i cambiamenti.</p>
+   <div class="tlGrid">${choices.map(([v,label])=>btn('watch:'+v,label)).join('')}</div></details>`;
   if(!closed&&(!g||mode==='new')){
    html+=`<h3>${tour?'Gara '+(games.length+1):'Imposta partita'}</h3>
    ${tour?'<label>Fase<select id="tlPhase"><option>Girone</option><option>Ottavi</option><option>Quarti</option><option>Semifinale</option><option>Finale</option><option>Finalina</option><option>Altra gara</option></select></label><label>Avversario<input id="tlOpp" maxlength="70" placeholder="Nome squadra"></label>':''}
@@ -3312,7 +3352,7 @@ async function tlField(m){
    }
    html+=ids.map(id=>`<div class="tlRow"><span>${esc(tlName(id))}</span><b>${tot.goals[id]||0} gol · <span data-secs="${esc(id)}"></span></b></div>`).join('');
   }else html+='<p>Nessun dato registrato a bordocampo.</p>';
-  d.innerHTML=html;tick();tlStatus(s)
+  d.innerHTML=html;tick();tlStatus(s);paintAlerts()
  }
  function save(){s.undo=undo;Object.assign(s.data,tlTotals(s.data),{token:crypto.randomUUID()});s.dirty=true;s.error='';mode='';tlPersist(s);void tlSync(s);draw()}
  let working=false,at;
@@ -3320,6 +3360,12 @@ async function tlField(m){
  d.onclick=async e=>{
   const k=e.target.closest('[data-tl]')?.dataset.tl;if(!k||working)return;
   if(k==='exit'){d.close();return}
+  if(k.startsWith('watch:')&&!closed){
+   if(changing)return alert('Verifica in corso. Riprova tra qualche secondo.');
+   const v=Number(k.split(':')[1]);
+   if(v===1&&alerts!==1&&!confirm('Ricevere un avviso ogni minuto di gioco, oltre agli eventi? iPhone potrebbe emettere un suono per ogni notifica.'))return;
+   await configure(v);return
+  }
   if(k==='sync'){
    if(!s.conflict){await tlSync(s);return}
    if(confirm('Caricare la versione del server? La copia locale sarà conservata separatamente come backup.')){
