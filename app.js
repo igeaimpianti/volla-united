@@ -986,7 +986,7 @@ function vuBindStandaloneDistinta(){
  });
 }
 
-function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();tlCountdown();void tlStats();if(page==="home"){tlResumeSync();void tlRestore()}if(me&&!tlOpen)tlShortcut();
+function render(){vuLiveStop();if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(me?.role==='parent'&&page==='family')vuLiveMount();if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();tlCountdown();void tlStats();if(page==="home"){tlResumeSync();void tlRestore()}if(me&&!tlOpen)tlShortcut();
 if(page==='lavagna'&&vuIgeaBoard()){
  c.textContent='Apertura campo…';
  import('./mister-board.js?v=32').then(({openBoard})=>{
@@ -2745,11 +2745,36 @@ function wireProfileResults(){document.querySelectorAll('[data-profile-player]')
 function vuIsUpcomingCallup(m,playerId,today){
  return m.player_ids?.includes(playerId)&&m.status==='published'&&m.match_date>=today;
 }
+let vuLiveTimer=null,vuLivePoll=null,vuLiveData=null,vuLiveMatchId=null,vuLiveBusy=false;
+function vuLiveStop(){clearInterval(vuLiveTimer);clearInterval(vuLivePoll);vuLiveTimer=null;vuLivePoll=null;vuLiveData=null;vuLiveMatchId=null}
+function vuLiveClock(n){n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
+function vuLiveScore(g){let a=0,b=0;for(const e of g.events||[]){if(e.kind==='goal')a++;if(e.kind==='against')b++}return [a,b]}
+function vuLiveElapsed(g){return Number(g.base||0)+(g.start&&g.status==='run'?Math.max(0,Math.floor((Date.now()-Number(g.start))/1000)):0)}
+function vuLiveCard(m){return '<section class="tlBox vuLiveBox"><small>🔴 LIVE MATCH · AREA GENITORI</small><h3>'+esc(cats.find(c=>c.id===m.category_id)?.name||'Volla United')+'</h3><div id="vu-live-panel"><p>Caricamento diretta…</p></div></section>'}
+async function vuLiveRefresh(){
+ if(vuLiveBusy||!vuLiveMatchId||me?.role!=='parent')return;
+ vuLiveBusy=true;try{const {data,error}=await sb.rpc('vu_parent_live',{mid_in:vuLiveMatchId});if(error)throw error;
+ if(!data){vuLiveData=null;const n=document.getElementById('vu-live-panel');if(n)n.textContent='Diretta non disponibile.'}
+ else vuLiveData=data;
+ }catch(e){console.warn('Live match:',e)}finally{vuLiveBusy=false;vuLiveDraw()}
+}
+function vuLiveDraw(){const n=document.getElementById('vu-live-panel');if(!n||!vuLiveData)return;
+ const games=vuLiveData.games||[],g=games.at(-1);if(!g){n.textContent='In attesa del calcio d’inizio';return}
+ const score=games.reduce((sum,x)=>{const a=vuLiveScore(x);return [sum[0]+a[0],sum[1]+a[1]]},[0,0]);
+ const state=vuLiveData.status==='completed'?'Gara terminata':g.status==='run'?'In diretta':g.status==='paused'?'In pausa':g.status==='done'?'Fine tempo':'In attesa del tempo';
+ const events=games.flatMap(x=>(x.events||[]).filter(e=>['goal','against','start','end'].includes(e.kind)).map(e=>({...e}))).reverse().slice(0,25);
+ n.innerHTML='<div class="vuLiveScore"><small>'+esc(state)+' · '+esc(g.period)+'° tempo</small><div><span>VOLLA UNITED</span><strong>'+score.join(' – ')+'</strong><span>'+esc(vuLiveData.opponent)+'</span></div><time>'+vuLiveClock(vuLiveElapsed(g))+'</time></div><h3>Eventi della gara</h3>'+(events.length?events.map(e=>'<p class="vuLiveEvent">'+(e.kind==='goal'?'⚽ Gol Volla · '+esc(e.scorer||'Marcatore'):e.kind==='against'?'⚽ Gol avversario':e.kind==='start'?'▶️ Inizio tempo':'⏹️ Fine tempo')+' · '+esc(e.period)+'° '+vuLiveClock(e.t)+'</p>').join(''):'<p>In attesa di eventi.</p>');
+}
+function vuLiveMount(){vuLiveStop();if(me?.role!=='parent'||!activeChild)return;
+ const m=matches.find(x=>x.status==='published'&&(x.player_ids||[]).includes(activeChild));if(!m)return;
+ const p=document.getElementById('vu-family-live');if(!p)return;
+ p.innerHTML=vuLiveCard(m);vuLiveMatchId=m.id;void vuLiveRefresh();vuLiveTimer=setInterval(()=>{if(!document.hidden)vuLiveDraw()},500);vuLivePoll=setInterval(()=>{if(!document.hidden)void vuLiveRefresh()},3500);
+}
 function familyPage(){
  const p=players.find(x=>x.id===activeChild);
  if(!p)return `<section class="panel"><h2>👨‍👩‍👧‍👦 Area famiglie</h2><p>Nessun bambino associato a questo account. Contatta l'amministratore.</p></section>`;
  const picker=players.length>1?`<div class="vu-child-picker"><label for="child-select">Profilo</label><select id="child-select">${players.map(x=>`<option value="${esc(x.id)}" ${x.id===p.id?'selected':''}>${esc(x.first_name+' '+x.last_name)}</option>`).join('')}</select></div>`:'';
- return `${picker}${tlAgenda()}${playerFamilyContent(p)}`;
+ return `${picker}<div id="vu-family-live"></div>${tlAgenda()}${playerFamilyContent(p)}`;
 }
 // Riepilogo della stagione sportiva: dal 1 settembre al 31 agosto.
 function vuSeasonSummary(p){
