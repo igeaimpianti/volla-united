@@ -986,7 +986,7 @@ function vuBindStandaloneDistinta(){
  });
 }
 
-function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();tlCountdown();void tlStats();if(page==="home"){tlResumeSync();void tlRestore()}if(me&&tlBoot===false&&!tlOpen)tlShortcut();
+function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();tlCountdown();void tlStats();if(page==="home"){tlResumeSync();void tlRestore()}if(me&&!tlOpen)tlShortcut();
 if(page==='lavagna'&&vuIgeaBoard()){
  c.textContent='Apertura campo…';
  import('./mister-board.js?v=32').then(({openBoard})=>{
@@ -3268,16 +3268,18 @@ function tlShortcut(){
  document.getElementById('tlResume')?.remove();
  if(tlOpen||!me||!['admin','coach'].includes(me.role))return;
  const m=tlCurrent();if(!m)return;
+ const target=document.getElementById('content');if(!target)return;
  const btn=document.createElement('button');btn.id='tlResume';btn.type='button';
- btn.style.cssText='position:fixed;z-index:1050;right:14px;bottom:calc(86px + env(safe-area-inset-bottom));border:1px solid #ee6b7b;border-radius:22px;padding:12px 17px;color:white;background:#9c0b21;box-shadow:0 6px 20px #0005;font:700 14px system-ui';
- btn.onclick=()=>void tlField(m);document.body.append(btn);
+ btn.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0 0 16px;padding:15px 17px;border:1px solid #ee6b7b;border-radius:17px;color:white;background:#9c0b21;box-shadow:0 6px 20px #0003;font:700 15px system-ui;text-align:left;cursor:pointer';
+ btn.setAttribute('aria-label','Partita in corso: apri Modalità Campo');
+ btn.onclick=()=>void tlField(m);target.prepend(btn);
  let timer=null;
  function refresh(){
   if(!btn.isConnected){if(timer)clearTimeout(timer);return}
   const p=tlLoad(tlLastKey);
   if(!p||p.id!==m.id||p.owner!==me?.id||Date.now()>p.until||tlOpen){btn.remove();return}
   const elapsed=p.status==='setup'?0:Math.max(0,tlSecs(p)-p.origin);
-  btn.textContent='Riprendi campo · '+p.score.join('–')+' · '+p.period+'° '+tlClock(elapsed);
+  btn.textContent='⚽ PARTITA IN CORSO  ·  '+p.score.join(' – ')+'  ·  '+p.period+'° '+tlClock(elapsed)+'  ›';
   timer=setTimeout(refresh,document.hidden?2000:500)
  }
  refresh()
@@ -3288,9 +3290,11 @@ function tlAutoOpen(){
  const u=new URL(location.href),id=u.searchParams.get('vu_field');
  if(id){u.searchParams.delete('vu_field');window.history.replaceState(null,'',u)}
  const m=tlCurrent();
- if(!m||(id&&id!==m.id)||['vu_match','notification','notifications','player','vu_player'].some(k=>u.searchParams.has(k)))return;
- if(id){const p=tlLoad(tlLastKey);if(p){p.pin=false;try{localStorage.setItem(tlLastKey,JSON.stringify(p))}catch{}}}
- void tlField(m)
+ if(!m)return;
+ // Riapertura ordinaria: mostra la barra in alto e lascia scegliere al mister quando entrare.
+ // Un collegamento esplicito alla gara continua invece ad aprire direttamente il campo.
+ if(id&&id===m.id)void tlField(m);
+ else tlShortcut()
 }
 window.addEventListener('pageshow',()=>tlOpen?.updateTime?.());
 document.addEventListener('visibilitychange',()=>{
