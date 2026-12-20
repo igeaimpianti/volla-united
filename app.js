@@ -568,6 +568,7 @@ function vuNotificationsPage(){
 async function vuOpenNotification(id,playerId=null){
  const n=vuNotifications.find(x=>x.id===id);if(!n)return;
  if(!n.read_at){const {error}=await sb.from('notifications').update({read_at:new Date().toISOString()}).eq('id',id).eq('recipient_id',me.id);if(error)console.warn('Aggiornamento lettura notifica:',error);else n.read_at=new Date().toISOString()}
+ if(n.kind==='live_start'&&me?.role==='parent'&&await vuOpenLiveStart(n.match_id))return;
  if(n.album_player_id&&me?.role==='parent'){
   if(!players.some(p=>p.id===n.album_player_id))return toast('Profilo non disponibile per questo account');
   activeChild=n.album_player_id;vuGoAlbum();return;
@@ -2747,12 +2748,14 @@ function vuIsUpcomingCallup(m,playerId,today){
 }
 let vuLiveTimer=null,vuLivePoll=null,vuLiveData=null,vuLiveMatchId=null,vuLiveBusy=false;
 let vuLiveEpoch=0,vuLiveSignature='',vuLiveFailed=false,vuLiveLastRead=0;
+let vuLiveFamilyRows=[],vuLiveSiblingSignature='';
 function vuLiveStop(){
- clearInterval(vuLiveTimer);clearInterval(vuLivePoll);
+ clearInterval(vuLiveTimer);clearTimeout(vuLivePoll);
  document.removeEventListener('visibilitychange',vuLiveOnVisible);
  window.removeEventListener('online',vuLiveOnVisible);
  vuLiveTimer=null;vuLivePoll=null;vuLiveData=null;vuLiveMatchId=null;vuLiveBusy=false;
  vuLiveEpoch++;vuLiveSignature='';vuLiveFailed=false;vuLiveLastRead=0;
+ vuLiveFamilyRows=[];vuLiveSiblingSignature='';
 }
 function vuLiveOnVisible(){if(!document.hidden){vuLiveTick();void vuLiveRefresh()}}
 function vuLiveClock(n){n=Math.max(0,Math.floor(Number(n)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
@@ -2762,36 +2765,57 @@ function vuLiveElapsed(g,now=Date.now()){
  if(!origin)return 0;
  return Math.max(0,Number(g.base||0)-Number(origin.t||0)+(g.start&&g.status==='run'?Math.max(0,Math.floor((now-Number(g.start))/1000)):0));
 }
-function vuLiveCandidates(){
- const today=vuRomeToday(), now=Date.now();
- return matches.filter(m=>m.match_date===today&&['published','completed'].includes(m.status)&&m.player_ids?.includes(activeChild))
-  .sort((a,b)=>Math.abs((vuKickoff(a)||now)-now)-Math.abs((vuKickoff(b)||now)-now)).slice(0,6);
+function vuLiveCard(){return '<section class="tlBox vuLiveBox"><header class="vuLiveHeader"><span aria-hidden="true">◉</span><div><small>VOLLA UNITED ACADEMY</small><h2>Live Match</h2></div></header><div id="vu-live-panel"></div></section>'}
+function vuLiveSchedule(){
+ clearTimeout(vuLivePoll);vuLivePoll=null;
+ if(me?.role!=='parent'||!document.getElementById('vu-family-live'))return;
+ vuLivePoll=setTimeout(()=>{if(!document.hidden)void vuLiveRefresh();else vuLiveSchedule()},vuLiveFamilyRows.length?3500:7500);
 }
-function vuLiveCard(){return '<section class="tlBox vuLiveBox"><header class="vuLiveHeader"><span aria-hidden="true">◉</span><div><small>VOLLA UNITED ACADEMY</small><h2>Live Match</h2></div></header><div id="vu-live-panel"><p class="vuLiveHint" role="status">Caricamento diretta…</p></div></section>'}
 async function vuLiveRefresh(){
- if(vuLiveBusy||me?.role!=='parent'||!document.getElementById('vu-live-panel'))return;
- const epoch=vuLiveEpoch,candidates=vuLiveCandidates(),child=activeChild;
+ if(vuLiveBusy||me?.role!=='parent'||!activeChild||!document.getElementById('vu-family-live'))return;
+ const epoch=vuLiveEpoch,child=activeChild,viewer=me.id;
  vuLiveBusy=true;
  try{
-  const options=await Promise.all(candidates.map(async m=>{
-   const {data,error}=await sb.rpc('vu_parent_live',{mid_in:m.id});
-   return {m,data,error};
-  }));
-  if(epoch!==vuLiveEpoch||child!==activeChild||me?.role!=='parent')return;
-  const rank=x=>{
-   const g=x.data?.games?.at(-1);
-   if(x.data?.status==='completed'||g?.status==='done')return 2;
-   if(g?.status==='run'||g?.status==='paused')return 0;
-   return g&&(g.events||[]).some(e=>e.kind==='start')?1:3;
-  };
-  const playable=options.filter(x=>x.data?.games?.length).sort((a,b)=>rank(a)-rank(b));
-  const pick=playable[0];
-  if(options.some(x=>x.error)&&(!pick||options.find(x=>x.m.id===vuLiveMatchId)?.error))throw Error('Live Match non raggiungibile');
-  vuLiveMatchId=pick?.m.id||candidates.find(m=>m.status==='published')?.id||null;
-  vuLiveData=pick?.data||null;
+  const {data,error}=await sb.rpc('vu_parent_live_family');
+  if(epoch!==vuLiveEpoch||child!==activeChild||viewer!==me?.id)return;
+  if(error)throw error;
+  vuLiveFamilyRows=Array.isArray(data)?data:[];
+  vuLiveData=vuLiveFamilyRows.find(x=>x.child_id===child)?.live||null;
+  vuLiveMatchId=vuLiveData?.match_id||null;
   vuLiveFailed=false;vuLiveLastRead=Date.now();
  }catch(e){if(epoch===vuLiveEpoch)vuLiveFailed=true}
- finally{if(epoch===vuLiveEpoch){vuLiveBusy=false;vuLiveDraw()}}
+ finally{if(epoch===vuLiveEpoch){vuLiveBusy=false;vuDrawSiblingLives();vuLiveDraw();vuLiveSchedule()}}
+}
+async function vuOpenLiveStart(matchId){
+ if(!matchId||me?.role!=='parent')return false;
+ const viewer=me.id, preferred=activeChild;
+ const roster=players.filter(p=>p.id!==preferred).map(p=>p.id);
+ const eligible=[preferred,...roster].filter(Boolean);
+ const checks=await Promise.all(eligible.map(async id=>{
+  try{const {data,error}=await sb.rpc('vu_parent_live_current',{child_in:id,match_in:matchId});return !error&&data?.match_id===matchId?id:null}catch{return null}
+ }));
+ if(me?.id!==viewer||!checks.some(Boolean))return false;
+ activeChild=checks.find(Boolean);page='family';render();window.scrollTo(0,0);return true;
+}
+function vuDrawSiblingLives(){
+ const host=document.getElementById('vu-family-live-switch');if(!host)return;
+ const cards=new Map();
+ for(const x of vuLiveFamilyRows){
+  const g=x.live?.games?.at(-1),id=x.live?.match_id;
+  if(!id||!g||id===vuLiveMatchId||x.child_id===activeChild)continue;
+  const p=players.find(p=>p.id===x.child_id);if(!p)continue;
+  const type=String(x.live.match_type||'').trim();
+  const opponent=vuLiveOpponentName((type.toUpperCase().startsWith('TORNEO')?g.name:'')||x.live.match_opponent||x.live.opponent);
+  if(!cards.has(id))cards.set(id,{child:p.id,names:[],opponent,score:vuLiveScore(g).join(' – '),status:vuLiveState(x.live,g)[1]});
+  cards.get(id).names.push(p.first_name);
+ }
+ const entries=[...cards.values()];
+ const stamp=JSON.stringify(entries);if(vuLiveSiblingSignature===stamp)return;
+ vuLiveSiblingSignature=stamp;
+ host.hidden=!entries.length;
+ host.innerHTML=entries.length?'<h3>Altre dirette in famiglia</h3>'+entries.map(x=>
+  '<button class="vuFamilyLiveSwitch" type="button" data-live-child="'+esc(x.child)+'"><span><small>'+esc(x.names.join(' · ')+' · '+x.status)+'</small><b>Volla United – '+esc(x.opponent)+'</b></span><strong aria-label="Risultato: '+esc(x.score)+'">'+esc(x.score)+'</strong><span aria-hidden="true">›</span></button>'
+ ).join(''):'';
 }
 function vuLiveOpponentName(value){
  return String(value??'').trim().replace(/\s+/gu,' ').toLocaleUpperCase('it')||'AVVERSARIO';
@@ -2868,25 +2892,27 @@ function vuLiveTick(){
  if(el&&g){const clock=vuLiveClock(vuLiveElapsed(g,vuLiveFailed&&vuLiveLastRead?vuLiveLastRead:Date.now()));if(el.textContent!==clock)el.textContent=clock;}
 }
 function vuLiveDraw(){
- const n=document.getElementById('vu-live-panel');if(!n)return;
- const m=matches.find(x=>x.id===vuLiveMatchId),g=vuLiveData?.games?.at(-1);
+ const host=document.getElementById('vu-family-live');if(!host)return;
+ const g=vuLiveData?.games?.at(-1);
+ if(!g){host.hidden=true;host.replaceChildren();vuLiveSignature='';return;}
+ let n=host.querySelector('#vu-live-panel');
+ if(!n){host.innerHTML=vuLiveCard();host.hidden=false;vuLiveSignature='';n=host.querySelector('#vu-live-panel');}
  const signature=JSON.stringify([vuLiveMatchId,vuLiveFailed,vuLiveData]);
  if(signature===vuLiveSignature){vuLiveTick();return}
  vuLiveSignature=signature;
- const type=String(m?.match_type||'').trim();
- const category=String(vuLiveData?.category||cats.find(c=>c.id===m?.category_id)?.name||'').trim();
- const opponent=vuLiveOpponentName((type.toUpperCase().startsWith('TORNEO')?g?.name:'')||m?.opponent?.trim()||vuLiveData?.opponent?.trim());
+ const type=String(vuLiveData?.match_type||'').trim();
+ const category=String(vuLiveData?.category||'').trim();
+ const opponent=vuLiveOpponentName((type.toUpperCase().startsWith('TORNEO')?g?.name:'')||vuLiveData?.match_opponent?.trim()||vuLiveData?.opponent?.trim());
  const [state,label]=vuLiveState(vuLiveData,g), score=g?vuLiveScore(g):null;
  const timeline=vuLiveTimeline(g,opponent);
  const info=[category,type].filter(Boolean).map(esc).join(' · ');
  const connection=vuLiveFailed?'<p class="vuLiveHint vuLiveConnection" role="status">Connessione interrotta. '+(g?'Vedi l’ultimo aggiornamento ricevuto.':'Nuovo tentativo in corso.')+'</p>':'';
- if(!m&&!g){n.innerHTML=connection||'<p class="vuLiveHint">Nessuna diretta in programma oggi.</p>';return;}
  n.innerHTML=`<article class="vuLiveScore vuLiveScore--${state}">
   <div class="vuLiveMeta"><span class="vuLiveState" role="status"><i aria-hidden="true"></i>${label}</span>${info?'<small>'+info+'</small>':''}</div>
   <div class="vuLiveTeams">
    <div class="vuLiveTeam"><img class="vuLiveCrest" src="./logo.png" alt=""><b>Volla United</b></div>
    <div class="vuLiveNumbers">${score?'<strong aria-live="polite" aria-label="Risultato: '+score.join(' a ')+'">'+score.join('<em aria-hidden="true">:</em>')+'</strong>':'<strong aria-label="Risultato non disponibile">– : –</strong>'}
-   ${g&&state!=='final'?'<time data-live-clock>'+vuLiveClock(vuLiveElapsed(g))+'</time><small>'+esc(g.period||1)+'° tempo</small>':state==='final'?'<small>Risultato finale</small>':m?.kick_off_time?'<small>Ore '+esc(String(m.kick_off_time).slice(0,5))+'</small>':''}</div>
+   ${g&&state!=='final'?'<time data-live-clock>'+vuLiveClock(vuLiveElapsed(g))+'</time><small>'+esc(g.period||1)+'° tempo</small>':state==='final'?'<small>Risultato finale</small>':''}</div>
    <div class="vuLiveTeam">${vuLiveOpponentBadge(opponent)}<b>${esc(opponent)}</b></div>
   </div>
  </article>${connection}
@@ -2894,12 +2920,13 @@ function vuLiveDraw(){
  vuLiveTick();
 }
 function vuLiveMount(){
- vuLiveStop();if(me?.role!=='parent'||!activeChild||!vuLiveCandidates().length)return;
- const p=document.getElementById('vu-family-live');if(!p)return;
- p.innerHTML=vuLiveCard();vuLiveMatchId=vuLiveCandidates().find(m=>m.status==='published')?.id||null;
- if(vuLiveMatchId)vuLiveDraw();void vuLiveRefresh();
- vuLiveTimer=setInterval(()=>{if(!document.hidden)vuLiveTick()},500);
- vuLivePoll=setInterval(()=>{if(!document.hidden)void vuLiveRefresh()},3500);
+ vuLiveStop();if(me?.role!=='parent'||!activeChild||!document.getElementById('vu-family-live'))return;
+ document.getElementById('vu-family-live-switch')?.addEventListener('click',e=>{
+  const id=e.target.closest('[data-live-child]')?.dataset.liveChild;
+  if(id&&players.some(p=>p.id===id)){activeChild=id;render();window.scrollTo(0,0);}
+ });
+ void vuLiveRefresh();
+ vuLiveTimer=setInterval(()=>{if(!document.hidden&&vuLiveData)vuLiveTick()},500);
  document.addEventListener('visibilitychange',vuLiveOnVisible);
  window.addEventListener('online',vuLiveOnVisible);
 }
@@ -2907,7 +2934,7 @@ function familyPage(){
  const p=players.find(x=>x.id===activeChild);
  if(!p)return `<section class="panel"><h2>👨‍👩‍👧‍👦 Area famiglie</h2><p>Nessun bambino associato a questo account. Contatta l'amministratore.</p></section>`;
  const picker=players.length>1?`<div class="vu-child-picker"><label for="child-select">Profilo</label><select id="child-select">${players.map(x=>`<option value="${esc(x.id)}" ${x.id===p.id?'selected':''}>${esc(x.first_name+' '+x.last_name)}</option>`).join('')}</select></div>`:'';
- return `${picker}<div id="vu-family-live"></div>${tlAgenda()}${playerFamilyContent(p)}`;
+ return `${picker}<div id="vu-family-live-switch" hidden></div><div id="vu-family-live" hidden></div>${tlAgenda()}${playerFamilyContent(p)}`;
 }
 // Riepilogo della stagione sportiva: dal 1 settembre al 31 agosto.
 function vuSeasonSummary(p){

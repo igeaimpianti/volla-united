@@ -85,3 +85,10 @@ dialog.tlBoard{background:#17171d;border-color:#62616b;padding:20px 17px}
 .vuLiveHint{margin:8px 0 0;color:var(--live-muted);font-size:13px;line-height:1.45}
 .vuLiveConnection{border-left:2px solid #ffc67b;color:#ffe0b5;padding:3px 0 3px 8px}
 .vuLiveQuiet{margin:0 0 8px;padding:8px 10px;border-left:2px solid #d87c9b;border-radius:4px 8px 8px 4px;background:#ffffff09;color:#f2dbe3;font-size:12px;line-height:1.35}
+#vu-family-live-switch{margin:0 0 12px}
+#vu-family-live-switch h3{margin:0 0 6px;font-size:12px;color:#ffd2df;letter-spacing:.045em}
+.vuFamilyLiveSwitch{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;text-align:left;border:1px solid #975468;border-radius:12px;background:#351726;color:#fff4f8;padding:8px 11px;margin:0 0 5px}
+.vuFamilyLiveSwitch>span:first-child{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.vuFamilyLiveSwitch small{font-size:10px;color:#ffbfd1}
+.vuFamilyLiveSwitch b{font-size:13px;color:inherit}
+.vuFamilyLiveSwitch strong{white-space:nowrap;font-size:18px;font-variant-numeric:tabular-nums}
