@@ -3280,7 +3280,7 @@ function tlShortcut(){
   if(!p||p.id!==m.id||p.owner!==me?.id||Date.now()>p.until||tlOpen){btn.remove();return}
   const elapsed=p.status==='setup'?0:Math.max(0,tlSecs(p)-p.origin);
   btn.textContent='⚽ PARTITA IN CORSO  ·  '+p.score.join(' – ')+'  ·  '+p.period+'° '+tlClock(elapsed)+'  ›';
-  timer=setTimeout(refresh,document.hidden?2000:500)
+  timer=setTimeout(refresh,document.hidden?2000:Math.max(100,1000-Date.now()%1000+25))
  }
  refresh()
 }
@@ -3298,9 +3298,7 @@ function tlAutoOpen(){
 }
 window.addEventListener('pageshow',()=>tlOpen?.updateTime?.());
 document.addEventListener('visibilitychange',()=>{
- if(!document.hidden){tlOpen?.updateTime?.();if(!tlOpen&&me&&!vuFormDirty&&!document.querySelector('dialog[open]')){
-  const m=tlCurrent();if(m&&page==='home')void tlField(m)
- }}
+ if(!document.hidden){tlOpen?.updateTime?.();if(!tlOpen&&me&&!vuFormDirty)tlShortcut()}
 });
 
 function tlLoad(key){try{return JSON.parse(localStorage.getItem(key))}catch{return null}}
@@ -3412,6 +3410,7 @@ async function tlField(m){
     html+='<div class="tlGrid">'+(tour?btn('new','+ Prossima gara'):'')+btn('finish',tour?'Chiudi torneo':'Verifica risultato',true)+'</div>'
    }
    if(!closed&&done&&g.n<4)html+=btn('extend','Aggiungi '+(g.n+1)+'° tempo');
+   if(!closed&&g&&!done&&!mode)html+='<div class="tlItem">'+btn('abort','Annulla modalità campo')+'<small>Elimina la registrazione della gara corrente solo dopo conferma.</small></div>';
    if(!closed&&undo&&!mode)html+=btn('undo','Annulla ultima azione');
    if(!closed&&tlInPlay(g)&&!mode)html+='<div class="tlItem">'+btn('pin',tlPinned(m.id)?'Rimuovi collegamento':'Notifica per riaprire la gara')+'<small>Facoltativa · Un solo collegamento su questo dispositivo. iPhone può rimuoverlo.</small></div>';
    html+='<h3>Riepilogo · '+(tour?'torneo':'partita')+'</h3>';
@@ -3450,6 +3449,11 @@ async function tlField(m){
     for(const id of ids){const b=document.querySelector('[data-absent="'+id+'"]'),v=document.querySelector('[data-goals="'+id+'"]');if(b)b.checked=!s.data.played[id];if(v)v.value=s.data.goals[id]||0}
     $('#historydetail')?.insertAdjacentHTML('afterbegin','<p class="panel">Dati da bordocampo · Controlla presenze, gol e '+(tour?'piazzamento':'MVP')+' prima del salvataggio definitivo.</p>');
    }finally{working=false}return
+  }
+  if(k==='abort'){
+   if(!g||!confirm('Annullare la Modalità Campo per questa gara? Cronometro, gol, cambi e presenze registrati per questa gara saranno eliminati. Questa operazione non si può annullare.'))return;
+   if(!confirm('Confermi definitivamente l’annullamento della gara in corso?'))return;
+   s.data.games.pop();undo=null;s.undo=null;tlForget(m.id);save();return
   }
   if(k==='undo'){if(undo&&confirm('Annullare l’ultima azione?')){s.data=undo;undo=null;save()}return}
   const before=structuredClone(s.data);
