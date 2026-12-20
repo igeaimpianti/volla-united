@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ballHeight,contactPose,drawAthlete} from '../mister-board-technique.js';
+import {ballHeight,contactPose,drawAthlete,approachTouch,turnBetween} from '../mister-board-technique.js';
 
 test('volleys stay airborne and a half volley has one turf contact before the strike',()=>{
   assert.ok(ballHeight('volley',.78)>15);
@@ -35,4 +35,24 @@ test('the supporting and kicking foot swap; aerial contacts use distinct heights
   const volley=landmarks('volley','right',contactPose('pass',0,0,'volley'));
   const header=landmarks('header','',contactPose('pass',0,0,'header'));
   assert.ok(header.touch.y<volley.touch.y && volley.touch.y<bounce.touch.y && bounce.touch.y<right.touch.y);
+});
+
+
+test('turns take the shortest arc across the phase boundary',()=>{
+  const a=179*Math.PI/180,b=-a;
+  assert.ok(Math.abs(turnBetween(a,b,.5)-Math.PI)<1e-8);
+  assert.ok(Math.abs(turnBetween(0,1,.001))<.000004);
+});
+
+test('one-touch pose and ball agree at the end of the service and start of the strike',()=>{
+  for(const contact of ['header','volley','bounce']){
+    const pre=contactPose('ready',1,0,contact),post=contactPose('pass',0,0,contact);
+    const before=landmarks(contact,'right',pre),after=landmarks(contact,'right',post);
+    assert.deepEqual(before.touch,after.touch);
+    assert.equal(approachTouch('ready',1,0,true),approachTouch('pass',0,0));
+    assert.ok(approachTouch('ready',.99,0,true)>.98);
+  }
+  assert.equal(approachTouch('ready',1,0,false),0);
+  assert.equal(approachTouch('pass',0,.15),0);
+  assert.equal(approachTouch('pass',.15,.15),1);
 });

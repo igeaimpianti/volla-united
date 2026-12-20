@@ -51,9 +51,20 @@ export function ballHeight(kind, t, start = 0, distance = 140) {
 // Share the contact instant between the drawing and the match-ball timeline.
 export const releaseAt = (kind, height) => height > 2 ? 0 : kind === 'shot' ? .19 : .15;
 const ease = x => { x = clamp(x,0,1); return x*x*(3-2*x); };
+export const smoothMotion = ease;
+export function turnBetween(a, b, amount) {
+  return a + Math.atan2(Math.sin(b-a),Math.cos(b-a))*ease(amount);
+}
+export function approachTouch(mode, t, release = 0, immediate = false) {
+  if(mode==='ready')return immediate?ease((t-.86)/.14):0;
+  if(t<release)return ease((t-Math.max(0,release-.16))/Math.min(.16,release));
+  return 1-ease((t-release)/.16);
+}
 export function contactPose(kind, t, release = 0, contact = '') {
   const wait=kind==='ready', headed=contact==='header', airborne=contact==='volley';
+  const instant=wait&&(headed||airborne||contact==='bounce'||contact==='control');
   if(wait||t<release){
+    if(wait&&!instant)return {prepare:0,impact:0,recover:0,lift:0,balance:0,reach:0};
     const u=wait?ease((t-.70)/.30):clamp(t/release,0,1);
     const drive=ease((u-.55)/.45);
     return {
@@ -82,7 +93,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const phase=gait?.phase||0,run=gait?.strength||0,active=tech?.foot==='left'?-1:1;
   const prepare=tech?.pose?.prepare||0,recover=tech?.pose?.recover||0;
   const headed=tech?.contact==='header'&&!tech?.serving, reach=tech?.pose?.reach||0;
-  const header=headed?impact:0, kick=tech?.serving||headed?0:impact, throwArm=tech?.serving?impact:0;
+  const header=headed?Math.max(impact,reach):0, kick=tech?.serving||headed?0:impact, throwArm=tech?.serving?impact:0;
   const power=tech?.motion==='shot'?1.35:tech?.motion==='control'?.57:1;
   const groundPrepare=tech?.serving||headed?0:prepare;
   const detailed=!!tech?.detail,follow=tech?.serving||headed?0:recover*(1-kick);
@@ -108,6 +119,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   };
   const shirtColor=tech?.coach?'#6c63c7':color, shorts=tech?.coach?'#26263e':'#19232c';
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(-rot);
+  ctx.scale(tech?.scale||1,tech?.scale||1);
   oval({x:4+jump*.35,y:3},15+jump*.22,5.2,'#070e1a50',-.18);
   oval({x:1,y:1},8.5,3.8,'#070c1870');
   const legs=[-1,1].map(side=>{
