@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Scudetto neutro per la squadra avversaria</title>
+  <defs>
+    <linearGradient id="slate" x1="0%" y1="0%" x2="95%" y2="100%">
+      <stop stop-color="#2B425B"/>
+      <stop offset="1" stop-color="#101A29"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="90%" y2="94%">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".48" stop-color="#D2E0EC"/>
+      <stop offset="1" stop-color="#94B2CB"/>
+    </linearGradient>
+    <clipPath id="crest"><path d="M64 16Q84 25 105 27V59C105 82 92 101 64 115C36 101 23 82 23 59V27Q44 25 64 16Z"/></clipPath>
+    <clipPath id="ball"><circle cx="64" cy="61" r="24"/></clipPath>
+  </defs>
+  <path d="M64 6Q89 18 115 19V59C115 87 99 108 64 124C29 108 13 87 13 59V19Q39 18 64 6Z" fill="#111E2F"/>
+  <path d="M64 11Q87 22 110 23V59C110 84 96 104 64 119C32 104 18 84 18 59V23Q41 22 64 11Z" fill="url(#rim)"/>
+  <path d="M64 16Q84 25 105 27V59C105 82 92 101 64 115C36 101 23 82 23 59V27Q44 25 64 16Z" fill="url(#slate)"/>
+  <g clip-path="url(#crest)">
+    <path d="M-1 75L68 6H84L-1 91ZM-1 96L94 1H100L-1 102Z" fill="#A4C0D6" opacity=".14"/>
+  </g>
+  <g transform="translate(9.6 -2) scale(.85)">
+  <circle cx="64" cy="61" r="28.4" fill="none" stroke="#AAC0D2" stroke-opacity=".48" stroke-width="1.25"/>
+  <circle cx="64" cy="61" r="24" fill="#F3F8FC"/>
+  <g clip-path="url(#ball)" fill="#1C2C41">
+    <path d="M64 50L74.4 57.6L70.5 69.8H57.5L53.6 57.6Z"/>
+    <path d="M57 35H71L69.5 40L64 43L58.5 40ZM86 45L93 59L84.5 62.5L80.7 57.2L82.1 50.2ZM86 78L75 88L69.5 82.1L72.8 75.1L79.3 74ZM42 78L53 88L58.5 82.1L55.2 75.1L48.7 74ZM42 45L35 59L43.5 62.5L47.3 57.2L45.9 50.2Z"/>
+    <path d="M64 40V51M82.2 55.8L73.5 58M73.6 77.5L69.8 69M54.4 77.5L58.2 69M45.8 55.8L54.5 58" fill="none" stroke="#33485E" stroke-width="1.65" stroke-linecap="round"/>
+  </g>
+  </g>
+</svg>

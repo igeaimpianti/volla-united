@@ -56,5 +56,6 @@ dialog.tlBoard{background:#17171d;border-color:#62616b;padding:20px 17px}
 .vuLiveTeam{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-width:0;text-align:center}
 .vuLiveTeam b{font-size:clamp(10px,2.7vw,13px);line-height:1.2;overflow-wrap:anywhere}
 .vuLiveCrest{width:62px;height:76px;max-width:100%;object-fit:contain;display:block;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}
-.vuLiveOpponentCrest{width:62px;height:76px;display:grid;place-items:center;font-size:34px;background:transparent;color:#ddd}
+.vuLiveOpponentCrest{width:76px;height:76px;max-width:100%;display:block;flex:none;background:transparent}
+.vuLiveOpponentCrest text{fill:#f5faff;font:800 12px system-ui,sans-serif}
 .vuLiveScore>div{align-items:center}

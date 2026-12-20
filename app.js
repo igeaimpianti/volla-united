@@ -2758,12 +2758,37 @@ async function vuLiveRefresh(){
  else vuLiveData=data;
  }catch(e){console.warn('Live match:',e)}finally{vuLiveBusy=false;vuLiveDraw()}
 }
+function vuLiveOpponentName(value){
+ return String(value??'').trim().replace(/\s+/gu,' ').toLocaleUpperCase('it')||'AVVERSARIO';
+}
+function vuLiveOpponentBadge(name){
+ const chars=Array.from(name);
+ let lines=[name];
+ if(chars.length>12){
+   const spaces=chars.map((c,i)=>c===' '?i:-1).filter(i=>i>0&&i<chars.length-1)
+     .sort((a,b)=>Math.abs(a-chars.length/2)-Math.abs(b-chars.length/2));
+   if(spaces.length&&chars.length<=32){
+     const split=spaces[0];
+     lines=[chars.slice(0,split).join(''),chars.slice(split+1).join('')];
+   }
+ }
+ const labels=lines.map((line,i)=>{
+   const glyphs=Array.from(line);
+   const max=lines.length===1?20:17;
+   const safe=glyphs.length>max?glyphs.slice(0,max-1).join('')+'…':line;
+   const y=lines.length===1?89:i===0?84:96;
+   const width=lines.length===2&&i===1?54:64;
+   return '<text x="64" y="'+y+'" text-anchor="middle"'+(Array.from(safe).length>8?' textLength="'+width+'" lengthAdjust="spacingAndGlyphs"':'')+'>'+esc(safe)+'</text>';
+ }).join('');
+ return '<svg class="vuLiveOpponentCrest" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><image href="./live-opponent-crest.svg" width="128" height="128"/>'+labels+'</svg>';
+}
 function vuLiveDraw(){const n=document.getElementById('vu-live-panel');if(!n||!vuLiveData)return;
  const games=vuLiveData.games||[],g=games.at(-1);if(!g){n.textContent='In attesa del calcio d’inizio';return}
+ const opponent=vuLiveOpponentName(vuLiveData.opponent?.trim()||matches.find(m=>m.id===vuLiveMatchId)?.opponent);
  const score=games.reduce((sum,x)=>{const a=vuLiveScore(x);return [sum[0]+a[0],sum[1]+a[1]]},[0,0]);
  const state=vuLiveData.status==='completed'?'Gara terminata':g.status==='run'?'In diretta':g.status==='paused'?'In pausa':g.status==='done'?'Fine tempo':'In attesa del tempo';
  const events=games.flatMap(x=>(x.events||[]).filter(e=>['goal','against','start','end'].includes(e.kind)).map(e=>({...e}))).reverse().slice(0,25);
- n.innerHTML='<div class="vuLiveScore"><small>'+esc(state)+' · '+esc(g.period)+'° tempo</small><div><span class="vuLiveTeam"><img class="vuLiveCrest" src="./logo.png" alt="Stemma ufficiale Volla United"><b>VOLLA UNITED</b></span><strong>'+score.join(' – ')+'</strong><span class="vuLiveTeam"><span class="vuLiveOpponentCrest" aria-hidden="true">⚽</span><b>'+esc(vuLiveData.opponent)+'</b></span></div><time>'+vuLiveClock(vuLiveElapsed(g))+'</time></div><h3>Eventi della gara</h3>'+(events.length?events.map(e=>'<p class="vuLiveEvent">'+(e.kind==='goal'?'⚽ Gol Volla · '+esc(e.scorer||'Marcatore'):e.kind==='against'?'⚽ Gol avversario':e.kind==='start'?'▶️ Inizio tempo':'⏹️ Fine tempo')+' · '+esc(e.period)+'° '+vuLiveClock(e.t)+'</p>').join(''):'<p>In attesa di eventi.</p>');
+ n.innerHTML='<div class="vuLiveScore"><small>'+esc(state)+' · '+esc(g.period)+'° tempo</small><div><span class="vuLiveTeam"><img class="vuLiveCrest" src="./logo.png" alt="Stemma ufficiale Volla United"><b>VOLLA UNITED</b></span><strong>'+score.join(' – ')+'</strong><span class="vuLiveTeam">'+vuLiveOpponentBadge(opponent)+'<b>'+esc(opponent)+'</b></span></div><time>'+vuLiveClock(vuLiveElapsed(g))+'</time></div><h3>Eventi della gara</h3>'+(events.length?events.map(e=>'<p class="vuLiveEvent">'+(e.kind==='goal'?'⚽ Gol Volla · '+esc(e.scorer||'Marcatore'):e.kind==='against'?'⚽ Gol avversario':e.kind==='start'?'▶️ Inizio tempo':'⏹️ Fine tempo')+' · '+esc(e.period)+'° '+vuLiveClock(e.t)+'</p>').join(''):'<p>In attesa di eventi.</p>');
 }
 function vuLiveMount(){vuLiveStop();if(me?.role!=='parent'||!activeChild)return;
  const m=matches.find(x=>x.status==='published'&&(x.player_ids||[]).includes(activeChild));if(!m)return;
