@@ -61,7 +61,7 @@ function vuResumeLinks(){
    const b=document.createElement('button');
    b.className='btn alt';
    b.style.cssText='display:block;width:100%;margin-bottom:10px';
-   b.textContent='Riprendi convocazione · '+cats.find(c=>c.id===item.cat)?.name+' · '+(item.fields.opponent||item.fields.tournamentname||item.fields.date);
+   b.dataset.copyLink='1';b.textContent='Riprendi convocazione · '+cats.find(c=>c.id===item.cat)?.name+' · '+(item.fields.opponent||item.fields.tournamentname||item.fields.date);
    b.onclick=()=>{currentCat=item.cat;editing=item.edit;draft=old?{...old}:null;selected=[...(old?.player_ids||[])];page='matches';render();window.scrollTo(0,0)};
    $('#content')?.prepend(b);
   }
@@ -76,6 +76,7 @@ function vuBindCopy(form){
  note.className='panel';
  note.setAttribute('role','status');
  form.before(note);
+ const cloud=document.createElement('small');note.after(cloud);
  const bottom=document.createElement('small');
  form.querySelector('.actions').before(bottom);
  let item,ready=false,stored=false,warning='',last='';
@@ -91,13 +92,13 @@ function vuBindCopy(form){
   const sig=JSON.stringify(data);
   if(sig===last&&stored)return;
   item={...item,...data,at:Date.now()};
-  try{localStorage.setItem(key,JSON.stringify(item));stored=true;last=sig;warning=''}
+  try{localStorage.setItem(key,JSON.stringify(item));stored=true;last=sig;warning='';cloud.dataset.copyState=item.id;cloud.textContent='Copia privata in attesa';tlQueue(owner,item)}
   catch{stored=false;warning='Copia locale non riuscita. Non chiudere la schermata.'}
   report();
  }
  form.vuCopy=copy;
  form.vuSaveInfo=()=>{copy();return item};
- form.vuDone=()=>{
+ form.vuDone=()=>{tlQueue(owner,item,true);
   ready=false;
   try{const saved=vuReadCopy(key);if(saved?.id===item.id&&saved.at<=item.at)localStorage.removeItem(key)}catch{}
  };
@@ -132,7 +133,7 @@ function vuBindCopy(form){
  button('Scarta copia',async()=>{
   if(!await vuAsk('Eliminare la copia su questo dispositivo?','Scarta'))return;
   try{localStorage.removeItem(key)}catch{return toast('Copia non eliminata')}
-  item=fresh();start();
+  tlQueue(owner,item,true);item=fresh();start();
  });
 }
 for(const event of ['online','offline'])window.addEventListener(event,()=>$('#matchform')?.vuNetwork?.());
@@ -456,7 +457,7 @@ function vuCallupSummary(m){
 const vuResponseLabel=r=>r==='present'?'✅ PRESENZA CONFERMATA':r==='absent'?'❌ ASSENZA CONFERMATA':'⏳ IN ATTESA';
 function vuCallupRoster(m){
  const ids=m.player_ids||[],groups=[['present','✅ CONFERMATI'],['absent','❌ ASSENTI'],['none','⏳ IN ATTESA']];
- return `<section class="panel vu-callup-manager" id="vu-callup-detail"><h3>👥 GESTIONE CONFERME</h3><p><strong>${esc(upper(isTournament(m)?m.tournament_name||'TORNEO':m.opponent||'PARTITA'))}</strong></p><p class="muted">${esc(dateIt(m.match_date))} · ${esc(upper(cats.find(c=>c.id===m.category_id)?.name||''))} · ${ids.length} CONVOCATI</p>${vuCallupSummary(m)}<p class="muted">LE CONFERME INDICANO LA DISPONIBILITÀ ALLA CONVOCAZIONE, NON LE PRESENZE EFFETTIVE IN CAMPO.</p>${groups.map(([status,title])=>{const group=ids.filter(id=>vuResponseFor(m.id,id)===status).map(id=>players.find(p=>p.id===id)).filter(Boolean).sort(sortPlayers);return `<div class="vu-confirm-group"><h4>${title} · ${group.length}</h4>${group.map(p=>`<div class="vu-confirm-player"><strong>${esc(upper(fullName(p)))}</strong><small>${esc(upper(cats.find(c=>c.id===p.category_id)?.name||''))} · ${esc(vuResponseLabel(status))}</small>${vuCallupCorrectionButton(m,p,status)}</div>`).join('')||'<p class="muted">NESSUN CALCIATORE</p>'}</div>`}).join('')}<button type="button" class="btn alt sm" data-refresh-callup="${esc(m.id)}">↻ AGGIORNA RISPOSTE</button></section>`;
+ return `<section class="panel vu-callup-manager" id="vu-callup-detail"><h3>👥 GESTIONE CONFERME</h3><p><strong>${esc(upper(isTournament(m)?m.tournament_name||'TORNEO':m.opponent||'PARTITA'))}</strong></p><p class="muted">${esc(dateIt(m.match_date))} · ${esc(upper(cats.find(c=>c.id===m.category_id)?.name||''))} · ${ids.length} CONVOCATI</p>${vuCallupSummary(m)}<p class="muted">LE CONFERME INDICANO LA DISPONIBILITÀ ALLA CONVOCAZIONE, NON LE PRESENZE EFFETTIVE IN CAMPO.</p>${groups.map(([status,title])=>{const group=ids.filter(id=>vuResponseFor(m.id,id)===status).map(id=>players.find(p=>p.id===id)).filter(Boolean).sort(sortPlayers);return `<div class="vu-confirm-group"><h4>${title} · ${group.length}</h4>${group.map(p=>`<div class="vu-confirm-player"><strong>${esc(upper(fullName(p)))}</strong><small>${esc(upper(cats.find(c=>c.id===p.category_id)?.name||''))} · ${esc(vuResponseLabel(status))}</small>${vuCallupCorrectionButton(m,p,status)}</div>`).join('')||'<p class="muted">NESSUN CALCIATORE</p>'}</div>`}).join('')}${tlRoster(m)}<button type="button" class="btn alt sm" data-refresh-callup="${esc(m.id)}">↻ AGGIORNA RISPOSTE</button></section>`;
 }
 function vuCanCorrectCallup(m){
  return m?.status==='published'&&(me?.role==='admin'||(me?.role==='coach'&&access.some(a=>a.category_id===m.category_id)));
@@ -985,7 +986,7 @@ function vuBindStandaloneDistinta(){
  });
 }
 
-function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();
+function render(){if(page==='lavagna'&&!vuIgeaBoard())page='home';if(['trainingpro','allenamento'].includes(page))page='home';if(isCalendarUser(me?.role))page='calendari';else if(page==='calendari'&&!['admin','coach'].includes(me?.role))page='home';vuFormDirty=false;document.getElementById('opponent-suggestions')?.remove();app.innerHTML=`<main class="shell">${vuStyles}${page==='home'?vuDashStyles:''}${nav()}<div id="content"></div>${vuDock()}<footer class="foot">#weL⚽ve VOLLAUNITED 🔥</footer></main>`;let c=$('#content');if(me?.role==='parent'){if(page!=='notifications')page='family';c.innerHTML=page==='notifications'?vuNotificationsPage():familyPage();}else if(isCalendarUser(me?.role)){c.innerHTML=calendarPage(vuCalendarFixtures);}else if(page==='home')c.innerHTML=home();if(page==='calendari'&&['admin','coach'].includes(me?.role))c.innerHTML=calendarPage(...vuCalendarOptions());if(page==='notifications'&&me?.role!=='parent')c.innerHTML=vuNotificationsPage();if(page==='players'){c.innerHTML=roster();vuBindRosterPhotos(c);}if(page==='matches')c.innerHTML=matchEditor();if(page==='history')c.innerHTML=history();if(page==='callhistory')c.innerHTML=callHistory();if(page==='attendance')c.innerHTML=attendancePage();if(page==='admin')c.innerHTML=admin();if(page==='distinte')c.innerHTML=vuStandaloneDistintaPage();if(page==='profile')c.innerHTML=profilePage();if(page==='settings'&&me?.role==='coach')c.innerHTML=vuCoachSettings();bind();vuEnhance();vuResumeLinks();tlCountdown();void tlStats();if(page==="home"){tlResumeSync();void tlRestore()}
 if(page==='lavagna'&&vuIgeaBoard()){
  c.textContent='Apertura campo…';
  import('./mister-board.js?v=32').then(({openBoard})=>{
@@ -1043,7 +1044,7 @@ function vuDashHome(){
  <h1>${esc(me.full_name||'Volla United')}</h1>
  <div class="vu-dash-caption">${esc(new Intl.DateTimeFormat('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'}).format(new Date()))}</div></div>
  <img src="logo.png" alt="Volla United Academy"></section>
- ${vuTodayPanel(ids,scope,today)}
+ ${tlHome(today)}${vuTodayPanel(ids,scope,today)}
   <div class="vu-dash-heading"><h2>ACCESSO RAPIDO</h2></div><div class="vu-dash-actions">${quick.map(([p,i,t])=>`<button data-page="${p}"><span>${vuLineIcon(p)}</span><b>${t[0]+t.slice(1).toLowerCase()}</b></button>`).join('')}</div>
  <div class="vu-dash-heading"><h2>${admin?'ACADEMY IN NUMERI':'LA TUA SQUADRA'}</h2></div>
  <div class="vu-dash-stats">
@@ -1450,7 +1451,7 @@ function vuOpenRecovery(m){
  catch(e){toast(e.message)}finally{if(btn.isConnected)btn.disabled=false}
  };
 }
-const callHistory=()=>`<h2>🗂 Storico convocazioni</h2>${catSelector()}<section class="panel"><h3>📅 Partite da recuperare</h3>${matches.filter(m=>m.category_id===currentCat&&m.status==='postponed').map(m=>`<div class="item"><strong>${esc(m.opponent||m.tournament_name||'Gara')}</strong><small>Rinviata dal ${esc(dateIt(m.match_date))} · ${esc(m.match_type||'')} · ${esc(m.field_name||'')}</small>${vuRecoveryHistory(m)}<div class="actions"><button type="button" class="btn sm" data-action="recover-match" data-id="${m.id}">📅 Programma recupero</button></div></div>`).join('')||'<p class="muted">Nessuna partita da recuperare.</p>'}</section><section class="panel">${matches.filter(m=>m.category_id===currentCat&&m.status!=='completed'&&m.status!=='postponed').sort((a,b)=>b.match_date.localeCompare(a.match_date)||String(b.kick_off_time||'').localeCompare(String(a.kick_off_time||''))).map(m=>`<div class="item"><strong>${esc(isTournament(m)?m.tournament_name||'TORNEO':m.opponent)} · ${esc(dateIt(m.match_date))} · ORE ${esc((m.kick_off_time||'--:--').slice(0,5))}</strong><small>${esc(m.match_type||'')} · ${esc(m.field_name||'')} · Mister: ${esc(matchCoachName(m))}</small>${vuCallupSummary(m)}${vuRecoveryHistory(m)}<div class="vu-callup-state" style="display:inline-flex;align-items:center;gap:6px;margin:8px 0 12px;padding:6px 11px;border-radius:999px;border:1px solid #805161;background:#35202b;font-size:11px;font-weight:800;letter-spacing:.04em">${m.status==='published'?'🟢 PUBBLICATA':m.status==='scheduled'?'🕒 PROGRAMMATA '+esc(m.publish_at?new Date(m.publish_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):''):m.status==='draft'?'📝 BOZZA':m.status==='postponed'?'📅 RINVIATA':'📋 '+esc(String(m.status||'BOZZA').toUpperCase())}</div><div class="vu-match-actions"><div class="vu-action-group"><span class="vu-action-label">GESTIONE</span><div class="vu-action-grid"><button type="button" class="btn alt sm" data-action="view-callup" data-id="${m.id}">👥 Presenti / assenti</button><button type="button" class="btn alt sm" data-action="edit-match" data-id="${m.id}">✏️ Modifica</button></div></div><div class="vu-action-group"><span class="vu-action-label">CONDIVISIONE</span><div class="vu-action-grid"><button type="button" class="btn alt sm" data-action="share-match" data-id="${m.id}">🟢 WhatsApp</button><button type="button" class="btn alt sm" data-action="copy-match" data-id="${m.id}">📋 Copia testo</button><button type="button" class="btn alt sm" data-action="share-location" data-id="${m.id}">📍 Condividi posizione</button></div></div><div class="vu-action-group"><span class="vu-action-label">PARTITA</span><div class="vu-action-grid">${m.status==='postponed'?`<button type="button" class="btn sm" data-action="recover-match" data-id="${m.id}">📅 Programma recupero</button>`:`<button type="button" class="btn sm" data-action="distinta" data-id="${m.id}">📄 Distinta</button>${vuFigcReportAge(m)?`<button type="button" class="btn sm" data-action="figc-report" data-id="${m.id}">📋 Referto FIGC</button>`:""}<button type="button" class="btn sm" data-action="result-match" data-id="${m.id}">🏁 Inserisci risultato</button>`}</div></div><div class="vu-action-footer"><button type="button" class="btn alt sm" data-action="delete-match" data-id="${m.id}">🗑 Elimina convocazione</button></div></div></div>`).join('')||'<p class="empty">Nessuna convocazione salvata in attesa del risultato.</p>'}</section><div id="historydetail"></div>`;
+const callHistory=()=>`<h2>🗂 Storico convocazioni</h2>${catSelector()}<section class="panel"><h3>📅 Partite da recuperare</h3>${matches.filter(m=>m.category_id===currentCat&&m.status==='postponed').map(m=>`<div class="item"><strong>${esc(m.opponent||m.tournament_name||'Gara')}</strong><small>Rinviata dal ${esc(dateIt(m.match_date))} · ${esc(m.match_type||'')} · ${esc(m.field_name||'')}</small>${vuRecoveryHistory(m)}<div class="actions"><button type="button" class="btn sm" data-action="recover-match" data-id="${m.id}">📅 Programma recupero</button></div></div>`).join('')||'<p class="muted">Nessuna partita da recuperare.</p>'}</section><section class="panel">${matches.filter(m=>m.category_id===currentCat&&m.status!=='completed'&&m.status!=='postponed').sort((a,b)=>b.match_date.localeCompare(a.match_date)||String(b.kick_off_time||'').localeCompare(String(a.kick_off_time||''))).map(m=>`<div class="item"><strong>${esc(isTournament(m)?m.tournament_name||'TORNEO':m.opponent)} · ${esc(dateIt(m.match_date))} · ORE ${esc((m.kick_off_time||'--:--').slice(0,5))}</strong><small>${esc(m.match_type||'')} · ${esc(m.field_name||'')} · Mister: ${esc(matchCoachName(m))}</small>${vuCallupSummary(m)}${vuRecoveryHistory(m)}<div class="vu-callup-state" style="display:inline-flex;align-items:center;gap:6px;margin:8px 0 12px;padding:6px 11px;border-radius:999px;border:1px solid #805161;background:#35202b;font-size:11px;font-weight:800;letter-spacing:.04em">${m.status==='published'?'🟢 PUBBLICATA':m.status==='scheduled'?'🕒 PROGRAMMATA '+esc(m.publish_at?new Date(m.publish_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):''):m.status==='draft'?'📝 BOZZA':m.status==='postponed'?'📅 RINVIATA':'📋 '+esc(String(m.status||'BOZZA').toUpperCase())}</div>${tlTools(m)}<div class="vu-match-actions"><div class="vu-action-group"><span class="vu-action-label">GESTIONE</span><div class="vu-action-grid"><button type="button" class="btn alt sm" data-action="view-callup" data-id="${m.id}">👥 Presenti / assenti</button><button type="button" class="btn alt sm" data-action="edit-match" data-id="${m.id}">✏️ Modifica</button></div></div><div class="vu-action-group"><span class="vu-action-label">CONDIVISIONE</span><div class="vu-action-grid"><button type="button" class="btn alt sm" data-action="share-match" data-id="${m.id}">🟢 WhatsApp</button><button type="button" class="btn alt sm" data-action="copy-match" data-id="${m.id}">📋 Copia testo</button><button type="button" class="btn alt sm" data-action="share-location" data-id="${m.id}">📍 Condividi posizione</button></div></div><div class="vu-action-group"><span class="vu-action-label">PARTITA</span><div class="vu-action-grid">${m.status==='postponed'?`<button type="button" class="btn sm" data-action="recover-match" data-id="${m.id}">📅 Programma recupero</button>`:`<button type="button" class="btn sm" data-action="distinta" data-id="${m.id}">📄 Distinta</button>${vuFigcReportAge(m)?`<button type="button" class="btn sm" data-action="figc-report" data-id="${m.id}">📋 Referto FIGC</button>`:""}<button type="button" class="btn sm" data-action="result-match" data-id="${m.id}">🏁 Inserisci risultato</button>`}</div></div><div class="vu-action-footer"><button type="button" class="btn alt sm" data-action="delete-match" data-id="${m.id}">🗑 Elimina convocazione</button></div></div></div>`).join('')||'<p class="empty">Nessuna convocazione salvata in attesa del risultato.</p>'}</section><div id="historydetail"></div>`;
 function vuResultGroup(m){
  const type=String(m.match_type||'ALTRO').trim().toUpperCase();
  if(type==='FIGC'||type==='TORNEO FIGC')return 'FIGC';
@@ -1508,7 +1509,7 @@ const matchLabel=m=>{
 };
 const matchScorersFor=m=>matchScorers.filter(x=>x.match_id===m.id);
 const matchCoachName=m=>String(m?.coaches_text||vuStaffDefault(m?.category_id)||'Non indicato').trim();
-function matchDetail(m){if(m.status==='postponed')return `<section class="panel"><h3>📅 ${esc(matchLabel(m))}</h3><p>${esc(dateIt(m.match_date))} · ${esc(m.match_type)} · Gara rinviata, nessun risultato o presenza registrati.</p></section>`;return `<section class="panel"><h3>🏟 ${esc(matchLabel(m))}</h3><p>${esc(dateIt(m.match_date))} · ${esc(m.match_type)} · Mister: ${esc(matchCoachName(m))}</p>${isFigc(m)&&Array.isArray(m.figc_periods)&&m.figc_periods.length?`<h3>⏱ Tempi FIGC</h3>${m.figc_periods.map((p,i)=>`<div class="item">${i+1}° tempo: ${p[0]}–${p[1]}</div>`).join('')}<p>Gol effettivi: ${figcGoals(m.figc_periods).join('–')}</p>`:''}<h3>⚽ Marcatori</h3>${matchScorersFor(m).map(x=>{const p=players.find(p=>p.id===x.player_id);const display=p?fullName(p):(x.display_name||m.public_players?.find(y=>y.player_id===x.player_id)?.display_name||'Calciatore');return `<div class="item">${esc(display)} · ${x.goals} ${x.goals===1?'gol':'gol'}</div>`}).join('')||'<p class="muted">Nessun marcatore registrato.</p>'}<h3>👥 Convocati</h3>${(m.player_ids||[]).map(id=>{const p=players.find(p=>p.id===id);const display=p?fullName(p):(m.public_players?.find(y=>y.player_id===id)?.display_name||'Calciatore');return `<div class="item row"><span>${esc(display)}</span><small>${m.played_ids?.includes(id)?'✅ Ha giocato':'Assente'}</small></div>`}).join('')}</section>`}
+function matchDetail(m){if(m.status==='postponed')return `<section class="panel"><h3>📅 ${esc(matchLabel(m))}</h3><p>${esc(dateIt(m.match_date))} · ${esc(m.match_type)} · Gara rinviata, nessun risultato o presenza registrati.</p></section>`;return `<section class="panel">${tlTools(m)}<h3>🏟 ${esc(matchLabel(m))}</h3><p>${esc(dateIt(m.match_date))} · ${esc(m.match_type)} · Mister: ${esc(matchCoachName(m))}</p>${isFigc(m)&&Array.isArray(m.figc_periods)&&m.figc_periods.length?`<h3>⏱ Tempi FIGC</h3>${m.figc_periods.map((p,i)=>`<div class="item">${i+1}° tempo: ${p[0]}–${p[1]}</div>`).join('')}<p>Gol effettivi: ${figcGoals(m.figc_periods).join('–')}</p>`:''}<h3>⚽ Marcatori</h3>${matchScorersFor(m).map(x=>{const p=players.find(p=>p.id===x.player_id);const display=p?fullName(p):(x.display_name||m.public_players?.find(y=>y.player_id===x.player_id)?.display_name||'Calciatore');return `<div class="item">${esc(display)} · ${x.goals} ${x.goals===1?'gol':'gol'}</div>`}).join('')||'<p class="muted">Nessun marcatore registrato.</p>'}<h3>👥 Convocati</h3>${(m.player_ids||[]).map(id=>{const p=players.find(p=>p.id===id);const display=p?fullName(p):(m.public_players?.find(y=>y.player_id===id)?.display_name||'Calciatore');return `<div class="item row"><span>${esc(display)}</span><small>${m.played_ids?.includes(id)?'✅ Ha giocato':'Assente'}</small></div>`}).join('')}</section>`}
 function vuMvpResultField(m){
  return `<div class="field"><label for="vu-result-mvp">🏅 MVP della partita <small>(facoltativo)</small></label><select id="vu-result-mvp"><option value="">Nessun MVP</option>${(m.player_ids||[]).map(id=>{const p=players.find(p=>p.id===id);const label=p?fullName(p):(m.public_players?.find(x=>x.player_id===id)?.display_name||'Calciatore');return `<option value="${esc(id)}">${esc(label)}</option>`;}).join('')}</select><small id="vu-mvp-result-hint" class="muted">Solo chi ha giocato. La card sarà disponibile nel suo profilo.</small></div>`;
 }
@@ -2110,7 +2111,7 @@ function bind(){if(isCalendarUser(me?.role)){document.querySelectorAll('[data-pa
  if(info.edit&&!info.version)throw Error('Ricarica la partita dallo storico.');
  let m=getDraft();if(!m.match_date)throw Error('Inserisci la data');if(!m.match_type)throw Error('Specifica la tipologia gara');if(!m.coaches_text)throw Error('Seleziona il mister assegnato alla categoria');if(m.dirigente_text&&m.dirigente_text===m.coaches_text)throw Error('Mister e dirigente devono essere persone diverse');if(m.match_type==='TORNEO'){if(!m.tournament_name)throw Error('Inserisci il nome del torneo')}else if(!m.opponent)throw Error('Inserisci avversario');const ids=[...m.player_ids];
  if(!await loadAttendance(vuDeadline(30000)))throw Error('Verifica presenze interrotta. Riprova.');
- if(!form.isConnected)return;vuValidateCallup(ids);vuValidateTraining(ids);if(!await vuAsk(`${ids.length} convocati · ${dateIt(m.match_date)}\n${m.opponent||m.tournament_name||m.match_type}\n${m.status==='published'?'Visibile ai genitori':m.status==='scheduled'?'Pubblicazione programmata':'Bozza privata'}`,m.status==='published'?'Pubblica':'Salva'))return;delete m.player_ids;
+ if(!form.isConnected)return;vuValidateCallup(ids);vuValidateTraining(ids);const preview=await tlPreview(m,info,ids);if(!form.isConnected)return;if(!await vuAsk(`${ids.length} convocati · ${dateIt(m.match_date)}\n${m.opponent||m.tournament_name||m.match_type}\n${m.status==='published'?'Visibile ai genitori':m.status==='scheduled'?'Pubblicazione programmata':'Bozza privata'}\n\n${preview}`,m.status==='published'?(info.edit?'Salva modifiche':'Pubblica'):'Salva'))return;delete m.player_ids;
  await savePlayingField(m.field_name,$('#field-maps-url')?.value,vuDeadline(15000));
  if(!form.isConnected)return;
  const {data:matchId,error}=await sb.rpc('vu_save_callup_v1',{
@@ -2748,7 +2749,7 @@ function familyPage(){
  const p=players.find(x=>x.id===activeChild);
  if(!p)return `<section class="panel"><h2>👨‍👩‍👧‍👦 Area famiglie</h2><p>Nessun bambino associato a questo account. Contatta l'amministratore.</p></section>`;
  const picker=players.length>1?`<div class="vu-child-picker"><label for="child-select">Profilo</label><select id="child-select">${players.map(x=>`<option value="${esc(x.id)}" ${x.id===p.id?'selected':''}>${esc(x.first_name+' '+x.last_name)}</option>`).join('')}</select></div>`:'';
- return `${picker}${playerFamilyContent(p)}`;
+ return `${picker}${tlAgenda()}${playerFamilyContent(p)}`;
 }
 // Riepilogo della stagione sportiva: dal 1 settembre al 31 agosto.
 function vuSeasonSummary(p){
@@ -3057,7 +3058,7 @@ function playerFamilyContent(p,staffView=false){
  const records=trainings.map(s=>({s,a:attendance.find(a=>a.session_id===s.id&&a.player_id===p.id)})).filter(x=>x.a);
  const present=records.filter(x=>x.a.present).length;
  const callups=`<section class="panel vu-family-callups"><h3>📅 Prossime convocazioni</h3>${upcoming.length?vuClock(upcoming[0]):''}${upcoming.map((m,index)=>`<div class="item${index===0?' vu-family-next':''}" data-family-match-id="${esc(m.id)}">${index===0?'<small class="vu-family-next-label">PROSSIMA CONVOCAZIONE</small>':''}<strong>${esc(isTournament(m)?m.tournament_name||'TORNEO':m.opponent||'PARTITA')} · ${esc(dateIt(m.match_date))}</strong><small>${esc(m.field_name||'')} · Raduno ${esc((m.meeting_time||'').slice(0,5))} · Inizio ${esc((m.kick_off_time||'').slice(0,5))}</small>${fieldDirections(m,'📍 APRI MAPPA')}${!staffView?(!vuResponsesLoaded?`<div class="vu-response-locked">⏳ VERIFICA CONFERME NON DISPONIBILE · AGGIORNA LA PAGINA</div>`:vuResponseFor(m.id,p.id)==='none'?`<div class="actions" style="margin-top:10px"><button type="button" class="btn sm" data-callup-response="present" data-match-id="${m.id}" data-player-id="${p.id}" ${(vuResponseSaving||me?.role!=='parent')?'disabled':''}>✅ PRESENTE</button><button type="button" class="btn alt sm" data-callup-response="absent" data-match-id="${m.id}" data-player-id="${p.id}" ${(vuResponseSaving||me?.role!=='parent')?'disabled':''}>❌ ASSENTE</button></div><small>⏳ IN ATTESA</small>`:`<div class="vu-response-locked" style="margin-top:12px;padding:12px;border-radius:12px;border:1px solid #8e5265;background:#351d2b;font-weight:800">${vuResponseLabel(vuResponseFor(m.id,p.id))}</div>`):''}</div>`).join('')||'<p class="muted">Nessuna convocazione futura.</p>'}</section>`;
- return `${vuProfilePhotoCss}${vuLuxuryHero(p,past.length,past.reduce((n,m)=>n+(matchScorersFor(m).find(x=>x.player_id===p.id)?.goals||0),0),records.length?Math.round(present/records.length*100):0,present,staffView?null:callups)}${vuSeasonSummary(p)}<section class="panel" data-mvp-player="${esc(p.id)}"><h3>🏅 I miei MVP</h3><p class="muted" data-mvp-status role="status">Caricamento riconoscimenti…</p><div data-mvp-list></div></section><section class="panel"><h3>🏃 Allenamenti</h3><p><strong>${present} presenze su ${records.length} registrazioni · ${records.length?Math.round(present/records.length*100):0}%</strong></p>${records.slice(0,5).map(x=>`<div class="item row"><span>${esc(dateIt(x.s.training_date))}</span><div style="text-align:right"><strong>${x.a.present?'✅ Presente':'❌ Assente'}</strong>${!x.a.present?`<small style="display:block;margin-top:4px;max-width:220px;overflow-wrap:anywhere">${esc(({salute:'Salute',infortunio:'Infortunio',ingiustificato:'Ingiustificato',altro:'Altro'})[x.a.absence_reason]||'Motivo non specificato')}${x.a.absence_reason==='altro'&&x.a.absence_note?' · '+esc(x.a.absence_note):''}</small>${staffView&&(me?.role==='admin'||(me?.role==='coach'&&access.some(c=>c.category_id===p.category_id)))?`<button type="button" class="btn alt sm" style="margin-top:5px" data-edit-absence="${esc(x.s.id)}" data-edit-absence-player="${esc(p.id)}">Modifica motivo</button>`:''}`:''}</div></div>`).join('')||'<p class="muted">Nessun allenamento registrato.</p>'}</section>${staffView?callups:''}<section class="panel"><h3>🏟 Ultime partite</h3>${past.slice(0,5).map(m=>`<div class="item row"><div><strong>${esc(matchLabel(m))}</strong><small>${esc(dateIt(m.match_date))}</small></div><button class="btn alt sm" data-action="view-match" data-id="${m.id}">Apri</button></div>`).join('')||'<p class="muted">Nessuna convocazione precedente.</p>'}</section>${goalHistoryHtml}<div id="profile-match-detail"></div>`;
+ return `${vuProfilePhotoCss}${vuLuxuryHero(p,past.length,past.reduce((n,m)=>n+(matchScorersFor(m).find(x=>x.player_id===p.id)?.goals||0),0),records.length?Math.round(present/records.length*100):0,present,staffView?null:callups)}${vuSeasonSummary(p)}<details class="tlBox" data-tl-stats="${esc(p.id)}"><summary>Andamento mensile</summary></details><section class="panel" data-mvp-player="${esc(p.id)}"><h3>🏅 I miei MVP</h3><p class="muted" data-mvp-status role="status">Caricamento riconoscimenti…</p><div data-mvp-list></div></section><section class="panel"><h3>🏃 Allenamenti</h3><p><strong>${present} presenze su ${records.length} registrazioni · ${records.length?Math.round(present/records.length*100):0}%</strong></p>${records.slice(0,5).map(x=>`<div class="item row"><span>${esc(dateIt(x.s.training_date))}</span><div style="text-align:right"><strong>${x.a.present?'✅ Presente':'❌ Assente'}</strong>${!x.a.present?`<small style="display:block;margin-top:4px;max-width:220px;overflow-wrap:anywhere">${esc(({salute:'Salute',infortunio:'Infortunio',ingiustificato:'Ingiustificato',altro:'Altro'})[x.a.absence_reason]||'Motivo non specificato')}${x.a.absence_reason==='altro'&&x.a.absence_note?' · '+esc(x.a.absence_note):''}</small>${staffView&&(me?.role==='admin'||(me?.role==='coach'&&access.some(c=>c.category_id===p.category_id)))?`<button type="button" class="btn alt sm" style="margin-top:5px" data-edit-absence="${esc(x.s.id)}" data-edit-absence-player="${esc(p.id)}">Modifica motivo</button>`:''}`:''}</div></div>`).join('')||'<p class="muted">Nessun allenamento registrato.</p>'}</section>${staffView?callups:''}<section class="panel"><h3>🏟 Ultime partite</h3>${past.slice(0,5).map(m=>`<div class="item row"><div><strong>${esc(matchLabel(m))}</strong><small>${esc(dateIt(m.match_date))}</small></div><button class="btn alt sm" data-action="view-match" data-id="${m.id}">Apri</button></div>`).join('')||'<p class="muted">Nessuna convocazione precedente.</p>'}</section>${goalHistoryHtml}<div id="profile-match-detail"></div>`;
 }
 document.addEventListener('click',function vuEditAbsenceReason(e){const b=e.target.closest?.('[data-edit-absence]');if(!b)return;e.preventDefault();e.stopPropagation();const p=players.find(x=>x.id===b.dataset.editAbsencePlayer);if(!p||!(me?.role==='admin'||(me?.role==='coach'&&access.some(c=>c.category_id===p.category_id))))return toast('Non autorizzato');const rec=attendance.find(x=>x.session_id===b.dataset.editAbsence&&x.player_id===p.id&&x.present===false);if(!rec)return toast('Assenza non trovata');document.getElementById('vu-absence-editor')?.remove();const modal=document.createElement('div');modal.id='vu-absence-editor';modal.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#000b;display:flex;align-items:center;justify-content:center;padding:18px';modal.innerHTML=`<div role="dialog" aria-modal="true" aria-label="Modifica motivo assenza" style="background:#21151f;color:white;border:1px solid #97516a;border-radius:18px;padding:22px;width:min(440px,100%);box-shadow:0 20px 70px #000a"><h3>Modifica motivo assenza</h3><p>${esc(fullName(p))}</p><label class="field"><span>Motivo</span><select id="vu-absence-choice">${[['salute','Salute'],['infortunio','Infortunio'],['ingiustificato','Ingiustificato'],['altro','Altro']].map(([v,l])=>`<option value="${v}" ${rec.absence_reason===v?'selected':''}>${l}</option>`).join('')}</select></label><label class="field" id="vu-absence-note-box" style="margin-top:10px;display:${rec.absence_reason==='altro'?'block':'none'}"><span>Specifica il motivo</span><input id="vu-absence-note" maxlength="250" value="${esc(rec.absence_note||'')}"></label><div class="actions" style="margin-top:18px"><button type="button" class="btn" id="vu-absence-save">Salva motivo</button><button type="button" class="btn alt" id="vu-absence-cancel">Annulla</button></div></div>`;document.body.appendChild(modal);modal.querySelector('#vu-absence-cancel').onclick=()=>modal.remove();modal.querySelector('#vu-absence-choice').onchange=ev=>{modal.querySelector('#vu-absence-note-box').style.display=ev.target.value==='altro'?'block':'none'};modal.querySelector('#vu-absence-save').onclick=async()=>{const reason=modal.querySelector('#vu-absence-choice').value;const note=modal.querySelector('#vu-absence-note').value.trim();if(reason==='altro'&&!note)return toast('Specifica il motivo');const save=modal.querySelector('#vu-absence-save');save.disabled=true;try{const q=await sb.from('training_attendance').update({absence_reason:reason,absence_note:reason==='altro'?note:null}).eq('session_id',rec.session_id).eq('player_id',rec.player_id).select('player_id');if(q.error)throw q.error;if(!q.data?.length)throw Error('Nessuna modifica consentita: controlla i permessi');await loadAttendance();modal.remove();render();toast('Motivo aggiornato')}catch(err){toast('Errore: '+err.message);save.disabled=false}}},true);
 function bindFamily(){document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse)); $('#child-select')?.addEventListener('change',e=>{activeChild=e.target.value;render()}) }
@@ -3168,9 +3169,405 @@ function bindParentsAdmin(){
  form.addEventListener('submit',async e=>{e.preventDefault();const btn=$('#parentform button');btn.disabled=true;try{const ids=getNewParentChildren();if(!ids.length)throw Error('Seleziona almeno un figlio');const r=await adminCall({action:'create',role:'parent',username:val('parent-user'),full_name:val('parent-name')});lastParentCredentials={username:r.username,password:r.temporary_password,name:val('parent-name')};vuShowParentCredentials(lastParentCredentials);$('#parent-credential').innerHTML=`<div class="item"><strong>Credenziali da consegnare privatamente</strong><p>Username: ${esc(r.username)}</p><p>Password: <strong>${esc(r.temporary_password)}</strong></p></div>`;try{await adminCall({action:'set-children',user_id:r.user_id,player_ids:ids})}catch(err){toast('Account creato, ma associazione figli non riuscita: '+err.message);return}await load();toast('Genitore creato e figli associati')}catch(err){toast(err.message)}finally{btn.disabled=false}}) }
 async function parentAdminAction(action,id){const u=users.find(x=>x.id===id&&x.role==='parent');if(!u)throw Error('Genitore non trovato');if(action==='children-parent'){const r=await adminCall({action:'get-children',user_id:id});const old=r.player_ids||[];const overlay=document.createElement('div');overlay.id='children-overlay';overlay.className='panel';overlay.style.cssText='position:fixed;inset:5%;overflow:auto;z-index:999;background:#211921;border:2px solid #c49a45;box-shadow:0 0 0 999px #000b';overlay.innerHTML=`<h3>Figli di ${esc(u.full_name)}</h3>${parentChildPicker('edit-parent',old)}<div class="actions"><button class="btn" id="save-children">Salva</button><button class="btn alt" id="close-children">Chiudi</button></div>`;document.body.appendChild(overlay);const getEditedChildren=bindParentChildPicker('edit-parent',old);$('#close-children').onclick=()=>overlay.remove();$('#save-children').onclick=async()=>{try{const ids=getEditedChildren();await adminCall({action:'set-children',user_id:id,player_ids:ids});overlay.remove();await load();toast('Figli aggiornati')}catch(err){toast(err.message)}};return}if(action==='edit-parent'){const name=prompt('Nome e cognome:',u.full_name);if(name===null||!name.trim())return;const r=await sb.from('profiles').update({full_name:name.trim()}).eq('id',id);if(r.error)throw r.error;await load();return}if(action==='reset-parent'){if(!await vuAsk('Generare una nuova password?'))return;const r=await adminCall({action:'reset',user_id:id});alert('Password temporanea: '+r.temporary_password);return}const active=action==='restore-parent';if(!await vuAsk(`${active?'Riattivare':'Archiviare'} ${u.full_name}?`))return;await adminCall({action:'set-active',user_id:id,active});await load();toast('Account aggiornato')}
 
+// Bordocampo. Il timer visualizza il tempo di parete, mai il numero di tick.
+async function tlRpc(op,mid_in=null,payload={}){
+ const {data,error}=await sb.rpc('vu_touch',{op,mid_in,payload}).abortSignal(vuDeadline(12000));
+ if(error)throw Error(error.message);return data
+}
+const tlName=id=>fullName(players.find(p=>p.id===id)||{first_name:'Atleta',last_name:String(id).slice(0,5)});
+const tlLabel=m=>m.tournament_name||m.opponent||m.match_type;
+const tlButton=(k,t,main=false)=>`<button type="button" class="tlBtn ${main?'hot':''}" data-tl="${esc(k)}">${esc(t)}</button>`;
+const tlClock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const tlGame=(name,phase,n)=>({name,phase,n,period:1,base:0,start:null,status:'setup',line:[],events:[]});
+function tlSecs(g,now=Date.now()){return g.base+(g.start==null?0:Math.max(0,Math.floor((now-g.start)/1000)))}
+function tlReplay(g){
+ const periods=Array.from({length:g.n},()=>[0,0]),seconds={},goals={};let line=[],last=0;
+ function accrue(t){for(const id of line)seconds[id]=(seconds[id]||0)+Math.max(0,t-last);last=t}
+ for(const e of g.events){
+  accrue(e.t);
+  if(e.kind==='start')line=[...e.ids];
+  if(e.kind==='sub')line=line.map(id=>id===e.out?e.in:id);
+  if(e.kind==='end')line=[];
+  if(e.kind==='goal'){periods[e.period-1][0]++;if(e.id)goals[e.id]=(goals[e.id]||0)+1}
+  if(e.kind==='against')periods[e.period-1][1]++;
+ }
+ accrue(tlSecs(g));
+ return {line,seconds,goals,periods,score:periods.reduce(([x,y],[a,b])=>[x+a,y+b],[0,0])}
+}
+function tlTotals(data){
+ const totals={seconds:{},played:{},goals:{}};
+ for(const g of data.games){
+  const r=tlReplay(g);
+  for(const key of ['seconds','goals'])for(const [id,n] of Object.entries(r[key]))totals[key][id]=(totals[key][id]||0)+n;
+  for(const id of Object.keys(r.seconds))totals.played[id]=(totals.played[id]||0)+1
+ }
+ return totals
+}
+const tlKey=(owner,id)=>'vu:campo:1:'+owner+':'+id;
+const tlActive=new Map();
+let tlOpen=null;
+function tlLoad(key){try{return JSON.parse(localStorage.getItem(key))}catch{return null}}
+function tlPersist(s){
+ try{localStorage.setItem(s.key,JSON.stringify({data:s.data,rev:s.rev,dirty:s.dirty,undo:s.undo}));s.local=true}catch{s.local=false}
+ tlStatus(s)
+}
+function tlStatus(s){
+ const node=s.d?.querySelector('[data-state]');if(!node)return;
+ node.textContent=s.conflict?'Versioni diverse · verifica prima di proseguire':s.busy?'Sincronizzazione…':s.dirty?(s.local?'Salvato su questo dispositivo · '+(s.error||'invio in attesa'):'Salvataggio locale fallito · non uscire'):s.rev?'Sincronizzato':'Nuova sessione';
+ node.classList.toggle('warn',!!s.dirty);
+ const retry=s.d.querySelector('[data-tl="sync"]');if(retry)retry.hidden=!s.dirty||s.busy
+}
+async function tlSync(s){
+ if(s.busy)return s.busy;
+ if(!s.dirty||s.conflict||!navigator.onLine||me?.id!==s.owner)return;
+ const token=s.data.token;
+ s.busy=(async()=>{
+ try{
+  s.rev=await tlRpc('write',s.id,{rev:s.rev,data:structuredClone(s.data)});
+  s.dirty=token!==s.data.token;s.error='';
+ }catch(e){
+  if(e.message.includes('CONFLITTO')){
+   const remote=await tlRpc('read',s.id).catch(()=>null);
+   if(remote?.data?.token===s.data.token){s.rev=remote.rev;s.dirty=false}
+   else s.conflict=true
+  }else s.error=e.message.slice(0,90)
+ }finally{
+  s.busy=null;tlPersist(s);
+  if(s.dirty&&!s.conflict&&token!==s.data.token)void tlSync(s);
+ }
+ })();tlStatus(s);return s.busy
+}
+function tlResumeSync(){
+ if(!me||!['admin','coach'].includes(me.role)||document.hidden)return;
+ for(const m of matches.filter(x=>x.status==='published'&&allowed(x.category_id,'convocate'))){
+  const key=tlKey(me.id,m.id);let s=tlActive.get(key);
+  if(!s){const v=tlLoad(key);if(!v?.dirty)continue;s={...v,owner:me.id,id:m.id,key,local:true};tlActive.set(key,s)}
+  if(s.dirty)void tlSync(s)
+ }
+}
+window.addEventListener('online',tlResumeSync);
+setInterval(()=>{if(!document.hidden)for(const s of tlActive.values())if(s.dirty)void tlSync(s)},20000);
+window.addEventListener('storage',e=>{const s=tlActive.get(e.key);if(s&&e.newValue&&JSON.parse(e.newValue).data.token!==s.data.token){s.conflict=true;tlStatus(s)}});
+const tlAccess=m=>m&&['coach','admin'].includes(me?.role)&&allowed(m.category_id,'convocate');
+async function tlField(m){
+ if(!tlAccess(m)||tlOpen)return;
+ const owner=me.id,key=tlKey(owner,m.id),tour=isTournament(m),figc=isFigc(m),closed=m.status==='completed';
+ const ids=m.player_ids||[],opts=(list)=>list.map(id=>`<option value="${esc(id)}">${esc(tlName(id))}</option>`).join('');
+ const d=document.createElement('dialog');tlOpen=d;d.className='tlBoard';document.body.append(d);
+ d.innerHTML='<p>Recupero gara…</p>'+tlButton('exit','Chiudi');d.onclick=()=>d.close();
+ let clock,watch;d.onclose=()=>{clearInterval(watch);clearInterval(clock);tlOpen=null;d.remove()};
+ d.showModal();
+ let s=tlActive.get(key);
+ if(!s){const cached=tlLoad(key);s={owner,id:m.id,key,rev:0,data:{games:[]},...cached,local:!!cached};tlActive.set(key,s)}
+ s.d=d;
+ if(s.busy)await s.busy;
+ try{
+  if(!navigator.onLine)throw Error('Offline');
+  const fresh=await tlRpc('read',m.id);
+  if(fresh&&!s.dirty){if(fresh.data.token!==s.data.token)s.undo=null;Object.assign(s,{data:fresh.data,rev:fresh.rev,conflict:false});tlPersist(s)}
+ }catch(e){if(!s.local&&closed){d.innerHTML='<p>Archivio non disponibile</p>'+tlButton('exit','Chiudi');return}}
+ if(!d.open||me?.id!==owner)return;
+ if(s.dirty)void tlSync(s);
+ if(s.data.games.some(g=>g.events.some(ev=>ev.kind==='start'&&ev.ids.some(id=>!ids.includes(id)))))alert('La rosa è cambiata. Verifica gli atleti prima di chiudere.');
+ const game=()=>s.data.games.at(-1);
+ let mode='',undo=s.undo||null;
+ function tick(){
+  const g=game(),el=d.querySelector('time');if(!el||!g)return;
+  const first=g.events.find(x=>x.period===g.period&&x.kind==='start');
+  el.textContent=tlClock(first?tlSecs(g)-first.t:0);
+  d.querySelector('[data-total]').textContent=tlClock(tlSecs(g));
+  const totals=tlTotals(s.data);
+  d.querySelectorAll('[data-secs]').forEach(x=>x.textContent=tlClock(totals.seconds[x.dataset.secs]||0))
+ }
+ function draw(){
+  const games=s.data.games,g=game(),r=g&&tlReplay(g),setup=g?.status==='setup',done=g?.status==='done',run=g?.status==='run';
+  const btn=tlButton,tot=tlTotals(s.data);
+  const title=closed?'Archivio':tour?'Torneo':'Bordocampo';
+  let html=`<header><div><small>${title.toUpperCase()} · ${esc(dateIt(m.match_date))}</small><h2>${esc(tlLabel(m))}</h2></div>${btn('exit','Chiudi')}</header>
+   <div class="tlSync"><span data-state role="status"></span>${btn('sync','Verifica')}</div>`;
+  if(!closed&&(!g||mode==='new')){
+   html+=`<h3>${tour?'Gara '+(games.length+1):'Imposta partita'}</h3>
+   ${tour?'<label>Fase<select id="tlPhase"><option>Girone</option><option>Ottavi</option><option>Quarti</option><option>Semifinale</option><option>Finale</option><option>Finalina</option><option>Altra gara</option></select></label><label>Avversario<input id="tlOpp" maxlength="70" placeholder="Nome squadra"></label>':''}
+   <label>Numero di tempi<select id="tlN">${(figc&&!tour?[3,4]:[1,2,3,4]).map(n=>`<option ${n===(tour?1:figc?3:2)?'selected':''}>${n}</option>`).join('')}</select></label>
+   ${btn('create','Scegli formazione',true)} ${g?btn('cancel','Indietro'):''}`;
+  }else if(g){
+   html+=`<div class="tlScore"><small>${esc(g.phase)} · ${g.period}° / ${g.n} · ${done?'Terminata':setup?'Formazione':run?'In gioco':'Pausa'}</small>
+   <div><span>Volla United</span><strong>${r.score.join(' – ')}</strong><span>${esc(g.name)}</span></div>
+   <time></time><small>Totale <span data-total></span> · ${r.periods.map((p,i)=>i+1+'° '+p.join('–')).join(' / ')}</small></div>`;
+   if(!closed&&setup){
+    html+=`<h3>In campo · ${g.period}° tempo</h3><div class="tlGrid">${ids.map(id=>`<label class="tlCheck"><input type="checkbox" value="${esc(id)}" ${g.line.includes(id)?'checked':''}>${esc(tlName(id))}</label>`).join('')}</div>
+    ${btn('start','Inizia '+g.period+'° tempo',true)} ${!g.events.length?btn('reset','Rivedi impostazioni'):''}`;
+   }else if(!closed&&!done){
+    if(mode==='goal')html+='<h3>Chi ha segnato?</h3><div class="tlGrid">'+r.line.map(id=>btn('goal:'+id,tlName(id))).join('')+btn('goal:','Autogol avversario')+btn('cancel','Annulla')+'</div>';
+    else if(mode==='sub')html+=`<label>Esce<select id="tlOut">${opts(r.line)}</select></label><label>Entra<select id="tlIn">${opts(ids.filter(id=>!r.line.includes(id)))}</select></label>${btn('swap','Conferma cambio',true)} ${btn('cancel','Annulla')}`;
+    else html+='<div class="tlGrid">'+btn('scorer','+ Gol Volla',true)+btn('against','+ Gol avversario')+btn('sub','Sostituzione')+btn('pause',run?'Pausa':'Riprendi')+'</div>'+btn('end','Fine '+g.period+'° tempo',true);
+   }else if(!closed&&done){
+    html+='<div class="tlGrid">'+(tour?btn('new','+ Prossima gara'):'')+btn('finish',tour?'Chiudi torneo':'Verifica risultato',true)+'</div>'
+   }
+   if(!closed&&done&&g.n<4)html+=btn('extend','Aggiungi '+(g.n+1)+'° tempo');
+   if(!closed&&undo&&!mode)html+=btn('undo','Annulla ultima azione');
+   html+='<h3>Riepilogo · '+(tour?'torneo':'partita')+'</h3>';
+   for(const a of [...games].reverse()){
+    html+=`<details ${a===g?'open':''}><summary>${esc(a.phase+' · '+a.name)} · ${tlReplay(a).score.join('–')}</summary>${[...a.events].reverse().map(e=>`<p>${e.period}° · ${tlClock(e.t)}　${esc(e.kind==='sub'?tlName(e.out)+' → '+tlName(e.in):e.kind==='goal'?'Gol · '+(e.id?tlName(e.id):'Autogol'):e.kind==='against'?'Gol avversario':e.kind==='start'?'Inizio · '+e.ids.map(tlName).join(', '):'Fine tempo')}</p>`).join('')}</details>`
+   }
+   html+=ids.map(id=>`<div class="tlRow"><span>${esc(tlName(id))}</span><b>${tot.goals[id]||0} gol · <span data-secs="${esc(id)}"></span></b></div>`).join('');
+  }else html+='<p>Nessun dato registrato a bordocampo.</p>';
+  d.innerHTML=html;tick();tlStatus(s)
+ }
+ function save(){s.undo=undo;Object.assign(s.data,tlTotals(s.data),{token:crypto.randomUUID()});s.dirty=true;s.error='';mode='';tlPersist(s);void tlSync(s);draw()}
+ let working=false,at;
+ d.onchange=e=>{if(!s.conflict&&e.target.matches('.tlCheck input')){game().line=[...d.querySelectorAll('.tlCheck input:checked')].map(x=>x.value);undo=null;save()}};
+ d.onclick=async e=>{
+  const k=e.target.closest('[data-tl]')?.dataset.tl;if(!k||working)return;
+  if(k==='exit'){d.close();return}
+  if(k==='sync'){
+   if(!s.conflict){await tlSync(s);return}
+   if(confirm('Caricare la versione del server? La copia locale sarà conservata separatamente come backup.')){
+    try{const fresh=await tlRpc('read',m.id);if(!fresh)throw Error('Nessuna versione disponibile');localStorage.setItem(key+':backup',JSON.stringify(s.data));Object.assign(s,{data:fresh.data,rev:fresh.rev,dirty:false,conflict:false,undo:null});undo=null;mode='';tlPersist(s);draw()}catch(e){alert(e.message)}
+   }return
+  }
+  if(closed||s.conflict||me?.id!==owner)return;
+  const g=game(),r=g&&tlReplay(g),t=g&&tlSecs(g);
+  if(['scorer','sub','cancel','new'].includes(k)){mode=k==='scorer'?'goal':k==='cancel'?'':k;at=t;draw();return}
+  if(k==='finish'){
+   working=true;try{
+    if(s.busy)await s.busy;if(s.dirty)await tlSync(s);
+    if(s.dirty||s.busy)return alert('Prima sincronizza la gara. I dati restano sul dispositivo.');
+    if(Object.keys(s.data.played).some(id=>!ids.includes(id)))return alert('La rosa è cambiata. Verifica gli atleti prima di chiudere.');
+    d.close();page='history';currentCat=m.category_id;render();
+    openResult({...m,goals_for:r.score[0],goals_against:r.score[1],figc_periods:r.periods});
+    for(const id of ids){const b=document.querySelector('[data-absent="'+id+'"]'),v=document.querySelector('[data-goals="'+id+'"]');if(b)b.checked=!s.data.played[id];if(v)v.value=s.data.goals[id]||0}
+    $('#historydetail')?.insertAdjacentHTML('afterbegin','<p class="panel">Dati da bordocampo · Controlla presenze, gol e '+(tour?'piazzamento':'MVP')+' prima del salvataggio definitivo.</p>');
+   }finally{working=false}return
+  }
+  if(k==='undo'){if(undo&&confirm('Annullare l’ultima azione?')){s.data=undo;undo=null;save()}return}
+  const before=structuredClone(s.data);
+  const event=(kind,extra={})=>g.events.push({kind,t,period:g.period,...extra});
+  if(k==='create'){
+   const name=tour?d.querySelector('#tlOpp').value.trim():tlLabel(m);if(!name)return alert('Indica l’avversario');
+   s.data.games.push(tlGame(name,tour?d.querySelector('#tlPhase').value:'Partita',Number(d.querySelector('#tlN').value)))
+  }else if(k==='extend'&&g.status==='done'&&g.n<4){
+   g.period=++g.n;g.status='setup';
+  }else if(k==='reset'){s.data.games.pop();mode='';undo=null;save();return}
+  else if(k==='start'){
+   if(!g.line.length||g.line.some(id=>!ids.includes(id)))return alert('Seleziona i giocatori in campo');
+   event('start',{ids:[...g.line]});g.start=Date.now();g.status='run'
+  }else if(k==='pause'){
+   if(g.start){g.base=t;g.start=null;g.status='paused'}else{g.start=Date.now();g.status='run'}
+  }else if(k==='end'){
+   if(!confirm('Chiudere il '+g.period+'° tempo a '+tlClock(t-(g.events.find(e=>e.kind==='start'&&e.period===g.period)?.t||0))+'?'))return;
+   event('end');g.base=t;g.start=null;g.line=r.line;
+   if(g.period===g.n)g.status='done';else{g.period++;g.status='setup'}
+  }else if(k==='swap'){
+   const out=d.querySelector('#tlOut').value,sub=d.querySelector('#tlIn').value;
+   if(!sub||!out)return alert('Nessun cambio disponibile');
+   event('sub',{out,in:sub,t:at});
+  }else if(k.startsWith('goal:'))event('goal',{id:k.slice(5),t:at});
+  else if(k==='against')event('against');else return;
+  undo=before;save()
+ };
+ draw();clock=setInterval(tick,500);
+ let reading=false;
+ if(!closed)watch=setInterval(async()=>{
+  if(reading||document.hidden||s.busy||s.dirty||s.conflict||working||mode||!navigator.onLine||me?.id!==owner)return;
+  reading=true;
+  const token=s.data.token;
+  try{
+   const fresh=await tlRpc('read',m.id);
+   if(d.open&&fresh&&fresh.rev>s.rev&&!s.dirty&&!s.busy&&!mode&&!working&&s.data.token===token){
+    Object.assign(s,{data:fresh.data,rev:fresh.rev,undo:null});undo=null;tlPersist(s);draw()
+   }
+  }catch{}finally{reading=false}
+ },6000)
+}
+
+async function tlPreview(m,info,ids){
+ const prev=matches.find(x=>x.id===info.edit),old=prev?.player_ids||[],added=ids.filter(id=>!old.includes(id)),removed=old.filter(id=>!ids.includes(id));
+ const x=await tlRpc('preview',info.id,{...m,player_ids:ids});
+ const lines=[],notify=prev?.status==='published'?added:ids;
+ if(added.length)lines.push('Aggiunti · '+added.map(tlName).join(', '));
+ if(removed.length)lines.push('Rimossi · '+removed.map(tlName).join(', '));
+ if(x.conflicts?.length)lines.push('Possibili sovrapposizioni (raduno fino a 90 min dopo il calcio d’inizio)\n'+x.conflicts.map(c=>tlName(c.pid)+' · '+c.cat+' '+c.time.slice(0,5)).join('\n'));
+ if(m.status==='published'&&x.before){
+  const linked=notify.filter(id=>x.linked?.includes(id)),missing=notify.filter(id=>!x.linked?.includes(id));
+  lines.push(linked.length?'Notifica alle famiglie di '+linked.map(tlName).join(', '):'Nessuna notifica');
+  if(missing.length)lines.push('Senza genitore collegato · '+missing.map(tlName).join(', '))
+ }else lines.push(m.status==='scheduled'?'Avvisi alla pubblicazione, se la gara non è iniziata':'Nessuna notifica');
+ return lines.join('\n\n')
+}
+function tlTools(m){
+ if(!tlAccess(m))return '';
+ return `<div class="tlTools">${['published','completed'].includes(m.status)?tlButton('field:'+m.id,m.status==='completed'?'Tabellone':tlLoad(tlKey(me.id,m.id))?.data?.games?.length?'Riprendi campo':'Modalità campo',true):''}${tlButton('changes:'+m.id,'Modifiche')}</div>`
+}
+function tlHome(today){
+ const all=matches.filter(tlAccess),live=all.filter(m=>m.status==='published'&&(m.match_date===today||tlLoad(tlKey(me.id,m.id))?.data?.games?.length));
+ const end=new Date(today+'T12:00Z');end.setUTCDate(end.getUTCDate()+6);
+ const week=all.filter(m=>m.match_date>=today&&m.match_date<=end.toISOString().slice(0,10)&&!['postponed','cancelled'].includes(m.status)).sort((a,b)=>vuKickoff(a)-vuKickoff(b));
+ const row=m=>`<div class="tlItem"><b>${esc(cats.find(c=>c.id===m.category_id)?.name)} · ${esc(tlLabel(m))}</b><small>${dateIt(m.match_date)} · ${esc(m.kick_off_time?.slice(0,5))} · ${esc(m.coaches_text)}</small>${tlTools(m)}</div>`;
+ const running=live.filter(m=>tlLoad(tlKey(me.id,m.id))?.data?.games?.length),others=live.filter(m=>!running.includes(m));
+ const focus=live.length?'<section class="tlBox"><small>BORDOCAMPO</small>'+running.map(row).join('')+(others.length>2?'<details><summary>Gare di oggi · '+others.length+'</summary>'+others.map(row).join('')+'</details>':others.map(row).join(''))+'</section>':'';
+ if(me.role!=='admin')return focus;
+ const drafts=week.filter(m=>m.status==='draft'),pending=week.filter(m=>m.status==='published'&&vuKickoff(m)>Date.now()).flatMap(m=>(m.player_ids||[]).filter(id=>vuResponseFor(m.id,id)==='none').map(id=>tlName(id)+' · '+tlLabel(m)));
+ const docs=players.filter(p=>p.active!==false&&!/^202[12]/.test(cats.find(c=>c.id===p.category_id)?.name||'')&&![detailOf(p.id).identity_number,p.identity_number,playerFigc(p),playerFigcCard(p),p.figc_number,p.figc_card_number].some(v=>String(v||'').trim()));
+ return focus+`<section class="tlBox"><small>AREA SOCIETÀ · PROSSIMI 7 GIORNI</small><details><summary>Centrale operativa · ${week.length} gare</summary>
+ <details><summary>${drafts.length} bozze da pubblicare</summary>${drafts.map(row).join('')}</details>
+ <details><summary>${vuResponsesLoaded?pending.length+' risposte in attesa':'Risposte non disponibili'}</summary>${vuResponsesLoaded?pending.map(t=>'<p>'+esc(t)+'</p>').join(''):''}</details>
+ <details><summary>${docs.length} atleti senza documento registrato</summary>${docs.map(p=>'<p>'+esc(fullName(p))+' · '+esc(cats.find(c=>c.id===p.category_id)?.name)+'</p>').join('')}</details>
+ ${tlButton('expiry','Scadenze documenti')} ${tlButton('push','Controllo notifiche')}<h3>Calendario gare</h3>${week.map(m=>row(m)+'<small>'+({draft:'Bozza',scheduled:'Programmata',published:'Pubblicata',completed:'Conclusa'}[m.status]||'')+'</small>').join('')}</details></section>`
+}
+function tlModal(title,body){
+ const d=document.createElement('dialog');d.className='tlBoard';d.innerHTML='<header><h2>'+esc(title)+'</h2>'+tlButton('close','Chiudi')+'</header>'+body;document.body.append(d);d.onclose=()=>d.remove();d.showModal();return d
+}
+async function tlHistory(m){
+ const list=await tlRpc('history',m.id),labels={match_date:'Data',kick_off_time:'Inizio',meeting_time:'Raduno',field_name:'Campo',opponent:'Avversario',notice:'Note',status:'Stato',coaches_text:'Mister',dirigente_text:'Dirigente',publish_at:'Pubblicazione',jersey_color:'Maglia',shorts_color:'Pantaloncini',socks_color:'Calze',match_type:'Tipo',tournament_name:'Torneo',home_away:'Casa / trasferta'};
+ tlModal('Registro modifiche',(list||[]).map(x=>'<div class="tlItem"><b>'+esc(x.actor||'Sistema')+'</b><small>'+new Date(x.stamp).toLocaleString('it-IT',{timeZone:'Europe/Rome'})+'</small>'+Object.entries(x.delta).map(([k,v])=>'<p>'+esc(labels[k]||k)+' · '+esc(['aggiunti','rimossi'].includes(k)?v.map(tlName).join(', '):v.map(z=>z||'—').join(' → '))+'</p>').join('')+'</div>').join('')||'<p>Nessuna modifica registrata da quando è attivo il registro.</p>')
+}
+async function tlPush(){
+ const {parents,log}=await tlRpc('admin');
+ if(me?.role!=='admin')return;
+ tlModal('Notifiche',[true,false].map(flag=>{
+  const list=(parents||[]).filter(p=>p.on===flag);
+  return '<details><summary>'+list.length+(flag?' con dispositivo registrato':' senza dispositivo registrato')+'</summary>'+list.map(p=>'<p>'+esc(p.name)+'</p>').join('')+'</details>'
+ }).join('')+'<h3>Ultimi 150 avvisi</h3><p>La registrazione del dispositivo non garantisce la lettura. Gli esiti tecnici sono temporanei.</p>'+(log||[]).map(n=>`<div class="tlItem"><b>${esc(n.name)}</b><small>${new Date(n.created_at).toLocaleString('it-IT')}</small><p>${esc(n.title)} · ${esc(n.state)}</p>${n.eligible&&n.state==='Fallita'?tlButton('retry:'+n.id,'Riprova invio'):''}</div>`).join(''))
+}
+function tlRoster(m){
+ if(!tlAccess(m)||m.status!=='published'||vuKickoff(m)<=Date.now())return '';
+ const absent=(m.player_ids||[]).filter(id=>vuResponseFor(m.id,id)==='absent');
+ const free=players.filter(p=>p.active!==false&&p.category_id===m.category_id&&!m.player_ids.includes(p.id)&&!matches.some(a=>a.status==='published'&&a.player_ids?.includes(p.id)&&Math.abs(vuKickoff(a)-vuKickoff(m))<5400000));
+ return `<div class="tlBox"><small>Aggiornamento automatico · 30 s</small>${tlButton('remind:'+m.id,'Sollecita chi non ha risposto')}${absent.length?'<details><summary>Possibili sostituti · '+free.length+'</summary><p>Verifica le presenze prima di convocare.</p>'+free.map(p=>esc(fullName(p))).join(' · ')+'</details>':''}</div>`
+}
+let tlRefreshing=false;
+setInterval(async()=>{
+ const b=document.querySelector('[data-refresh-callup]');if(!b||b.disabled||document.hidden||tlRefreshing||document.querySelector('dialog[open]')||!navigator.onLine)return;
+ const m=matches.find(m=>m.id===b.dataset.refreshCallup);if(!tlAccess(m)||m.status!=='published')return;
+ tlRefreshing=true;
+ try{
+  const prev=JSON.stringify(vuCallupResponses.filter(r=>r.match_id===m.id));
+  if(await vuLoadCallupResponses()&&b.isConnected&&!b.disabled&&prev!==JSON.stringify(vuCallupResponses.filter(r=>r.match_id===m.id))){
+   const host=b.closest('#vu-callup-detail').parentElement;host.innerHTML=vuCallupRoster(m);vuWireCallupRefresh(host);
+   document.querySelectorAll('[data-callup-summary]').forEach(x=>{if(x.dataset.callupSummary===m.id)x.outerHTML=vuCallupSummary(m)})
+  }
+ }finally{tlRefreshing=false}
+},30000);
+function tlAgenda(){
+ const list=matches.filter(m=>m.status==='published'&&vuKickoff(m)>=Date.now()&&players.some(p=>m.player_ids?.includes(p.id))).sort((a,b)=>vuKickoff(a)-vuKickoff(b));
+ if(!list.length)return '';
+ return `<details class="tlBox"><summary>Agenda famiglia · ${list.length} gare</summary>${list.map(m=>`<div class="tlItem"><b>${esc(tlLabel(m))}</b><small>${esc(players.filter(p=>m.player_ids.includes(p.id)).map(p=>p.first_name).join(', '))} · ${dateIt(m.match_date)} · Raduno ${esc(m.meeting_time?.slice(0,5))}</small><div data-count="${vuKickoff({...m,kick_off_time:m.meeting_time||m.kick_off_time})}"></div><a target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${encodeURIComponent(m.field_name)}">${esc(m.field_name)} ↗</a>${tlButton('ics:'+m.id,'Aggiungi al calendario')}</div>`).join('')}${tlButton('ics:all','Esporta tutte le gare')}</details>`
+}
+function tlCountdown(){for(const x of document.querySelectorAll('[data-count]')){const t=Math.ceil((Number(x.dataset.count)-Date.now())/60000);x.textContent=t<=0?'Raduno iniziato':'Al raduno · '+Math.floor(t/1440)+'g '+Math.floor(t%1440/60)+'h '+t%60+'m'}}
+setInterval(tlCountdown,15000);
+function tlIcs(id){
+ const time=t=>new Date(t).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+ const safe=s=>String(s||'').replace(/[\r\n]/g,' ').replace(/[\\;,]/g,'\\$&');
+ const rows=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Volla United//Academy//IT'];
+ for(const m of matches.filter(m=>m.status==='published'&&vuKickoff(m)>=Date.now()&&(id===m.id||id==='all')&&players.some(p=>m.player_ids?.includes(p.id)))){
+  rows.push('BEGIN:VEVENT','UID:'+m.id+'@vollaunitedacademy.com','DTSTAMP:'+time(Date.now()),'DTSTART:'+time(vuKickoff({...m,kick_off_time:m.meeting_time||m.kick_off_time})),'DTEND:'+time(vuKickoff(m)+5400000),'SUMMARY:Volla United · '+safe(tlLabel(m)),'LOCATION:'+safe(m.field_name),'DESCRIPTION:Inizio gara '+safe(m.kick_off_time.slice(0,5))+' · Fine stimata','END:VEVENT')
+ }
+ rows.push('END:VCALENDAR','');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.join('\r\n')],{type:'text/calendar;charset=utf-8'}));a.download='Volla-United.ics';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+async function tlStats(){
+ const el=document.querySelector('[data-tl-stats]');if(!el)return;
+ const id=el.dataset.tlStats,today=vuRomeToday(),year=Number(today.slice(0,4))-(Number(today.slice(5,7))<9?1:0);
+ const games=matches.filter(m=>m.status==='completed'&&m.match_date>=year+'-09-01'&&m.match_date<(year+1)+'-09-01'&&m.player_ids?.includes(id));
+ const rows=await tlRpc('stats').catch(()=>null);if(!el.isConnected)return;
+ const month={};
+ for(const m of games){
+  const k=m.match_date.slice(0,7),r=month[k]??={called:0,played:0,seconds:0,tracked:0,goals:0};r.called++;
+  if(!m.played_ids?.includes(id))continue;
+  r.played++;r.goals+=matchScorersFor(m).find(s=>s.player_id===id)?.goals||0;
+  const rec=rows?.find(x=>x.mid===m.id&&x.pid===id);if(rec){r.tracked+=Number(rec.games)||1;r.seconds+=Number(rec.seconds)||0}
+ }
+ el.innerHTML='<summary>Andamento mensile · minuti in campo</summary>'+Object.keys(month).sort().reverse().map(k=>{const r=month[k];return '<div class="tlItem"><b>'+new Date(k+'-01T12:00').toLocaleDateString('it-IT',{month:'long',year:'numeric'})+'</b><p>'+r.called+' convocazioni · '+r.played+' presenze · '+r.goals+' gol</p><small>'+(r.tracked?tlClock(r.seconds)+' min:sec su '+r.tracked+' gare cronometrate':'Minuti non rilevati')+'</small></div>'}).join('')+(!games.length?'<p>Nessuna gara conclusa.</p>':'')
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest?.('[data-tl]');if(!b||tlOpen?.contains(b)||b.disabled)return;
+ const [k,id]=b.dataset.tl.split(':'),m=matches.find(x=>x.id===id);
+ b.disabled=true;
+ try{
+  if(k==='close')b.closest('dialog').close();
+  if(k==='field')await tlField(m);
+  if(k==='changes')await tlHistory(m);
+  if(k==='push')await tlPush();if(k==='expiry')await tlExpiry();
+  if(k==='ics')tlIcs(id);
+  if(k==='retry'&&confirm('Riprovare l’invio fallito?')){await tlRpc('retry',id);b.replaceWith('Nuovo invio richiesto')}
+  if(k==='remind'&&confirm('Inviare un sollecito soltanto alle famiglie ancora in attesa? Massimo uno all’ora.'))alert('Solleciti inviati · '+await tlRpc('remind',id));
+ }catch(e){alert(e.message)}finally{b.disabled=false}
+});
+const tlCopies=new Map();
+function tlQueue(owner,item,discard=false){
+ const key=owner+':'+item.id,prior=tlCopies.get(key);
+ if(prior)clearTimeout(prior.timer);
+ const job={owner,item,discard,previous:prior?.busy};
+ tlCopies.set(key,job);
+ job.timer=setTimeout(()=>tlSendCopy(key,job),discard?0:1600)
+}
+async function tlSendCopy(key,job){
+ if(!navigator.onLine||job.busy||job.owner!==me?.id||tlCopies.get(key)!==job)return;
+ const label=document.querySelector('[data-copy-state]');
+ job.busy=(async()=>{await job.previous;
+ if(me?.id!==job.owner||tlCopies.get(key)!==job)return;
+ try{
+ const ok=await tlRpc(job.discard?'discard':'copy',job.item.id,job.discard?{}:job.item);
+ if(tlCopies.get(key)!==job)return;
+ tlCopies.delete(key);
+ if(label?.dataset.copyState===job.item.id)label.textContent=ok?'Copia privata sincronizzata':'Copia più recente sul server'
+ }catch{if(label?.dataset.copyState===job.item.id)label.textContent='Copia server in attesa'}
+ })();await job.busy;job.busy=null
+}
+function tlFlush(){for(const [k,v] of tlCopies)void tlSendCopy(k,v)}
+window.addEventListener('online',tlFlush);setInterval(tlFlush,30000);
+async function tlRestore(){
+ if(!['coach','admin'].includes(me?.role)||page!=='home')return;
+ const owner=me.id,prefix=vuCopyPrefix();
+ try{
+  const list=await tlRpc('copies')||[];
+  if(me?.id!==owner||page!=='home')return;
+  let changed=false;
+  for(const item of list){
+   if(tlCopies.get(owner+':'+item.id)?.discard||matches.some(m=>m.id===item.id&&(!item.edit||m.updated_at!==item.version)))continue;
+   const key=prefix+item.cat+':'+(item.edit||'new');
+   if(!vuReadCopy(key)){localStorage.setItem(key,JSON.stringify(item));changed=true}
+  }
+  for(const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))){
+   const item=vuReadCopy(key);if(item&&!list.some(v=>v.id===item.id&&v.at>=item.at))tlQueue(owner,item)
+  }
+  if(changed){document.querySelectorAll('[data-copy-link]').forEach(x=>x.remove());vuResumeLinks()}
+ }catch{}
+}
+async function tlExpiry(){
+ const d=tlModal('Scadenze documenti','<p>Recupero scadenze…</p>');
+ async function fetchDates(args={}){
+  const {data,error}=await sb.rpc('vu_deadlines',args);if(error)throw Error(error.message);
+  if(!d.open)return;
+  const today=vuRomeToday(),edge=new Date(today+'T12:00Z');edge.setDate(edge.getDate()+30);
+  const soon=edge.toISOString().slice(0,10),all=players.filter(p=>p.active!==false).sort(sortPlayers);
+  d.innerHTML=d.querySelector('header').outerHTML+`<p>Scaduti e in scadenza nei prossimi 30 giorni · ${data.filter(x=>x.due<=soon).length}</p><p>Solo date registrate dall’amministratore.</p>
+  <input id="tlSearch" placeholder="Cerca atleta" aria-label="Cerca atleta"><select aria-label="Atleta" id="tlPlayer"></select>
+  <select id="tlKind" aria-label="Tipo documento"><option>Documento</option><option>Certificato</option><option>Tessera</option></select>
+  <label>Scadenza<input type="date" id="tlDate"></label>${tlButton('due','Salva scadenza',true)}
+  ${data.map(x=>`<div class="tlItem"><strong>${esc(tlName(x.pid))}</strong><p>${esc(x.kind)} · ${dateIt(x.due)} · ${x.due<today?'Scaduto':x.due<=soon?'In scadenza':'Valido'}</p>${tlButton('remove:'+x.pid+':'+x.kind,'Rimuovi data')}</div>`).join('')}`;
+  const find=d.querySelector('#tlSearch'),select=d.querySelector('#tlPlayer'),kind=d.querySelector('#tlKind'),date=d.querySelector('#tlDate');
+  const fill=()=>date.value=data.find(x=>x.pid===select.value&&x.kind===kind.value)?.due||'';
+  find.oninput=()=>{select.innerHTML=all.filter(p=>fullName(p).toLowerCase().includes(find.value.toLowerCase())).map(p=>`<option value="${esc(p.id)}">${esc(fullName(p))} · ${esc(cats.find(c=>c.id===p.category_id)?.name)}</option>`).join('');fill()};
+  select.onchange=kind.onchange=fill;find.oninput();
+  d.onclick=async e=>{
+   const b=e.target.closest('[data-tl]');if(!b)return;
+   const [key,pid,k]=b.dataset.tl.split(':');
+   if(!['remove','due'].includes(key))return;
+   e.stopPropagation();
+   if(key==='remove'&&!confirm('Rimuovere questa scadenza?'))return;
+   if(key==='due'&&(!select.value||!date.value))return alert('Scegli atleta e data');
+   b.disabled=true;
+   try{await fetchDates({pid_in:pid||select.value,kind_in:k||kind.value,due_in:pid?null:date.value})}catch(err){alert(err.message)}finally{b.disabled=false}
+  }
+ }
+ await fetchDates()
+}
+
 try{localStorage.removeItem('vu-offline-v1')}catch{}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn);
-if(sb){sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){me=null;page='home';editing=null;draft=null;selected=[];currentCat='';login()}});load()}else login();
+if(sb){sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){document.querySelectorAll('dialog.tlBoard').forEach(d=>d.close());tlActive.clear();me=null;page='home';editing=null;draft=null;selected=[];currentCat='';login()}});load()}else login();
 
 // Quando iOS mantiene la PWA in memoria, non modificare pagina o form
 // al passaggio in background / ritorno in primo piano.

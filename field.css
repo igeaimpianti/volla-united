@@ -1,0 +1,31 @@
+.tlBoard,.tlBox,.tlTools{--tl-red:#d91332;--tl-line:#ffffff1a;--tl-fg:#f9f8f7;--tl-sub:#c6c3c6;letter-spacing:normal;color:var(--tl-fg);text-align:left;overflow-wrap:anywhere;font-family:system-ui,-apple-system,sans-serif}
+.tlBoard,.tlBox{background:linear-gradient(125deg,#2c171d,#17171b 210px);border:1px solid #ffffff20;border-radius:22px;padding:17px;margin:12px 0;box-shadow:0 12px 32px #0002}
+dialog.tlBoard{position:fixed;inset:0;width:min(560px,96vw);max-width:96vw;box-sizing:border-box;max-height:92dvh;overflow:auto;overscroll-behavior:contain;margin:auto;padding-bottom:calc(18px + env(safe-area-inset-bottom));color-scheme:dark;font-size:15px;animation:tlEnter .17s ease-out}
+.tlBoard::backdrop{background:#050407ce;backdrop-filter:blur(7px)}
+.tlBoard header,.tlRow,.tlSync,.tlScore>div,.tlTools{display:flex;align-items:center;justify-content:space-between;gap:8px;position:static;background:none;padding:0;box-shadow:none}
+.tlBoard h2,.tlBox h2{color:#fff;font-size:21px;letter-spacing:-.04em;margin:4px 0}
+.tlBoard h3,.tlBox h3{margin:18px 0 9px;color:#fff;font-size:16px}
+.tlBox small,.tlBoard small,.tlSync{display:block;color:var(--tl-sub);font-weight:550;font-size:12px;line-height:1.55}
+.tlBox>small:first-child,.tlBoard header small{font-weight:800;letter-spacing:.11em;color:#ff8897}
+.tlBoard .tlSync{display:flex;min-height:34px}.tlSync .warn{color:#ffcb84}
+.tlBoard p,.tlBox p{font-size:14px;line-height:1.45;color:#e5e3e3;margin:8px 0}
+.tlGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:9px 0}
+.tlTools{flex-wrap:wrap;justify-content:flex-start;margin:8px 0}
+button.tlBtn,.tlBoard .tlCheck,.tlBox a{display:inline-flex;align-items:center;justify-content:center;text-align:center;gap:7px;min-height:46px;padding:10px 13px;background:#28282f;color:#fff;border:1px solid #ffffff19;border-radius:14px;font:650 14px/1.24 system-ui;cursor:pointer;white-space:normal;margin:3px 0;transition:transform .12s}
+button.tlBtn[hidden]{display:none}
+button.tlBtn.hot{background:linear-gradient(112deg,#e81738,#b60d26);color:white;box-shadow:0 5px 16px #990c2122}
+.tlBoard>button.hot{width:100%;margin-bottom:10px}
+button.tlBtn:active{transform:scale(.97)}
+.tlBoard .tlCheck{justify-content:flex-start;text-align:left;min-width:0;margin:0}
+.tlBoard .tlCheck:has(:checked){background:#641725;border-color:#f6455b}
+.tlBoard .tlCheck input{width:18px;height:18px;min-width:18px;accent-color:#ea1b3c;padding:0;margin:0}
+.tlBoard select,.tlBoard input:not([type=checkbox]){background:#0d0e10;color:white;padding:13px;border:1px solid #ffffff25;border-radius:12px;width:100%;box-sizing:border-box;margin:6px 0 14px;font-size:16px}
+.tlScore{text-align:center;background:radial-gradient(ellipse at top,#591321,#101013 85%);border-radius:18px;padding:17px 9px;margin:6px 0 14px;border:1px solid #ff83932d}
+.tlScore span{flex:1;font-size:14px;font-weight:650}.tlScore strong{font-size:31px;color:#fff}
+.tlScore time{display:block;font:750 50px/1.25 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.045em}
+.tlBoard summary,.tlBox summary{cursor:pointer;padding:13px 0;color:#fff;font-weight:700;font-size:15px}
+.tlItem,.tlRow,.tlBox details details,.tlBoard details{border-top:1px solid #ffffff19;padding:10px 0;font-size:14px}
+.tlRow b{font-variant-numeric:tabular-nums;flex-shrink:0}.tlBox a{margin-right:5px}
+dialog.vu-ask{max-height:86dvh;overflow:auto}dialog.vu-ask p{white-space:pre-line;overflow-wrap:anywhere}
+@keyframes tlEnter{from{transform:translateY(12px);opacity:.2}}
+@media(prefers-reduced-motion:reduce){dialog.tlBoard,button.tlBtn{transition:none;animation:none}}
