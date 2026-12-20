@@ -2792,6 +2792,7 @@ function vuIsUpcomingCallup(m,playerId,today){
 let vuLiveTimer=null,vuLivePoll=null,vuLiveData=null,vuLiveMatchId=null,vuLiveBusy=false;
 let vuLiveEpoch=0,vuLiveSignature='',vuLiveFailed=false,vuLiveLastRead=0;
 let vuLiveFamilyRows=[],vuLiveSiblingSignature='';
+let vuLivePinned=null,vuLiveNoticeEpoch=0;
 function vuLiveStop(){
  clearInterval(vuLiveTimer);clearTimeout(vuLivePoll);
  document.removeEventListener('visibilitychange',vuLiveOnVisible);
@@ -2819,11 +2820,20 @@ async function vuLiveRefresh(){
  const epoch=vuLiveEpoch,child=activeChild,viewer=me.id;
  vuLiveBusy=true;
  try{
+  const pin=vuLivePinned?.viewer===viewer&&vuLivePinned?.child===child?vuLivePinned:null;
   const {data,error}=await sb.rpc('vu_parent_live_family');
   if(epoch!==vuLiveEpoch||child!==activeChild||viewer!==me?.id)return;
   if(error)throw error;
-  vuLiveFamilyRows=Array.isArray(data)?data:[];
-  vuLiveData=vuLiveFamilyRows.find(x=>x.child_id===child)?.live||null;
+  const rows=Array.isArray(data)?data:[];
+  let selected=rows.find(x=>x.child_id===child)?.live||null;
+  if(pin&&selected?.match_id!==pin.match){
+   const exact=await sb.rpc('vu_parent_live_current',{child_in:child,match_in:pin.match});
+   if(epoch!==vuLiveEpoch||child!==activeChild||viewer!==me?.id||vuLivePinned!==pin)return;
+   if(exact.error)throw exact.error;
+   if(exact.data?.match_id===pin.match)selected=exact.data;
+   else vuLivePinned=null;
+  }
+  vuLiveFamilyRows=rows;vuLiveData=selected;
   vuLiveMatchId=vuLiveData?.match_id||null;
   vuLiveFailed=false;vuLiveLastRead=Date.now();
  }catch(e){if(epoch===vuLiveEpoch)vuLiveFailed=true}
@@ -2831,14 +2841,15 @@ async function vuLiveRefresh(){
 }
 async function vuOpenLiveStart(matchId){
  if(!matchId||me?.role!=='parent')return false;
- const viewer=me.id, preferred=activeChild;
+ const viewer=me.id, preferred=activeChild, opening=++vuLiveNoticeEpoch;
  const roster=players.filter(p=>p.id!==preferred).map(p=>p.id);
  const eligible=[preferred,...roster].filter(Boolean);
  const checks=await Promise.all(eligible.map(async id=>{
   try{const {data,error}=await sb.rpc('vu_parent_live_current',{child_in:id,match_in:matchId});return !error&&data?.match_id===matchId?id:null}catch{return null}
  }));
- if(me?.id!==viewer||!checks.some(Boolean))return false;
- activeChild=checks.find(Boolean);page='family';render();window.scrollTo(0,0);return true;
+ if(me?.id!==viewer||opening!==vuLiveNoticeEpoch||!checks.some(Boolean))return false;
+ activeChild=checks.find(Boolean);vuLivePinned={viewer,child:activeChild,match:matchId};
+ page='family';render();window.scrollTo(0,0);return true;
 }
 function vuDrawSiblingLives(){
  const host=document.getElementById('vu-family-live-switch');if(!host)return;
@@ -2966,7 +2977,7 @@ function vuLiveMount(){
  vuLiveStop();if(me?.role!=='parent'||!activeChild||!document.getElementById('vu-family-live'))return;
  document.getElementById('vu-family-live-switch')?.addEventListener('click',e=>{
   const id=e.target.closest('[data-live-child]')?.dataset.liveChild;
-  if(id&&players.some(p=>p.id===id)){activeChild=id;render();window.scrollTo(0,0);}
+  if(id&&players.some(p=>p.id===id)){vuLivePinned=null;activeChild=id;render();window.scrollTo(0,0);}
  });
  void vuLiveRefresh();
  vuLiveTimer=setInterval(()=>{if(!document.hidden&&vuLiveData)vuLiveTick()},500);
@@ -3289,7 +3300,7 @@ function playerFamilyContent(p,staffView=false){
  return `${vuProfilePhotoCss}${vuLuxuryHero(p,past.length,past.reduce((n,m)=>n+(matchScorersFor(m).find(x=>x.player_id===p.id)?.goals||0),0),records.length?Math.round(present/records.length*100):0,present,staffView?null:callups)}${vuSeasonSummary(p)}<details class="tlBox" data-tl-stats="${esc(p.id)}"><summary>Andamento mensile</summary></details><section class="panel" data-mvp-player="${esc(p.id)}"><h3>🏅 I miei MVP</h3><p class="muted" data-mvp-status role="status">Caricamento riconoscimenti…</p><div data-mvp-list></div></section><section class="panel"><h3>🏃 Allenamenti</h3><p><strong>${present} presenze su ${records.length} registrazioni · ${records.length?Math.round(present/records.length*100):0}%</strong></p>${records.slice(0,5).map(x=>`<div class="item row"><span>${esc(dateIt(x.s.training_date))}</span><div style="text-align:right"><strong>${x.a.present?'✅ Presente':'❌ Assente'}</strong>${!x.a.present?`<small style="display:block;margin-top:4px;max-width:220px;overflow-wrap:anywhere">${esc(({salute:'Salute',infortunio:'Infortunio',ingiustificato:'Ingiustificato',altro:'Altro'})[x.a.absence_reason]||'Motivo non specificato')}${x.a.absence_reason==='altro'&&x.a.absence_note?' · '+esc(x.a.absence_note):''}</small>${staffView&&(me?.role==='admin'||(me?.role==='coach'&&access.some(c=>c.category_id===p.category_id)))?`<button type="button" class="btn alt sm" style="margin-top:5px" data-edit-absence="${esc(x.s.id)}" data-edit-absence-player="${esc(p.id)}">Modifica motivo</button>`:''}`:''}</div></div>`).join('')||'<p class="muted">Nessun allenamento registrato.</p>'}</section>${staffView?callups:''}<section class="panel"><h3>🏟 Ultime partite</h3>${past.slice(0,5).map(m=>`<div class="item row"><div><strong>${esc(matchLabel(m))}</strong><small>${esc(dateIt(m.match_date))}</small></div><button class="btn alt sm" data-action="view-match" data-id="${m.id}">Apri</button></div>`).join('')||'<p class="muted">Nessuna convocazione precedente.</p>'}</section>${goalHistoryHtml}<div id="profile-match-detail"></div>`;
 }
 document.addEventListener('click',function vuEditAbsenceReason(e){const b=e.target.closest?.('[data-edit-absence]');if(!b)return;e.preventDefault();e.stopPropagation();const p=players.find(x=>x.id===b.dataset.editAbsencePlayer);if(!p||!(me?.role==='admin'||(me?.role==='coach'&&access.some(c=>c.category_id===p.category_id))))return toast('Non autorizzato');const rec=attendance.find(x=>x.session_id===b.dataset.editAbsence&&x.player_id===p.id&&x.present===false);if(!rec)return toast('Assenza non trovata');document.getElementById('vu-absence-editor')?.remove();const modal=document.createElement('div');modal.id='vu-absence-editor';modal.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#000b;display:flex;align-items:center;justify-content:center;padding:18px';modal.innerHTML=`<div role="dialog" aria-modal="true" aria-label="Modifica motivo assenza" style="background:#21151f;color:white;border:1px solid #97516a;border-radius:18px;padding:22px;width:min(440px,100%);box-shadow:0 20px 70px #000a"><h3>Modifica motivo assenza</h3><p>${esc(fullName(p))}</p><label class="field"><span>Motivo</span><select id="vu-absence-choice">${[['salute','Salute'],['infortunio','Infortunio'],['ingiustificato','Ingiustificato'],['altro','Altro']].map(([v,l])=>`<option value="${v}" ${rec.absence_reason===v?'selected':''}>${l}</option>`).join('')}</select></label><label class="field" id="vu-absence-note-box" style="margin-top:10px;display:${rec.absence_reason==='altro'?'block':'none'}"><span>Specifica il motivo</span><input id="vu-absence-note" maxlength="250" value="${esc(rec.absence_note||'')}"></label><div class="actions" style="margin-top:18px"><button type="button" class="btn" id="vu-absence-save">Salva motivo</button><button type="button" class="btn alt" id="vu-absence-cancel">Annulla</button></div></div>`;document.body.appendChild(modal);modal.querySelector('#vu-absence-cancel').onclick=()=>modal.remove();modal.querySelector('#vu-absence-choice').onchange=ev=>{modal.querySelector('#vu-absence-note-box').style.display=ev.target.value==='altro'?'block':'none'};modal.querySelector('#vu-absence-save').onclick=async()=>{const reason=modal.querySelector('#vu-absence-choice').value;const note=modal.querySelector('#vu-absence-note').value.trim();if(reason==='altro'&&!note)return toast('Specifica il motivo');const save=modal.querySelector('#vu-absence-save');save.disabled=true;try{const q=await sb.from('training_attendance').update({absence_reason:reason,absence_note:reason==='altro'?note:null}).eq('session_id',rec.session_id).eq('player_id',rec.player_id).select('player_id');if(q.error)throw q.error;if(!q.data?.length)throw Error('Nessuna modifica consentita: controlla i permessi');await loadAttendance();modal.remove();render();toast('Motivo aggiornato')}catch(err){toast('Errore: '+err.message);save.disabled=false}}},true);
-function bindFamily(){document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse)); $('#child-select')?.addEventListener('change',e=>{activeChild=e.target.value;render()}) }
+function bindFamily(){document.querySelectorAll('[data-callup-response]').forEach(b=>b.onclick=()=>vuSetCallupResponse(b.dataset.matchId,b.dataset.playerId,b.dataset.callupResponse)); $('#child-select')?.addEventListener('change',e=>{vuLivePinned=null;activeChild=e.target.value;render()}) }
 function parentChildPicker(prefix, selectedIds=[]){
  const chosen=new Set(selectedIds);
  const sorted=players.slice().sort(sortPlayers);
