@@ -575,7 +575,10 @@ export function humanPlayer(o,p,f,t,all){
   const cycles=lerp(phases[i],phases[i+1]??phases[i],u-i);
   const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
   const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
-  return {id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
+  const stop=track?.ringStop;
+  const x=p.x+(stop?stop.x*q:0),y=p.y+(stop?stop.y*q:0);
+  return {id:o.id,team:o.kind,number:displayNumber(o,all),x,y,lift:hop,
+    ringSteps:track?.ringSteps,ringTime:t,
     shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:track?.skipMode,
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
@@ -621,18 +624,28 @@ export function compile(d) {
       const feed=d.steps[phaseIndex+1]?.actions.find(b=>b.k==='pass'&&b.target===a.who&&before.get(b.who)?.kind==='coach');
       const lane=ringLanes.get(a.who);
       ringLanes.delete(a.who);
-      if(a.k==='run'&&feed&&!a.curve&&!a.pace&&!a.destinationId&&line.length<=95){
+      if((a.k==='run'||a.k==='skipSide')&&feed&&!a.curve&&!a.pace&&!a.destinationId&&line.length<=95){
         const coach=before.get(feed.who);
         const ring=d.items.find(r=>r.kind==='ring'&&(dist(r,from)<3||dist(r,line.at(.5))<3||
           (lane&&lane.ring===r&&dist(r,{x:(lane.end.x+line.b.x)/2,y:(lane.end.y+line.b.y)/2})<3)));
         if(ring&&Math.abs((coach.x-ring.x)*(line.b.x-from.x)+(coach.y-ring.y)*(line.b.y-from.y))<.25*dist(coach,ring)*line.length){
           const end=line.b,radius=dist(ring,end);
           ringLanes.set(a.who,{ring,end});
-          if(radius>23&&radius<=48){
-            line=path(from,{x:lerp(ring.x,end.x,23/radius),y:lerp(ring.y,end.y,23/radius)});
+          const reach=10.6;
+          if(radius>reach&&radius<=48){
+            line=path(from,{x:lerp(ring.x,end.x,reach/radius),y:lerp(ring.y,end.y,reach/radius)});
             line.timing=curveTiming(line);
           }
           line.skipMode='side';line.skipCoach=coach;
+          const startDist=dist(ring,from);
+          if(radius>=10&&radius<=48&&(startDist<3||Math.abs(startDist-reach)<1)){
+            const prior=frames.at(-1),approach=prior?.s.actions.find(b=>b.who===a.who&&b.k==='run');
+            const route=prior?.paths.get(approach);
+            const first=startDist<3;
+            const entry=first&&route&&route.length>14?route.at(1-8.5/route.length):from;
+            if(entry!==from)route.ringStop={x:entry.x-from.x,y:entry.y-from.y};
+            line.ringSteps={entry,ring,end:line.b,first};
+          }
         }
       }
       paths.set(a,line);
@@ -645,7 +658,7 @@ export function compile(d) {
       500,
       ...s.actions.map(
         (a) =>
-          (paths.get(a).length * 1000) /
+          paths.get(a).ringSteps?1550:(paths.get(a).length * 1000) /
           (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, backwardSlalom: 29, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:42 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
@@ -1314,7 +1327,7 @@ export function openBoard(host, db, profile, mark) {
  <p class="muted" id="savedPreviewTechnique"></p>
  <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
  <label>Velocità <select id="savedPreviewSpeed" aria-label="Velocità anteprima"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select></label>${B('savedContact','Ferma al tocco')}${B('savedReview','Rivedi gesto')}</div>
- <label id="skipArmsLabel" hidden>Braccia nello skip <select id="skipArms"><option value="same">Stesso lato del ginocchio</option><option value="opposite">Braccio opposto</option></select></label>
+ <label id="skipArmsLabel" hidden>Braccia nello skip <select id="skipArms"><option value="opposite">Braccio opposto</option><option value="same">Stesso lato del ginocchio</option></select></label>
  <input id="savedPreviewTime"  style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
  <select id="savedPreviewFocus" aria-label="Calciatore da seguire" hidden></select></div>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
@@ -1933,7 +1946,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=15');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=16');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -2002,7 +2015,7 @@ export function openBoard(host, db, profile, mark) {
     }
     const play=playing&&frame?animatePractice(replayFor(saved?.compiled||plan,source.items),frame,t,models,balls,pos,'zone'):
       {people:models,balls};
-    for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value==='opposite';
+    for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value!=='same';
     ctx.save();ctx.setTransform(1,0,0,1,0,0);
     const project=p=>humanEngine.project(p,surface.width,surface.height);
     try{
@@ -3009,11 +3022,12 @@ export function openBoard(host, db, profile, mark) {
       const models=[];
       for(const o of source.items)if(player(o)&&(!o.introduced||time>0))
         athleteFrame(ctx,o,positions.get(o.id)||o,frame,t,0,source.items,null,models);
-      for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value==='opposite';
+      for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value!=='same';
       if(!state.box||state.stageView!==view){state.box=view==='full'?stageBox(source,compiled,true):state.editorBox||practiceBounds(source,compiled);state.stageView=view;}
       const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
       const live=sampleFrame||sample(frame,t);
       art=animatePractice(replayFor(compiled,source.items),frame,t,models,live.balls,live.pos,view,state.reviewFocus||state.focus,state.orbit||0,sample);
+      if(view==='detail'&&art.lens)art.lens.orbit=state.orbit||0;
       if(view==='detail'&&art.lens&&art.event&&state.closeAt===art.event.at&&!art.event.missing){
         const e=art.event,hit=e.point;
         const u=limit(1-Math.abs(time-e.at)/235),zoom=u*u*(3-2*u);

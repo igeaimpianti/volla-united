@@ -479,7 +479,7 @@ function groundGroup(scene,layout,grass){
 }
 function cameraFor(box,w,h,lens=null){
  const detail=lens?.mode==='detail',yaw=lens?.yaw||0;
- const elevation=detail?.225:lens?.station?.49:.64,aspect=w/h;
+ const elevation=lens?.hoop?.46:detail?.225:lens?.station?.49:.64,aspect=w/h;
  const midX=lens?.x??(box.minX+box.maxX)/2;
  const midY=lens?.mode==='action'&&!lens.station?THREE.MathUtils.clamp(lens.y,Math.min(100,70/aspect),920-Math.min(113,64/aspect)):lens?.y??(box.minY+box.maxY)/2;
  const close=detail?lens.close||0:0;
@@ -614,6 +614,45 @@ function skipArm(group,bones,leg,drive,w){
  const bend=.50+.72*drive;
  aim(elbow,new THREE.Vector3(-side*.035,-.095,-1),-side*.16,Math.sin(bend),Math.cos(bend));
 }
+// Four distinct landings. Hold each support foot in pitch coordinates
+// until its next lift, including a short double support inside the hoop.
+function ringPose(group,bones,p){
+ const {entry,ring,end}=p.ringSteps,t=p.ringTime;
+ const front=Math.atan2(end.y-ring.y,end.x-ring.x)+p.skipTurn;
+ const left=new THREE.Vector3(Math.sin(front),0,-Math.cos(front));
+ const forward=new THREE.Vector3(Math.cos(front),0,Math.sin(front));
+ const lead=Math.sign(p.skipTurn);
+ const foot=(at,side,width)=>point(at.x,at.y,0).addScaledVector(left,side*width);
+ const feet=[];
+ for(const side of [1,-1]){
+   const delay=side===lead?0:.235;
+   const enter=smooth(.025+delay,.232+delay,t);
+   const exit=smooth(.535+delay,.742+delay,t);
+   const lift=Math.sin(Math.PI*enter)+Math.sin(Math.PI*exit);
+   const pos=foot(entry,side,.19).lerp(foot(ring,side,.145),enter).lerp(foot(end,side,.19),exit);
+   feet.push({side,pos,lift});
+ }
+ // Move the pelvis toward the supporting leg during a single-foot stance.
+ const beat=feet[0].lift-feet[1].lift;
+ const center=feet[0].pos.clone().lerp(feet[1].pos,.5+.085*beat);
+ const blend=smooth(0,.085,t)*(1-smooth(.92,1,t));
+ const wide=smooth(.32,1.08,feet[0].pos.distanceTo(feet[1].pos));
+ group.position.x=center.x;group.position.z=center.z;
+ group.position.y-=blend*(.045+.096*wide);
+ bones.middle.rotateZ(.048*beat*blend);
+ bones.middle.rotateX(.075*blend);
+ group.updateMatrixWorld(true);
+ for(const {side,pos,lift} of feet){
+   const leg=side===1?'left':'right';
+   const ankle=pos.clone().addScaledVector(forward,.255*lift-.048);
+   ankle.y=.092+.385*lift;
+   const knee=center.clone().addScaledVector(left,side*.17).addScaledVector(forward,.59);
+   knee.y=.93;
+   plantFoot(bones,leg,ankle,blend,knee);
+   skipArm(group,bones,leg,side*beat*(p.oppositeArms===false?1:-1),blend);
+ }
+ group.updateMatrixWorld(true);
+}
 function skipPose(group,bones,p,w){
  const lateral=p.skipMode==='side',dir=Math.sign(p.skipTurn||0);
  const phase=(p.cycles||0)*2*Math.PI;
@@ -627,7 +666,7 @@ function skipPose(group,bones,p,w){
    const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(p.shuffle?.21:lateral?.415:.45),z));
    const pole=group.localToWorld(new THREE.Vector3(x,.92,.6));
    plantFoot(bones,leg,target,w,pole);
-   skipArm(group,bones,leg,p.oppositeArms?-beat:beat,w);
+   skipArm(group,bones,leg,p.oppositeArms===false?beat:-beat,w);
  }
  group.updateMatrixWorld(true);
 }
@@ -823,7 +862,8 @@ function makeModel(assets,team,number){
    }
    if(p.backSteps)backwardPose(group,bones,p,1-overlay);
    if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
-   if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
+   if(p.ringSteps)ringPose(group,bones,p);
+   else if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
    if(passPose(intent))strikePose(group,bones,intent);
    if(intent&&(key==='pass'||key==='passLeft')){
      const dt=intent.since,side=intent.foot==='left'?'right':'left';
@@ -934,10 +974,16 @@ export async function createHumanEngine(base,{gzip=false}={}){
      for(const g of gear)gearGroup(equipment,g);
      batchBars(equipment);
    }
+   const steps=lens?.mode==='detail'&&people.find(p=>p.id===lens.who)?.ringSteps;
+   if(steps){
+     const {ring,end}=steps;
+     const yaw=Math.atan2(end.y-ring.y,end.x-ring.x)+people.find(p=>p.id===lens.who).skipTurn-Math.PI/2;
+     lens={...lens,x:ring.x,y:ring.y,span:39,yaw:yaw+(lens.orbit||0),hoop:true};
+   }
    camera=cameraFor(box,w,h,lens);
    // No figures, nets or equipment between the athlete and the technique camera.
    const detail=lens?.mode==='detail';
-   equipment.visible=!detail;
+   equipment.visible=!detail||!!steps;
    for(const g of floor.children)g.visible=!detail||g.geometry.type==='PlaneGeometry';
    for(const a of models.values())a.group.visible=false;
    for(const sh of shadows)sh.mesh.visible=false;
