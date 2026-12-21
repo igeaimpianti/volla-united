@@ -1752,6 +1752,7 @@ export function openBoard(host, db, profile, mark) {
     const ready=m.mode==='ready';
     const since=((ready?t-1:t-m.release)*f.duration)/1000-(ready&&!m.immediate?.15:0);
     const action=m.action||a;
+    if(!action)return null;
     const left=m.foot==='left';
     let key;
     if(m.serving)key='throw';
@@ -1765,7 +1766,7 @@ export function openBoard(host, db, profile, mark) {
   }
   function renderEditorHumans(ctx,people,pos,frame,t,rot){
     const tr=ctx.getTransform(), px=Math.hypot(tr.a,tr.b), models=[];
-    if(!humanEngine||px<.15)return;
+    if(!humanEngine||!Number.isFinite(px)||px<=0)return;
     for(const o of people){
       const p=pos.get(o.id)||o;
       if(preview&&frame)athleteFrame(ctx,o,p,frame,t,0,D().items,null,models);
@@ -1774,7 +1775,7 @@ export function openBoard(host, db, profile, mark) {
     }
     const width=ctx.canvas.width,height=ctx.canvas.height, elevation=125/Math.hypot(125,72);
     const ratio=width/(ctx.canvas.clientWidth||width);
-    const displayScale=limit((20*ratio)/(21*px*72/Math.hypot(125,72)),1.15,3.8);
+    const displayScale=limit((20*ratio)/(21*Math.max(px,.15)*72/Math.hypot(125,72)),1.15,3.8);
     for(const a of models){
       const sx=tr.a*a.x+tr.c*a.y+tr.e,sy=tr.b*a.x+tr.d*a.y+tr.f;
       a.x=(sx-width/2)/px;a.y=(sy-height/2)/(px*elevation);a.facing+=rot;a.displayScale=displayScale;
