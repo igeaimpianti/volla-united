@@ -1788,7 +1788,7 @@ export function openBoard(host, db, profile, mark) {
     if((touches.get(moment.ballId)?.priority||0)<=candidate.priority)touches.set(moment.ballId,candidate);
   }
   function groundRing(ctx,o,p){
-    const r=21*(o.scale||1);
+    const r=(PITCH_GOAL.width/16)*(o.scale||1);
     circle(ctx,p.x,p.y,r+1,null,'#0814147d',2.4);
     circle(ctx,p.x,p.y,r,null,'#85d5df',1.8);
   }
