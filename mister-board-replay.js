@@ -187,6 +187,10 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
     const e=list.reduce((best,c)=>!best||Math.abs(c.at-ms)<Math.abs(best.at-ms)?c:best,null);
     const dt=e?(ms-e.at)/1000:10;
     p.intent=null;
+    const movement=frame.visual.get(p.id);
+    const running=movement?.moving&&movement.a.k==='run';
+    p.brake=running&&!movement.followingTrack?ramp(t,.66,.89)*(1-ramp(t,.89,1)):0;
+    p.ready=p.team!=='keeper'&&e?(1-ramp(Math.abs(dt),.68,1.45))*(1-ramp(p.speed,1,3.8)):0;
     if(lead&&p.team!=='keeper'){
       const d=distance(p,lead);
       const offset=angle(p,lead)-p.facing;
@@ -205,11 +209,20 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
         const toCoach=angle(p,pos.get(coach));
         const v=frame.visual.get(partner);
         if(v.moving&&replay.timeline[frame.index+1]?.frame.kicks.size){
+          const offset=toCoach-p.facing;
+          p.look=Math.atan2(Math.sin(offset),Math.cos(offset))*(1-ramp(t,.65,1));
           p.facing=turnBetween(p.facing,toCoach,ramp(t,.65,1));
         }else if(!v.moving){
-          p.facing=toCoach;
+          p.facing=toCoach;p.look=0;
         }
       }
+    }
+    // Anticipate departure rather than swivelling after the run starts.
+    const next=replay.timeline[frame.index+1]?.frame.visual.get(p.id);
+    if(!movement?.moving&&next?.moving&&next.a.k==='run'&&t>.77){
+      p.facing=turnBetween(p.facing,next.goal,.46*ramp(t,.77,1));
+    }else if(running&&t<.27&&frame.index>0&&!replay.timeline[frame.index-1].frame.visual.get(p.id)?.moving){
+      p.facing=turnBetween(p.facing,movement.goal,.46*(1-ramp(t,0,.27)));
     }
     if(e&&Math.abs(dt)<.58){
       p.intent={key:e.key,since:dt,foot:e.foot,surface:e.surface,contact:e.contact};

@@ -543,6 +543,52 @@ function createShadow(){
  return {mesh,update};
 }
 
+// The local bind mesh uses Z as its vertical axis. Shape the uniform
+// once per source geometry, keeping the skin weights, seams and atlas.
+const fitted=new WeakMap();
+function matchFit(source){
+ if(fitted.has(source))return fitted.get(source);
+ const g=source.clone(),v=g.attributes.position;
+ for(let i=0;i<v.count;i++){
+   const x=v.getX(i),y=v.getY(i),z=v.getZ(i);
+   const torso=smooth(.99,1.15,z)*(1-smooth(1.38,1.54,z))*(1-smooth(.16,.23,Math.abs(x)));
+   const waist=smooth(.96,1.03,z)*(1-smooth(1.13,1.29,z));
+   const chest=smooth(1.13,1.34,z);
+   const fold=.004*waist*Math.sin(74*z+8*x+1.6*Math.sin(x*17+y*9));
+   v.setXYZ(i,x*(1+torso*(.052*chest-.038*waist)),y*(1+.07*torso*chest)+fold,z);
+ }
+ g.computeVertexNormals();g.computeBoundingSphere();fitted.set(source,g);
+ return g;
+}
+
+// Two-link leg solve in world space. Keep the bend plane of the sampled
+// knee and the boot's orientation. Clamp reach without stretching bones.
+function plantFoot(bones,side,target,weight){
+ if(weight<.001)return;
+ const hip=bones[side+'_thigh'],knee=bones[side+'_knee'],ankle=bones[side+'_ankle'];
+ const pos=b=>b.getWorldPosition(new THREE.Vector3());
+ const rot=b=>b.getWorldQuaternion(new THREE.Quaternion());
+ const h=pos(hip),k=pos(knee),a=pos(ankle),shoe=rot(ankle);
+ const upper=h.distanceTo(k),lower=k.distanceTo(a);
+ const axis=a.clone().lerp(target,weight).sub(h);
+ const reach=THREE.MathUtils.clamp(axis.length(),Math.abs(upper-lower)+.001,upper+lower-.001);
+ axis.normalize();
+ const along=(upper*upper-lower*lower+reach*reach)/(2*reach);
+ const bend=k.clone().sub(h);
+ bend.addScaledVector(axis,-bend.dot(axis));
+ if(bend.lengthSq()<1e-8)return;
+ const joint=h.clone().addScaledVector(axis,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,upper*upper-along*along)));
+ function aim(b,from,to){
+   const q=new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
+   b.quaternion.copy(rot(b.parent).invert().multiply(q).multiply(rot(b)));
+   b.updateMatrixWorld(true);
+ }
+ aim(hip,k.sub(h),joint.clone().sub(h));
+ aim(knee,pos(ankle).sub(joint),h.addScaledVector(axis,reach).sub(joint));
+ ankle.quaternion.copy(rot(knee).invert().multiply(shoe));
+ ankle.updateMatrixWorld(true);
+}
+
 function makeModel(assets,team,number){
  const owned=[];
  const model=clone(assets.template),group=new THREE.Group(),mixer=new THREE.AnimationMixer(model),actions=new Map(),bones={};
@@ -553,7 +599,12 @@ function makeModel(assets,team,number){
    if(!o.isMesh||!o.material)return;
    o.frustumCulled=false;
    const name=o.material.name;
-   if(name==='kit'){
+   if(name==='boot'){
+     const boot=o.material.clone();boot.roughness=.63;
+     boot.color.set(team==='coach'?'#252937':team==='keeper'?'#ffb347':['#f4f3e7','#87d5cc','#f59d68'][number%3]||'#f4f3e7');
+     owned.push(boot);o.material=boot;
+   }else if(name==='kit'){
+     o.geometry=matchFit(o.geometry);
      const m=o.material.clone();m.color.set('#ffffff');m.map=kitTexture(colors[team]||colors.red,keeperColor(team,colors),team==='keeper'?'#43a861':'#181d29','#af836e',number,null,team==='red',team!=='coach');
      m.roughness=.86;owned.push(m);o.material=m;
    }else if(name==='glove')o.visible=team==='keeper';
@@ -620,6 +671,19 @@ function makeModel(assets,team,number){
      bones.neck.rotateY(-turn*.47);
      bones.head.rotateY(-turn*.22);
    }
+   // Load the hips just before braking and stay on the forefoot while
+   // waiting for a return. Preserve the measured pose at ball contact.
+   const ready=(p.ready||0)*(1-overlay);
+   const brace=(p.brake||0)*(1-overlay);
+   const load=.043*ready+.065*brace;
+   if(load>0){
+     bones.middle.rotateX(.115*ready+.15*brace);
+     bones.neck.rotateX(-.07*ready);
+     for(const side of ['left','right']){
+       bones[side+'_elbow'].rotateX(-.26*ready);
+       bones[side+'_shoulder'].rotateY((side==='left'?1:-1)*.12*ready);
+     }
+   }
    if(p.guard){
      const u=p.guard*(1-overlay),reach=p.save||0;
      group.position.y-=u*(.058+.049*Math.abs(reach));
@@ -638,6 +702,18 @@ function makeModel(assets,team,number){
    group.position.x+=Math.cos(p.facing)*shift;
    group.position.z+=Math.sin(p.facing)*shift;
    group.updateMatrixWorld(true);
+   const anchor=side=>bones[side+'_ankle'].getWorldPosition(new THREE.Vector3());
+   if(load>.0001){
+     const left=anchor('left'),right=anchor('right');
+     group.position.y-=load;group.updateMatrixWorld(true);
+     plantFoot(bones,'left',left,1);plantFoot(bones,'right',right,1);
+   }
+   if(intent&&(intent.key==='pass'||intent.key==='passLeft')){
+     const dt=intent.since,side=intent.foot==='left'?'right':'left';
+     const w=smooth(-.21,-.117,dt)*(1-smooth(.09,.195,dt));
+     const target=new THREE.Vector3(side==='left'?.186:-.186,.089,.107);
+     plantFoot(bones,side,group.localToWorld(target),w);
+   }
    return {bones,group};
  }
  return {group,pose,bones,dispose(){mixer.stopAllAction();for(const m of owned)m.dispose();}};
