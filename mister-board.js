@@ -1774,7 +1774,7 @@ export function openBoard(host, db, profile, mark) {
     }
     const width=ctx.canvas.width,height=ctx.canvas.height, elevation=125/Math.hypot(125,72);
     const ratio=width/(ctx.canvas.clientWidth||width);
-    const displayScale=limit((15*ratio)/(21*px*72/Math.hypot(125,72)),1,3.2);
+    const displayScale=limit((20*ratio)/(21*px*72/Math.hypot(125,72)),1.15,3.8);
     for(const a of models){
       const sx=tr.a*a.x+tr.c*a.y+tr.e,sy=tr.b*a.x+tr.d*a.y+tr.f;
       a.x=(sx-width/2)/px;a.y=(sy-height/2)/(px*elevation);a.facing+=rot;a.displayScale=displayScale;
