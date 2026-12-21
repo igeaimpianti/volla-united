@@ -1,5 +1,6 @@
 import { buildWrittenExercise } from './mister-board-instructions.js?v=11';
-import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=9';
+import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=10';
+import { createTrainingStage, paintTrainingStage, stageBox } from './mister-board-stage3d.js?v=1';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
 
 // Coordinate del campo indipendenti dalla risoluzione. Tempo in millisecondi.
@@ -959,7 +960,8 @@ export function openBoard(host, db, profile, mark) {
  #categoryRecords .record .drill-thumb canvas{position:static;width:100%;height:auto;touch-action:auto}
  #categoryRecords .drill-video{grid-area:video;align-self:center}#categoryRecords .drill-add{grid-area:add;align-self:center}
  @media(max-width:480px){#categoryRecords .record,#categoryRecords .record.adding{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"thumb info" "thumb video"}#categoryRecords .record.adding{grid-template-areas:"thumb info" "thumb video" ". add"}#categoryRecords .record .drill-video,#categoryRecords .record .drill-add{justify-self:start;min-height:36px}}
- #savedPreview{width:min(97vw,900px)}#savedPreviewPhase{font-weight:750;line-height:1.45}#savedPreviewControls .bar{flex-wrap:wrap}#savedPreviewControls button,#savedPreviewSpeed{min-height:36px}#savedPreviewFocus{max-width:100%;width:100%;margin:4px 0}#savedPreviewFocus[hidden]{display:none}#savedPreviewField{position:static;width:100%;height:auto;max-height:58dvh;object-fit:contain;touch-action:auto;background:#182537;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
+ .replay-view{margin:6px 0;gap:4px}.replay-view button{min-height:33px;padding:4px 10px}.replay-view[hidden]{display:none}
+ #savedPreview{width:min(98vw,950px)}#savedPreviewPhase{font-weight:750;line-height:1.45}#savedPreviewControls .bar{flex-wrap:wrap}#savedPreviewControls button,#savedPreviewSpeed{min-height:36px}#savedPreviewFocus{max-width:100%;width:100%;margin:4px 0}#savedPreviewFocus[hidden]{display:none}#savedPreviewField{position:static;width:100%;height:auto;max-height:58dvh;object-fit:contain;touch-action:auto;background:#182537;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
  #archiveFilters,.exercise-save-meta{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin:12px 0}
  .standalone #session,.standalone .drill-row,.standalone [data-b=pdfSession],.standalone [data-b=duplicate]{display:none}
  #categoryRecords .record.editing-actions{grid-template-areas:"thumb info video" "thumb info edit"}
@@ -1025,7 +1027,7 @@ export function openBoard(host, db, profile, mark) {
  <p id="writtenStatus" role="status"></p><div id="writtenChoices" class="row" hidden></div><ol id="writtenPhases" hidden></ol>
  </details>
  <div class="work"><div class="card stage">
- <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}${B('figures','Sagome','active')}</div>
+ <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}${B('figures','Sagome','active')}${B('stage3dDraft','Vista 3D')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
  <div class="deck"><div id="legend"><span>Passaggio</span><span>Corsa</span><span>Guida palla</span></div><div id="currentStep"></div><div id="caption" class="note"></div>
  <div class="bar"><span class="clock" id="clock"></span><input aria-label="Posizione" type="range" min="0" step="1" id="time" class="grow"></div>
@@ -1097,6 +1099,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
  <p class="muted" id="savedPreviewMeta"></p>
  <p id="savedPreviewPhase" class="note"></p>
+ <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayZone','Zona 3D')}${B('replayFull','Campo 3D')}${B('replayBoard','Lavagna 2D')}</div>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
  <p class="muted" id="savedPreviewTechnique"></p>
  <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
@@ -1648,7 +1651,7 @@ export function openBoard(host, db, profile, mark) {
     btn('grid').classList.toggle('active', grid);
     btn('lines').classList.toggle('active', D().lines === 'full');
     $('#time').max = Math.ceil(plan.duration);
-    for (const b of [btn('play'), btn('cinema'), $('#time')]) b.disabled = !plan.duration || !!conflict;
+    for (const b of [btn('play'), btn('cinema'), btn('stage3dDraft'), $('#time')]) b.disabled = !plan.duration || !!conflict;
     background();
     draw();
     controls(true);
@@ -1732,7 +1735,7 @@ export function openBoard(host, db, profile, mark) {
     }
     return null;
   }
-  function athleteFrame(ctx,o,p,f,t,rot,all,touches){
+  function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
     const v=f?.visual.get(o.id), moment=actionMoment(f,o,t);
     const scale=PITCH_ATHLETE_SCALE;
     const {a,track,moving,entry=-Math.PI/2,exit=entry,goal=entry,phase=0,guard=0}=v||{};
@@ -1775,8 +1778,10 @@ export function openBoard(host, db, profile, mark) {
     const hop=(stationHop?.lift||0)*8.5*scale;
     const center=hop?{x:p.x-Math.sin(rot)*hop,y:p.y-Math.cos(rot)*hop}:p;
     const motion=moment?.mode==='ready'?(moment.action.controlSide?'control':moment.action.k):moment?.mode;
-    const tech={...moment,motion,coach:o.kind==='coach',keeper:o.kind==='keeper',guard:moment?0:guard,stationHop,scale};
-    const marks=drawAthlete(ctx,center,tone[o.kind],displayNumber(o,all),facing,gait,tech,moment?.pose.impact||0,rot);
+    const tech={...moment,motion,coach:o.kind==='coach',keeper:o.kind==='keeper',guard:moment?0:guard,stationHop,scale,
+      modelOnly:!!models,worldHop:hop};
+    const marks=drawAthlete(ctx,models?p:center,tone[o.kind],displayNumber(o,all),facing,gait,tech,moment?.pose.impact||0,rot);
+    if(models)models.push(marks);
     if(!touches||!moment||moment.serving)return;
     const air=['volley','bounce','header'].includes(moment.contact);
     if(air&&moment.mode!=='ready'&&!(f.startHeights.get(moment.ballId)>2))return;
@@ -1784,7 +1789,7 @@ export function openBoard(host, db, profile, mark) {
     if(!weight)return;
     const local=marks.touch, cs=Math.cos(rot),sn=Math.sin(rot);
     const candidate={weight,priority:moment.mode==='ready'?1:2,
-      x:center.x+(local.x*cs+local.y*sn)*scale,y:center.y+(-local.x*sn+local.y*cs)*scale};
+      ...((models)?{world:marks.touchWorld}:{x:center.x+(local.x*cs+local.y*sn)*scale,y:center.y+(-local.x*sn+local.y*cs)*scale})};
     if((touches.get(moment.ballId)?.priority||0)<=candidate.priority)touches.set(moment.ballId,candidate);
   }
   function groundRing(ctx,o,p){
@@ -2635,12 +2640,31 @@ export function openBoard(host, db, profile, mark) {
     const state=savedExercisePreview;
     if(!state)return;
     const {source,compiled,time}=state,ctx=savedCanvas.getContext('2d');
-    savedBackground(ctx,source,time>0&&figures);
     const frame=compiled.frames.find(f=>f.end>time)||compiled.frames.at(-1);
     const sampleFrame=time>0&&frame&&!frame.conflict?sample(frame,limit((time-frame.start)/frame.duration,0,1)):null;
     const positions=sampleFrame?.pos||compiled.initial, touches=new Map();
+    const t=frame?limit((time-frame.start)/frame.duration,0,1):0;
+    const picked=sampleFrame?previewMoment(frame,t,source.items,state.focus):null;
+    const view=state.view;
+    if(view!=='board'&&frame&&!frame.conflict){
+      const models=[];
+      for(const o of source.items)if(player(o)&&(!o.introduced||time>0))
+        athleteFrame(ctx,o,positions.get(o.id)||o,frame,t,0,source.items,touches,models);
+      if(!state.stage||state.stageView!==view){
+        const box=stageBox(source,compiled,view==='full');
+        state.stage=createTrainingStage(ctx.canvas.width,ctx.canvas.height,box,source.lines);
+        state.stageView=view;
+      }
+      const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
+      const balls=(sampleFrame?.balls||compiled.initialBalls).map(b=>{
+        const m=touches.get(b.id),w=m?.weight||0;
+        return {x:w?lerp(b.x,m.world[0],w):b.x,y:w?lerp(b.y,m.world[1],w):b.y,
+          z:Math.max(0,lerp((b.height||0)*PITCH_ATHLETE_SCALE,w?m.world[2]-1.35:0,w))};
+      });
+      paintTrainingStage(ctx,state.stage,{layout:source.lines,gear,actors:models,balls});
+    }else{
+    savedBackground(ctx,source,time>0&&figures);
     if(sampleFrame){
-      const t=limit((time-frame.start)/frame.duration,0,1);
       const active=new Set(frame.kicks.values());
       for(const [a,track] of frame.paths){
         if(!active.has(a)&&!travel(a.k))continue;
@@ -2660,7 +2684,6 @@ export function openBoard(host, db, profile, mark) {
         ctx.restore();
       }
     }
-    const picked=sampleFrame?previewMoment(frame,limit((time-frame.start)/frame.duration,0,1),source.items,state.focus):null;
     for(const o of source.items){
       if(o.kind==='ball'||player(o)||(time===0&&o.introduced))continue;
       const at=positions.get(o.id)||o;
@@ -2676,7 +2699,7 @@ export function openBoard(host, db, profile, mark) {
       else previewMarker(ctx,{...o,num:displayNumber(o,source.items)},at);
     }
     for(const ball of sampleFrame?.balls||compiled.initialBalls)raisedBall(ctx,ball,Math.PI/2,at=>previewMarker(ctx,{kind:'ball',scale:time>0&&figures ? .30 : 1},followFieldTouch(at,touches.get(ball.id))));
-    const t=frame?limit((time-frame.start)/frame.duration,0,1):0;
+    }
     const actors=frame?[...new Set(frame.s.actions.filter(a=>isPlayerGesture(frame,a,source.items)).map(a=>a.who))].map(id=>source.items.find(o=>o.id===id)):[];
     const focus=$('#savedPreviewFocus');
     if(state.focusFrame!==frame?.index){
@@ -2698,6 +2721,13 @@ export function openBoard(host, db, profile, mark) {
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
     btn('savedContact').disabled=!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
     $('#savedPreviewTime').value=String(Math.round(time));
+  }
+  function updateReplayView(){
+    const state=savedExercisePreview;
+    for(const [key,view] of [['replayZone','zone'],['replayFull','full'],['replayBoard','board']]){
+      const selected=state?.view===view,b=btn(key);
+      b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));
+    }
   }
   function pauseSavedPreview(){
     cancelAnimationFrame(savedPreviewRaf);savedPreviewRaf=0;
@@ -2738,7 +2768,7 @@ export function openBoard(host, db, profile, mark) {
     }
     drawSavedPreview();
   }
-  function openSavedPreview(source,parent,notify,entry=null){
+  function openSavedPreview(source,parent,notify,entry=null,initialView='board'){
     try{
       if(!Array.isArray(source?.items)||!Array.isArray(source?.steps)||source.items.length>90||source.steps.length>100)
         throw new Error('incompatible');
@@ -2752,9 +2782,11 @@ export function openBoard(host, db, profile, mark) {
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
-      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
+      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
-      btn('copySavedPreview').hidden=editingStandalone;
+      btn('copySavedPreview').hidden=editingStandalone||!parent;
+      $('#savedViews').hidden=!canPlay;
+      updateReplayView();
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
       $('#savedPreviewMeta').textContent=[material.category,Number.isFinite(material.minutes)?material.minutes+' min':'',descriptions.length?descriptions.length+' fasi':'Campo senza fasi'].filter(Boolean).join(' · ');
       $('#savedPreviewTime').max=Math.ceil(compiled.duration);$('#savedPreviewControls').hidden=!canPlay;
@@ -2774,7 +2806,7 @@ export function openBoard(host, db, profile, mark) {
   savedPreview.addEventListener('close',()=>{if(!savedPreview.open){pauseSavedPreview();savedExercisePreview=null;previewSprites.clear();}});
   function addFromSavedPreview(){
     const state=savedExercisePreview;
-    if(!state||!state.parent.open)return;
+    if(!state?.parent?.open)return;
     if(copySavedExercise(state.source,s=>{$('#savedPreviewError').textContent=s;},state.parent)){
       pauseSavedPreview();savedPreview.close();
       if(!D().title?.trim()||!D().category?.trim())$(D().title?.trim()?'#exerciseCategory':'#title').focus();
@@ -2896,7 +2928,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry);if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
+      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'zone':'board');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
@@ -3105,6 +3137,15 @@ export function openBoard(host, db, profile, mark) {
     if(k.startsWith('savedCategoryVideo:'))return exerciseFromCatalog(Number(k.split(':')[1]),true,true);
     if(k==='deleteSavedDrill')return deleteSavedDrill();
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
+    if(k==='stage3dDraft'){
+      pause();openSavedPreview(D(),null,status,null,'zone');
+      if(savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();
+      return;
+    }
+    if(['replayZone','replayFull','replayBoard'].includes(k)&&savedExercisePreview){
+      savedExercisePreview.view={replayZone:'zone',replayFull:'full',replayBoard:'board'}[k];
+      updateReplayView();return drawSavedPreview();
+    }
     if(k==='toggleSavedPreview')return playSavedPreview();
     if(k==='savedPrevPhase')return jumpSavedPreview(-1);
     if(k==='savedNextPhase')return jumpSavedPreview(1);

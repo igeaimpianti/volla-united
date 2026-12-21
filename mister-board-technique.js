@@ -181,7 +181,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const lean=run*3+station.load*2+set*2.7+(strikingPose*3.2+follow*3.6)*power-throwArm*2+Math.max(header,lift)*4-prepare*4;
   const jump=headed?lift*9:0;
   const bob=(1-Math.cos(phase*2))*1.18*run+jump-prepare*(headed?4.6:1.7)-set*2.6-station.load*2.7;
-  const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*(detailed?.40:.72)-z});
+  const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*(detailed?.40:.72)-z,local:[side,forward,z]});
   const segment=(a,b,c,w)=>{
     ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();
     ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
@@ -194,10 +194,6 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     for(const v of pts.slice(1))ctx.lineTo(v.x,v.y);ctx.closePath();ctx.fill();
   };
   const shirtColor=tech?.coach?'#6c63c7':color, shorts=tech?.coach?'#26263e':'#19232c';
-  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(-rot);
-  ctx.scale(tech?.scale||1,tech?.scale||1);
-  oval({x:4+jump*.35,y:3},15+jump*.22,5.2,'#070e1a50',-.18);
-  oval({x:1,y:1},8.5,3.8,'#070c1870');
   const legs=[-1,1].map(side=>{
     const swing=side*Math.sin(phase), recovery=Math.max(0,side*Math.cos(phase))*run;
     const runningFoot=gait?.feet?.[side];
@@ -229,6 +225,22 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     const {joint,end}=limbJoint(root,hand,[side*.81,-1,-.28],6.35,6.8);
     return {depth:sy*side*5.45+fy*lean,shoulder:pt(...root),elbow:pt(...joint),hand:pt(...end)};
   }).sort((a,b)=>a.depth-b.depth);
+  if(tech?.modelOnly){
+    const scale=tech.scale||1, cos=Math.cos(facing), sin=Math.sin(facing), hop=tech.worldHop||0;
+    const world=({local:[u,v,z]})=>[p.x+(-sin*u+cos*v)*scale,p.y+(cos*u+sin*v)*scale,Math.max(0,z*scale+hop)];
+    const pelvis=world(pt(shift+bank*.35,lean*.14,18.3+bob));
+    const chest=world(pt(shift*.65+bank,lean,27.3+bob));
+    const head=world(pt(shift*.65+bank,lean+1.1+Math.max(lift,header)*4.3,33.8+bob-header*1.5));
+    const modelLegs=legs.map(l=>({side:l.side,hip:world(l.hip),knee:world(l.knee),foot:world(l.foot),toe:world(l.toe)}));
+    const modelArms=arms.map(a=>({shoulder:world(a.shoulder),elbow:world(a.elbow),hand:world(a.hand)}));
+    const leg=modelLegs.find(l=>l.side===active), glove=modelArms.find(a=>a.hand[2]===Math.max(...modelArms.map(a=>a.hand[2])));
+    const touchWorld=tech.serving?glove.hand:headed?[head[0]+cos*1.5*scale,head[1]+sin*1.5*scale,head[2]+scale]:leg.foot.map((v,i)=>(v+leg.toe[i])*.5);
+    return {p,pelvis,chest,head,legs:modelLegs,arms:modelArms,skin,skinLight,hair,shirtColor,shorts,number,keeper,facing,scale,touchWorld};
+  }
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(-rot);
+  ctx.scale(tech?.scale||1,tech?.scale||1);
+  oval({x:4+jump*.35,y:3},15+jump*.22,5.2,'#070e1a50',-.18);
+  oval({x:1,y:1},8.5,3.8,'#070c1870');
   const arm=({shoulder,elbow,hand})=>{
     segment(shoulder,elbow,keeper?shirtColor:skin,2.95);
     segment(shoulder,{x:shoulder.x+(elbow.x-shoulder.x)*.50,y:shoulder.y+(elbow.y-shoulder.y)*.50},shirtColor,4.35);
