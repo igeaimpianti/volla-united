@@ -1096,7 +1096,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="row drill-actions">${B('addMenu', '＋ Esercizio', 'small active')}${B('openOrder','Riordina','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
  </div>
  <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
- <label>Indicazioni per il mister<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
+ <label>Spiegazione dell’esercizio (anche nel PDF)<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
  <div class="bar">${B('openExerciseSave', 'Salva esercizio','primary')}${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}</div></details></div>
  <datalist id="squadCategories"></datalist>
  <datalist id="exerciseCategories"></datalist>
@@ -1803,7 +1803,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=8');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=9');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -2556,16 +2556,20 @@ export function openBoard(host, db, profile, mark) {
     pause();lock(true);status('Preparazione del PDF…');
     try{
       const payload={whole,session:{title:doc.title,category:doc.category,day:doc.day},exercises:indices.map(i=>{
-        const d=doc.drills[i], first=compile(d).frames.find(f=>f.paths.size);
+        const d=doc.drills[i], frames=compile(d).frames, seen=new Set();
         const title=d.title.trim(),category=d.category.trim(),notes=d.notes;
         return {title,category,notes,minutes:limit(Math.round(Number(d.minutes)||10),1,180),
           items:d.items.filter(o=>!o.introduced).map(o=>({kind:o.kind,label:names[o.kind],num:displayNumber(o,d.items),x:o.x,y:o.y,angle:o.angle,scale:o.scale})),
-          paths:first?[...first.paths].map(([a,l])=>{
+          paths:frames.flatMap(f=>[...f.paths]).filter(([a,l])=>{
+            const key=[a.k,!!a.duelStop,...Array.from({length:13},(_,j)=>l.at(j/12)).flatMap(p=>[Math.round(p.x),Math.round(p.y)])].join("|");
+            if(seen.has(key))return false;
+            seen.add(key);return true;
+          }).map(([a,l])=>{
             // Draw the same route as the animation, with points close enough
             // to trace each side of the obstacles at A4 scale.
             const count=Math.max(16,Math.min(256,Math.ceil(l.length/3)));
             return {kind:a.duelStop?'recover':a.k,points:Array.from({length:count+1},(_,j)=>l.at(j/count))};
-          }):[]
+          })
         };
       })};
       const {makeCoachPdf}=await import('./mister-board-pdf.js?v=3');
@@ -2851,6 +2855,14 @@ export function openBoard(host, db, profile, mark) {
       const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
       const live=sampleFrame||sample(frame,t);
       art=animatePractice(replayFor(compiled,source.items),frame,t,models,live.balls,live.pos,view,state.reviewFocus||state.focus,state.orbit||0,sample);
+      if(view==='detail'&&art.lens&&art.event&&state.closeAt===art.event.at&&!art.event.missing){
+        const e=art.event,hit=e.point;
+        const u=limit(1-Math.abs(time-e.at)/235),zoom=u*u*(3-2*u);
+        art.lens.x+=(hit.x-art.lens.x)*zoom;
+        art.lens.y+=(hit.y-art.lens.y)*zoom;
+        art.lens.close=zoom;
+        art.lens.contactHeight=hit.height+1.4;
+      }
       ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
       try{
         humanEngine.draw({width:ctx.canvas.width,height:ctx.canvas.height,box:state.box,layout:source.lines,gear,...art},ctx);
@@ -2933,7 +2945,7 @@ export function openBoard(host, db, profile, mark) {
   }
   function pauseSavedPreview(){
     cancelAnimationFrame(savedPreviewRaf);savedPreviewRaf=0;
-    if(savedExercisePreview){savedExercisePreview.stopAt=null;savedExercisePreview.reviewFocus='';}
+    if(savedExercisePreview){savedExercisePreview.closeAt=null;savedExercisePreview.stopAt=null;savedExercisePreview.reviewFocus='';}
     btn('toggleSavedPreview').textContent='Avvia animazione';
   }
   function playSavedPreview(){
@@ -2948,7 +2960,9 @@ export function openBoard(host, db, profile, mark) {
       if(humanState==='loading'&&state.view!=='board'){
         savedPreviewClock=now;savedPreviewRaf=requestAnimationFrame(tick);return;
       }
-      state.time=Math.min(state.stopAt||state.compiled.duration,savedPreviewStart+(now-savedPreviewClock)*state.speed);
+      const elapsed=Math.max(0,now-savedPreviewClock);
+      const hold=state.stopAt&&state.closeAt!=null?limit(elapsed-(state.closeAt-savedPreviewStart)/state.speed,0,1200):0;
+      state.time=Math.min(state.stopAt||state.compiled.duration,hold>0&&hold<1200?state.closeAt:savedPreviewStart+(elapsed-hold)*state.speed);
       drawSavedPreview();
       if(state.time<(state.stopAt||state.compiled.duration))savedPreviewRaf=requestAnimationFrame(tick);
       else pauseSavedPreview();
@@ -2967,7 +2981,7 @@ export function openBoard(host, db, profile, mark) {
       if(!event)return;
       pauseSavedPreview();
       state.view='detail';updateReplayView();
-      state.time=event.at;
+      state.time=event.at;state.closeAt=event.at;
       if(kind==='review'){
         const list=replay.byPlayer.get(event.who),i=list.indexOf(event);
         state.reviewFocus=event.who;
