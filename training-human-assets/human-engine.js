@@ -615,7 +615,7 @@ function skipArm(group,bones,leg,drive,w){
  aim(elbow,new THREE.Vector3(-side*.035,-.095,-1),-side*.16,Math.sin(bend),Math.cos(bend));
 }
 // Four distinct landings. Hold each support foot in pitch coordinates
-// until its next lift, including a short double support inside the hoop.
+// until its next lift, with a short flight between successive contacts.
 function ringPose(group,bones,p){
  const {entry,ring,end}=p.ringSteps,t=p.ringTime;
  const front=Math.atan2(end.y-ring.y,end.x-ring.x)+p.skipTurn;
@@ -625,31 +625,34 @@ function ringPose(group,bones,p){
  const foot=(at,side,width)=>point(at.x,at.y,0).addScaledVector(left,side*width);
  const feet=[];
  for(const side of [1,-1]){
-   const delay=side===lead?0:.235;
-   const enter=smooth(.025+delay,.232+delay,t);
-   const exit=smooth(.535+delay,.742+delay,t);
-   const lift=Math.sin(Math.PI*enter)+Math.sin(Math.PI*exit);
+   const delay=side===lead?0:.23;
+   const enter=smooth(delay,.28+delay,t);
+   const exit=smooth(.46+delay,.74+delay,t);
+   const swing=offset=>Math.sin(Math.PI*THREE.MathUtils.clamp((t-delay-offset)/.28,0,1))**1.45;
+   const lift=swing(0)+swing(.46);
    const pos=foot(entry,side,.19).lerp(foot(ring,side,.145),enter).lerp(foot(end,side,.19),exit);
    feet.push({side,pos,lift});
  }
  // Move the pelvis toward the supporting leg during a single-foot stance.
  const beat=feet[0].lift-feet[1].lift;
- const center=feet[0].pos.clone().lerp(feet[1].pos,.5+.085*beat);
+ const center=feet[0].pos.clone().lerp(feet[1].pos,.5+.035*beat);
  const blend=smooth(0,.085,t)*(1-smooth(.92,1,t));
  const wide=smooth(.32,1.08,feet[0].pos.distanceTo(feet[1].pos));
  group.position.x=center.x;group.position.z=center.z;
- group.position.y-=blend*(.045+.096*wide);
+ // Compress on contact and spring up as the support leg extends.
+ const bounce=Math.cos(2*Math.PI*(t-.025)/.23);
+ group.position.y+=blend*(.034*bounce-.046-.073*wide);
  bones.middle.rotateZ(.048*beat*blend);
  bones.middle.rotateX(.075*blend);
  group.updateMatrixWorld(true);
  for(const {side,pos,lift} of feet){
    const leg=side===1?'left':'right';
-   const ankle=pos.clone().addScaledVector(forward,.255*lift-.048);
-   ankle.y=.092+.385*lift;
+   const ankle=pos.clone().addScaledVector(forward,.31*lift-.048);
+   ankle.y=.092+.43*lift;
    const knee=center.clone().addScaledVector(left,side*.17).addScaledVector(forward,.59);
    knee.y=.93;
    plantFoot(bones,leg,ankle,blend,knee);
-   skipArm(group,bones,leg,side*beat*(p.oppositeArms===false?1:-1),blend);
+   skipArm(group,bones,leg,side*Math.sin(Math.PI*beat*.5)*(p.oppositeArms===false?1:-1),blend);
  }
  group.updateMatrixWorld(true);
 }

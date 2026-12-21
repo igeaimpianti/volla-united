@@ -658,7 +658,7 @@ export function compile(d) {
       500,
       ...s.actions.map(
         (a) =>
-          paths.get(a).ringSteps?1550:(paths.get(a).length * 1000) /
+          paths.get(a).ringSteps?920:(paths.get(a).length * 1000) /
           (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, backwardSlalom: 29, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:42 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
@@ -1946,7 +1946,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=16');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=17');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
