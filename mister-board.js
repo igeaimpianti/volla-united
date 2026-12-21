@@ -13,7 +13,7 @@ const actorKinds = ['red', 'blue', 'green', 'yellow', 'white', 'purple','orange'
 const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'hurdleHigh', 'mannequin', 'rebound', 'mat', 'target', 'groundPole','bench','flag'];
 const player = (o) => o && actorKinds.includes(o.kind);
 const numberedGear = (o) => o && (gearKinds.includes(o.kind) || o.kind === 'ball');
-const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle', 'hurdleHigh', 'groundPole'], hurdleShuffle: ['hurdle','hurdleHigh'] };
+const stationTypes = { slalom: ['cone', 'disc', 'pole'], backwardSlalom: ['pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle', 'hurdleHigh', 'groundPole'], hurdleShuffle: ['hurdle','hurdleHigh'] };
 function displayNumber(o, items) {
   if (Number.isInteger(o.num) && o.num > 0) return o.num;
   const same = items.filter(q => q.kind === o.kind);
@@ -27,8 +27,8 @@ function displayNumber(o, items) {
   }
   return 1;
 }
-const isSlalom=k=>k==='slalom'||k==='weaveBall';
-const stationKind = { slalom: 'cone', weaveBall: 'cone', skip: 'ladder', hops: 'ring', hurdleShuffle:'hurdle' };
+const isSlalom=k=>k==='slalom'||k==='weaveBall'||k==='backwardSlalom';
+const stationKind = { slalom: 'cone', backwardSlalom: 'pole', weaveBall: 'cone', skip: 'ladder', hops: 'ring', hurdleShuffle:'hurdle' };
 const moves = ['run','skipFront','skipSide', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
   dribbles = (k) => k === 'carry' || k === 'weaveBall',
   withBall = (k) => dribbles(k) || k === 'pass' || k === 'shot',
@@ -58,6 +58,7 @@ const names = {
   mat: 'Tappetino',
   bench:'Panca',flag:'Bandierina',target:'Bersaglio',
   slalom: 'Slalom',
+  backwardSlalom: 'Slalom all’indietro',
   weaveBall: 'Slalom con palla',
   skip: 'Skip scaletta',skipFront:'Skip frontale',skipSide:'Skip laterale',
   hops: 'Salti nei cerchi',
@@ -75,7 +76,7 @@ const tone = {
   purple:'#c98bff',orange:'#ff9c40',white:'#e9f2f7',
   coach: '#9b7bff',
   keeper: '#ffd349',
-  slalom: '#ffffff',
+  slalom: '#ffffff', backwardSlalom: '#ffffff',
   weaveBall: '#ffdb57',
   skip: '#ffffff',skipFront:'#ffffff',skipSide:'#ffffff',
   hops: '#ffffff', hurdleShuffle: '#ffffff',
@@ -246,7 +247,7 @@ function buildDefensiveStop({attacker,defender,positions,fieldGoal,ballId}){
   ];
 }
 function joinSpeed(a, b) {
-  if (!a || !b || dist(a.b, b.a) > 0.01) return 0;
+  if (!a || !b || !!a.backwards !== !!b.backwards || dist(a.b, b.a) > 0.01) return 0;
   const p = a.at(0.96),
     q = b.at(0.04);
   const dot =
@@ -286,7 +287,7 @@ function stationTargets(items, kind, start, last) {
         y = o.y - start.y;
       return { o, along: (x * dx + y * dy) / length, side: Math.abs(x * dy - y * dx) / length };
     })
-    .filter((v) => v.o === last || (v.along > 1 && v.along < length && v.side < 48))
+    .filter((v) => v.o === last || (v.along > 1 && v.along < length && v.side < (kind==='backwardSlalom'?28:48)))
     .sort((a, b) => a.along - b.along)
     .map((v) => v.o.id);
 }
@@ -305,6 +306,7 @@ function exerciseRoute(action, start, objects) {
   };
   const shift = (o, v, n) => ({ x: o.x + v.x * n, y: o.y + v.y * n });
   let slalomAxis, shuffleFacing, shuffleSpans;
+  const backwards=action.k==='backwardSlalom';
   if (action.k === 'hurdleShuffle' && stations.length>1) {
     const first=stations[0],last=stations.at(-1),v=axis(first,last),side={x:-v.y,y:v.x};
     const clearance=Math.max(22,...stations.map(o=>25*(o.scale||1)+6));
@@ -333,11 +335,15 @@ function exerciseRoute(action, start, objects) {
   } else if (action.k === 'hops') {
     for (const o of stations) knot(o, true);
   } else {
-    const v = axis(start, stations.at(-1)),
+    const v = axis(backwards&&stations.length>1?stations[0]:start, stations.at(-1)),
       side = { x: -v.y, y: v.x };
     slalomAxis=v;
     const direction=action.startSide==='left'?-1:1;
-    stations.forEach((o, i) => knot(shift(o, side, direction * (i % 2 ? -1 : 1) * (28 + 16 * (o.scale || 1))), true));
+    stations.forEach((o, i) => {
+      // Keep the runner within about one metre of each pole, in their own lane.
+      const offset=backwards?limit(10+4*(o.scale||1),11,18):28+16*(o.scale||1);
+      knot(shift(o,side,direction*(i%2?-1:1)*offset),true);
+    });
     knot(shift(stations.at(-1), v, 48));
   }
   const pts = [start],
@@ -351,7 +357,7 @@ function exerciseRoute(action, start, objects) {
     for (let j = 1; j <= 16; j++) {
       const t = j / 16;
       const coord = (k) =>
-        !['slalom', 'weaveBall'].includes(action.k)
+        !isSlalom(action.k)
           ? lerp(b[k], c[k], t)
           : 0.5 *
             (2 * b[k] +
@@ -378,7 +384,7 @@ function exerciseRoute(action, start, objects) {
     a: start,
     b: pts.at(-1),
     length,
-    beats,shuffleFacing,
+    beats,shuffleFacing,backwards,
     shuffleSpans:shuffleSpans?.map(([a,b,side])=>[atKnot[a]/length,atKnot[b]/length,side]),
     at(t) {
       const distance = limit(t, 0, 1) * length;
@@ -425,7 +431,7 @@ function stepCycles(track,action,duration,initial){
   for(let i=1;i<=32;i++){
     const at=travelAt(i/32,track),metres=(at-prev)*track.length*.083;
     const pace=metres*32000/duration;
-    const stride=track.skipMode?1.43:dribbles(action.k)?3.24:2.25+1.03*smoothMotion((pace-3)/4);
+    const stride=track.backwards?1.55:track.skipMode?1.43:dribbles(action.k)?3.24:2.25+1.03*smoothMotion((pace-3)/4);
     phases.push(phases[i-1]+metres/stride);
     prev=at;
   }
@@ -462,8 +468,10 @@ function stitchActors(frames,items,layout){
         track.skipTurn=track.skipMode==='front'?0:Math.cos(aim-normal)>=0?Math.PI/2:-Math.PI/2;
         exit=trackFacing(track,1,goal)+track.skipTurn;
       }else if(moving&&nextTrack?.skipCoach)exit=goal;
+      if(nextTrack?.backwards)exit=trackFacing(nextTrack,0,exit)+Math.PI;
+      if(track?.backwards)exit=trackFacing(track,1,exit)+Math.PI;
       if(Number.isFinite(track?.shuffleFacing))exit=track.shuffleFacing;
-      const entry=previous?.exit??(track?.shuffleFacing??(a?.controlSide||incoming?receive:goal+(track?.skipTurn||0)));
+      const entry=previous?.exit??(track?.shuffleFacing??(track?.backwards?goal+Math.PI:a?.controlSide||incoming?receive:goal+(track?.skipTurn||0)));
       const phase=previous?.distance||0;
       const previousTrack=previous?.moving&&track?.start>0?previous.track:null;
       const followingTrack=moving&&track.end>0&&nextTrack&&travel(nextAction?.k)?nextTrack:null;
@@ -502,6 +510,7 @@ function motionAt(o,f,t){
   let facing;
   if(moving){
     facing=track.shuffleFacing??(trackFacing(track,q,entry)+(track.skipTurn||0));
+    if(track.backwards)facing+=Math.PI;
     if(t<.27)facing=turnBetween(entry,facing,t/.27);
     if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
   }else if(track&&moment?.release>0){
@@ -525,7 +534,7 @@ export function humanPlayer(o,p,f,t,all){
   const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
   const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
-    shuffle:!!shuffle,skipMode:shuffle?'side':track?.skipMode,
+    shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:shuffle?'side':track?.skipMode,
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
     cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
 }
@@ -593,7 +602,7 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           (paths.get(a).length * 1000) /
-          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:52 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, backwardSlalom: 43, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:52 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
@@ -1386,7 +1395,7 @@ export function openBoard(host, db, profile, mark) {
       label(a.who) +
       ' · ' +
       {
-        slalom: 'slalom tra i coni',
+        slalom: 'slalom tra i coni', backwardSlalom:'slalom all’indietro tra le aste',
         weaveBall: 'guida la palla tra i coni',
         skip: 'skip sulla scaletta',skipFront:'skip frontale',skipSide:'skip laterale',
         hops: 'salta nei cerchi',hurdleShuffle:'saltelli laterali tra gli over',
@@ -1711,7 +1720,7 @@ export function openBoard(host, db, profile, mark) {
       'ball',
       'run',
       'pass',
-      'slalom',
+      'slalom','backwardSlalom',
       'skipFront','skipSide','skip',
       'hops','hurdleShuffle',
       'carry',
@@ -1742,6 +1751,7 @@ export function openBoard(host, db, profile, mark) {
             ' → ' +
             ({
               slalom: 'tocca l’ultimo cono della fila.',
+              backwardSlalom: 'tocca l’ultima asta verticale della fila.',
               weaveBall: 'tocca l’ultimo cono da superare con la palla.',
               skip: 'tocca la scaletta.',
               hops: 'tocca l’ultimo cerchio della fila.',
@@ -1842,7 +1852,7 @@ export function openBoard(host, db, profile, mark) {
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    c.setLineDash(['run','skipSide','skipFront','slalom', 'skip', 'hops','hurdleShuffle'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
+    c.setLineDash(['run','skipSide','skipFront','slalom','backwardSlalom', 'skip', 'hops','hurdleShuffle'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
     c.lineWidth = active ? 6 : 4;
     c.strokeStyle = color;
     c.beginPath();
@@ -1879,7 +1889,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=12');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=13');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -1987,7 +1997,7 @@ export function openBoard(host, db, profile, mark) {
   function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
     if(models){models.push(humanPlayer(o,p,f,t,all));return;}
     const {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop}=motionAt(o,f,t);
-    const step=track?.skipMode?8.5:RUN_STEP;
+    const step=track?.backwards||track?.skipMode?8.5:RUN_STEP;
     const intensity=smoothMotion(speed/46)*(moment?.mode==='control'?1-moment.pose.impact:1);
     let gait=null;
     if(moving&&a.k!=='hops'){
@@ -2000,7 +2010,7 @@ export function openBoard(host, db, profile, mark) {
         if(along<0&&v.previousTrack){lane=v.previousTrack;along+=lane.length;}
         else if(along>track.length&&v.followingTrack){lane=v.followingTrack;along-=track.length;}
         const u=limit(along/(lane.length||1),0,1),point=lane.at(u);
-        const angle=trackFacing(lane,u,facing),excess=along-u*lane.length,lateral=side*2.25;
+        const angle=trackFacing(lane,u,facing),excess=along-u*lane.length,lateral=side*2.25*(track.backwards?-1:1);
         const x=point.x+Math.cos(angle)*excess-Math.sin(angle)*lateral-p.x;
         const y=point.y+Math.sin(angle)*excess+Math.cos(angle)*lateral-p.y;
         feet[side]={forward:(x*direction+y*sin)/scale,side:(-x*sin+y*direction)/scale,height:foot.height/scale};
@@ -2365,6 +2375,8 @@ export function openBoard(host, db, profile, mark) {
       if (!last || dist(p, last) > Math.max(45, (last.kind === 'ladder' ? 65 : 32) * (last.scale || 1)))
         return hint('Tocca un attrezzo: ' + names[stationKind[k]] + '.');
       stations = stationTargets(D().items, k, src.get(start), last);
+      if(k==='backwardSlalom'&&stations.length<2)
+        return hint('Metti almeno due aste in fila. Poi tocca l’ultima.');
       if(k==='hurdleShuffle'&&stations.length<2)
         return hint('Metti almeno due over allineati. Poi tocca l’ultimo della fila.');
     }

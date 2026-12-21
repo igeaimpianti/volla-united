@@ -710,8 +710,10 @@ function makeModel(assets,team,number){
    }
    const speed=p.speed||0,stride=p.skipMode?0:smooth(.05,4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
-   const phase=((p.cycles??0)+.2)%1;
-   const mix=p.carry?1:smooth(3.1,6.35,speed);
+   const cycle=((p.cycles??0)+.2)%1;
+   // Reverse the running footfall, while body yaw points back down the lane.
+   const phase=p.backwards?(1-cycle)%1:cycle;
+   const mix=p.backwards?0:p.carry?1:smooth(3.1,6.35,speed);
    drive.enabled=jog.enabled=true;
    drive.time=phase*assets.motion[run].clip.duration;
    jog.time=phase*assets.motion.jog.clip.duration;
