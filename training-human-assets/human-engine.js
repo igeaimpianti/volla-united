@@ -598,7 +598,7 @@ function strikePose(group,bones,e){
  shoe.updateMatrixWorld(true);
 }
 // Aim each arm in the player's frame, retaining the sampled shoulder roll.
-function skipArm(group,bones,leg,drive,w){
+function skipArm(group,bones,leg,drive,w,lag=0){
  const shoulder=bones[leg+'_shoulder'],elbow=bones[leg+'_elbow'];
  const side=leg==='left'?1:-1;
  function aim(bone,axis,x,y,z){
@@ -611,8 +611,24 @@ function skipArm(group,bones,leg,drive,w){
  }
  const angle=.07+.85*drive;
  aim(shoulder,elbow.position.clone(),side*.19,-Math.cos(angle),Math.sin(angle));
- const bend=.50+.72*drive;
+ const bend=.50+.72*drive+.12*lag;
  aim(elbow,new THREE.Vector3(-side*.035,-.095,-1),-side*.16,Math.sin(bend),Math.cos(bend));
+}
+// Pelvis follows the free leg. Counter-rotate the chest before solving the feet.
+function balanceStride(bones,beat,w,lean=0){
+ bones.body.rotateY(-.066*beat*w);
+ bones.body.rotateZ(.032*beat*w);
+ bones.middle.rotateY(.158*beat*w);
+ bones.middle.rotateZ((-.063*beat+lean)*w);
+ bones.neck.rotateX(-.048*w);
+}
+// Keep the toe slightly down on recovery, then draw it up before contact.
+function recoverBoot(group,bones,leg,pitch,w){
+ const ankle=bones[leg+'_ankle'];
+ const axis=new THREE.Vector3(1,0,0).applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion()))
+   .applyQuaternion(ankle.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+ ankle.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,pitch*w));
+ ankle.updateMatrixWorld(true);
 }
 // Four distinct landings. Hold each support foot in pitch coordinates
 // until its next lift, with a short flight between successive contacts.
@@ -630,35 +646,43 @@ function ringPose(group,bones,p){
    const exit=smooth(.46+delay,.74+delay,t);
    const swing=offset=>Math.sin(Math.PI*THREE.MathUtils.clamp((t-delay-offset)/.28,0,1))**1.45;
    const lift=swing(0)+swing(.46);
-   const pos=foot(entry,side,.19).lerp(foot(ring,side,.145),enter).lerp(foot(end,side,.19),exit);
-   feet.push({side,pos,lift});
+   const pos=foot(entry,side,.136).lerp(foot(ring,side,.145),enter).lerp(foot(end,side,.136),exit);
+   feet.push({side,pos,lift,pitch:lift*(.29-.48*(enter+exit-(t>=delay+.46?1:0)))});
  }
- // Move the pelvis toward the supporting leg during a single-foot stance.
- const beat=feet[0].lift-feet[1].lift;
- const center=feet[0].pos.clone().lerp(feet[1].pos,.5+.035*beat);
+ 
+
+ // Start the weight transfer before touchdown. Avoid stopping at each footfall.
+ const center=point(entry.x,entry.y,0).lerp(point(ring.x,ring.y,0),smooth(0,.55,t))
+   .lerp(point(end.x,end.y,0),smooth(.45,1,t));
+ const rhythm=Math.PI*(t-.025)/.23;
+ const drive=lead*Math.sin(rhythm);
+ const lag=lead*Math.cos(rhythm);
  const blend=smooth(0,.085,t)*(1-smooth(.92,1,t));
  const wide=smooth(.32,1.08,feet[0].pos.distanceTo(feet[1].pos));
  group.position.x=center.x;group.position.z=center.z;
  // Compress on contact and spring up as the support leg extends.
  const bounce=Math.cos(2*Math.PI*(t-.025)/.23);
  group.position.y+=blend*(.034*bounce-.046-.073*wide);
- bones.middle.rotateZ(.048*beat*blend);
+ balanceStride(bones,drive,blend,lead*.085*(2*t-1));
  bones.middle.rotateX(.075*blend);
  group.updateMatrixWorld(true);
- for(const {side,pos,lift} of feet){
+ for(const {side,pos,lift,pitch} of feet){
    const leg=side===1?'left':'right';
    const ankle=pos.clone().addScaledVector(forward,.31*lift-.048);
    ankle.y=.092+.43*lift;
    const knee=center.clone().addScaledVector(left,side*.17).addScaledVector(forward,.59);
    knee.y=.93;
    plantFoot(bones,leg,ankle,blend,knee);
-   skipArm(group,bones,leg,side*Math.sin(Math.PI*beat*.5)*(p.oppositeArms===false?1:-1),blend);
+   skipArm(group,bones,leg,side*drive*(p.oppositeArms===false?1:-1),blend,side*lag);
+   recoverBoot(group,bones,leg,pitch,blend);
  }
  group.updateMatrixWorld(true);
 }
 function skipPose(group,bones,p,w){
  const lateral=p.skipMode==='side',dir=Math.sign(p.skipTurn||0);
  const phase=(p.cycles||0)*2*Math.PI;
+ balanceStride(bones,Math.cos(phase),w);
+ bones.middle.rotateX(.065*w);
  group.position.y+=w*(.024*Math.cos(2*phase)-.075);
  group.updateMatrixWorld(true);
  for(const leg of ['left','right']){
@@ -669,7 +693,8 @@ function skipPose(group,bones,p,w){
    const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(p.shuffle?.21:lateral?.415:.45),z));
    const pole=group.localToWorld(new THREE.Vector3(x,.92,.6));
    plantFoot(bones,leg,target,w,pole);
-   skipArm(group,bones,leg,p.oppositeArms===false?beat:-beat,w);
+   skipArm(group,bones,leg,p.oppositeArms===false?beat:-beat,w,-sweep);
+   recoverBoot(group,bones,leg,raise*(.09-.28*sweep),w);
  }
  group.updateMatrixWorld(true);
 }
@@ -681,7 +706,7 @@ function backwardPose(group,bones,p,w){
  // independently of the pelvis; only the recovering foot changes its anchor.
  group.position.y-=w*(.07+.028*beat*beat);
  bones.middle.rotateX(w*.12);
- bones.middle.rotateZ(w*.055*beat);
+ balanceStride(bones,beat,.72*w);
  group.updateMatrixWorld(true);
  for(const leg of ['left','right']){
    const side=leg==='left'?1:-1,f=feet[leg];
@@ -821,6 +846,13 @@ function makeModel(assets,team,number){
    }
    // Use local rotations relative to each sampled pose, never accumulate on seek.
    const rest=(1-stride)*(1-overlay);
+   // Subtle shoulder follow-through on runs, keeping the sampled leg motion.
+   const runWeight=stride*(1-overlay)*(p.carry?.4:1);
+   if(runWeight){
+     const split=bones.left_thigh.rotation.x-bones.right_thigh.rotation.x;
+     bones.middle.rotateY(.042*Math.tanh(split)*runWeight);
+     bones.middle.rotateX(.036*runWeight);
+   }
    const breath=Math.sin((p.clock||0)*2.65+number*2.7);
    bones.middle.rotateX(rest*(.049+.012*breath));
    bones.middle.rotateZ(rest*.032*Math.sin((p.clock||0)*1.8+number));
@@ -877,7 +909,7 @@ function makeModel(assets,team,number){
    if(gaze||stride||p.skipMode||p.backSteps){
      const head=bones.head,world=head.getWorldQuaternion(new THREE.Quaternion());
      const up=new THREE.Vector3(0,1,0);
-     const level=group.getWorldQuaternion(new THREE.Quaternion())
+     const level=new THREE.Quaternion().setFromAxisAngle(up,group.rotation.y)
        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.34));
      world.slerp(level,(p.backSteps?.85:p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
      world.premultiply(new THREE.Quaternion().setFromAxisAngle(up,-gaze));
