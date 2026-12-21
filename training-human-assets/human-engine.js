@@ -631,6 +631,26 @@ function skipPose(group,bones,p,w){
  }
  group.updateMatrixWorld(true);
 }
+function backwardPose(group,bones,p,w){
+ const stride=p.backSteps;
+ if(!stride||w<.001)return;
+ const {feet,beat}=stride;
+ // Soft knees and an upright torso. Each stance ankle is pinned to the turf
+ // independently of the pelvis; only the recovering foot changes its anchor.
+ group.position.y-=w*(.07+.028*beat*beat);
+ bones.middle.rotateX(w*.12);
+ bones.middle.rotateZ(w*.055*beat);
+ group.updateMatrixWorld(true);
+ for(const leg of ['left','right']){
+   const side=leg==='left'?1:-1,f=feet[leg];
+   const target=point(f.x,f.y);
+   target.y=.09+f.lift*UNIT;
+   const pole=group.localToWorld(new THREE.Vector3(side*.22,.80,.62));
+   plantFoot(bones,leg,target,w,pole);
+   skipArm(group,bones,leg,.22+side*beat*.21,w*.86);
+ }
+ group.updateMatrixWorld(true);
+}
 function landingPose(group,bones,l,w){
  if(w<.001)return;
  const load=l.load||0,air=l.flight||0;
@@ -735,12 +755,10 @@ function makeModel(assets,team,number){
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
      const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=p.skipMode||p.landing?0:smooth(.05,4.35,speed);
+   const speed=p.speed||0,stride=p.skipMode||p.landing||p.backSteps?0:smooth(.05,4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
-   const cycle=((p.cycles??0)+.2)%1;
-   // Reverse the running footfall, while body yaw points back down the lane.
-   const phase=p.backwards?(1-cycle)%1:cycle;
-   const mix=p.backwards?0:p.carry?1:smooth(3.1,6.35,speed);
+   const phase=((p.cycles??0)+.2)%1;
+   const mix=p.carry?1:smooth(3.1,6.35,speed);
    drive.enabled=jog.enabled=true;
    drive.time=phase*assets.motion[run].clip.duration;
    jog.time=phase*assets.motion.jog.clip.duration;
@@ -803,6 +821,7 @@ function makeModel(assets,team,number){
      group.position.y-=load;group.updateMatrixWorld(true);
      plantFoot(bones,'left',left,1);plantFoot(bones,'right',right,1);
    }
+   if(p.backSteps)backwardPose(group,bones,p,1-overlay);
    if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
    if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
    if(passPose(intent))strikePose(group,bones,intent);
@@ -812,12 +831,12 @@ function makeModel(assets,team,number){
      const target=new THREE.Vector3(side==='left'?.186:-.186,.089,.107);
      plantFoot(bones,side,group.localToWorld(target),w);
    }
-   if(gaze||stride||p.skipMode){
+   if(gaze||stride||p.skipMode||p.backSteps){
      const head=bones.head,world=head.getWorldQuaternion(new THREE.Quaternion());
      const up=new THREE.Vector3(0,1,0);
      const level=group.getWorldQuaternion(new THREE.Quaternion())
        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.34));
-     world.slerp(level,(p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
+     world.slerp(level,(p.backSteps?.85:p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
      world.premultiply(new THREE.Quaternion().setFromAxisAngle(up,-gaze));
      head.quaternion.copy(head.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
      head.updateMatrixWorld(true);

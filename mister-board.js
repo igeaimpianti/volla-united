@@ -388,6 +388,7 @@ function exerciseRoute(action, start, objects) {
     b: pts.at(-1),
     length,
     beats,shuffleFacing,backwards,landingFoot,
+    backAxis:backwards&&slalomAxis?Math.atan2(slalomAxis.y,slalomAxis.x)+Math.PI:null,
     shuffleSpans:shuffleSpans?.map(([a,b,side])=>[atKnot[a]/length,atKnot[b]/length,side]),
     at(t) {
       const distance = limit(t, 0, 1) * length;
@@ -415,6 +416,24 @@ function trackFacing(track,t,fallback=-Math.PI/2){
   if(!track||track.length<1e-4)return fallback;
   const a=track.at(Math.max(0,t-.04)),b=track.at(Math.min(1,t+.04));
   return dist(a,b)>1e-4?Math.atan2(b.y-a.y,b.x-a.x):fallback;
+}
+// Step placements are fixed in field coordinates until the next recovery.
+// Short staggered steps keep one sole in contact as the runner backs around a pole.
+export function backwardSteps(track,q){
+  const step=8,cycle=step*2,stance=cycle*.56,d=q*track.length;
+  const full=(d+stance*.52)/cycle;
+  const plan={beat:Math.sin(full*2*Math.PI),feet:{}};
+  for(const [foot,side,offset] of [['left',1,0],['right',-1,step]]){
+    const wrapped=((d+stance*.52+offset)%cycle+cycle)%cycle;
+    const swing=limit((wrapped-stance)/(cycle-stance),0,1);
+    const anchor=d+stance/2-wrapped+cycle*smoothMotion(swing);
+    const u=limit(anchor/track.length,0,1),p=track.at(u);
+    const angle=trackFacing(track,u);
+    const tx=Math.cos(angle),ty=Math.sin(angle),extra=anchor-u*track.length;
+    const lift=swing>0?1.9*Math.sin(Math.PI*swing)**2:0;
+    plan.feet[foot]={x:p.x+tx*extra-ty*side*1.95,y:p.y+ty*extra+tx*side*1.95,lift,planted:swing===0};
+  }
+  return plan;
 }
 function keeperArea(p, items, layout){
   if(!p)return 0;
@@ -522,7 +541,7 @@ function motionAt(o,f,t){
   let facing;
   if(moving){
     facing=track.shuffleFacing??(trackFacing(track,q,entry)+(track.skipTurn||0));
-    if(track.backwards)facing+=Math.PI;
+    if(track.backwards)facing=turnBetween(track.backAxis??facing+Math.PI,facing+Math.PI,.48);
     if(track.landingFoot)facing=exit;
     if(t<.27)facing=turnBetween(entry,facing,t/.27);
     if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
@@ -558,6 +577,7 @@ export function humanPlayer(o,p,f,t,all){
   const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
     shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:track?.skipMode,
+    backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
     cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
@@ -626,7 +646,7 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           (paths.get(a).length * 1000) /
-          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, backwardSlalom: 34, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:42 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, backwardSlalom: 29, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:42 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
@@ -1913,7 +1933,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=14');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=15');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -2023,25 +2043,31 @@ export function openBoard(host, db, profile, mark) {
   function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
     if(models){models.push(humanPlayer(o,p,f,t,all));return;}
     const {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop}=motionAt(o,f,t);
-    const step=track?.backwards||track?.skipMode?8.5:RUN_STEP;
+    const step=track?.skipMode?8.5:RUN_STEP;
     const intensity=smoothMotion(speed/46)*(moment?.mode==='control'?1-moment.pose.impact:1);
     let gait=null;
     if(moving&&a.k!=='hops'){
       const bank=limit(Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing))*5.2,-4.2,4.2);
       const feet={};
       const direction=Math.cos(facing), sin=Math.sin(facing);
+      const back=track.backwards?backwardSteps(track,q):null;
       for(const side of [-1,1]){
+        if(back){
+          const foot=back.feet[side<0?'left':'right'],x=foot.x-p.x,y=foot.y-p.y;
+          feet[side]={forward:(x*direction+y*sin)/scale,side:(-x*sin+y*direction)/scale,height:foot.lift/scale};
+          continue;
+        }
         const foot=gaitFoot(distance,side,step);
         let along=q*track.length+foot.offset,lane=track;
         if(along<0&&v.previousTrack){lane=v.previousTrack;along+=lane.length;}
         else if(along>track.length&&v.followingTrack){lane=v.followingTrack;along-=track.length;}
         const u=limit(along/(lane.length||1),0,1),point=lane.at(u);
-        const angle=trackFacing(lane,u,facing),excess=along-u*lane.length,lateral=side*2.25*(track.backwards?-1:1);
+        const angle=trackFacing(lane,u,facing),excess=along-u*lane.length,lateral=side*2.25;
         const x=point.x+Math.cos(angle)*excess-Math.sin(angle)*lateral-p.x;
         const y=point.y+Math.sin(angle)*excess+Math.cos(angle)*lateral-p.y;
         feet[side]={forward:(x*direction+y*sin)/scale,side:(-x*sin+y*direction)/scale,height:foot.height/scale};
       }
-      gait={phase:distance*Math.PI/step,strength:intensity,bank,feet};
+      gait={phase:(back?q*track.length/8:distance/step)*Math.PI,strength:back?1:intensity,bank,feet};
     }
     const center=hop?{x:p.x-Math.sin(rot)*hop,y:p.y-Math.cos(rot)*hop}:p;
     const motion=moment?.mode==='ready'?(moment.action.controlSide?'control':moment.action.k):moment?.mode;

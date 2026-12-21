@@ -28,3 +28,25 @@ test('backward slalom weaves tightly without facing the direction of travel',()=
   }
   assert.ok(!humanPlayer(player,track.b,next,.5,items).backwards);
 });
+
+test('backward footfalls alternate and the stance foot stays fixed on a straight',()=>{
+  const player={kind:'red',id:'athlete',x:210,y:377};
+  const poles=[405,437,469,501].map((y,i)=>({kind:'pole',id:'pole'+i,x:210,y,scale:.58}));
+  const items=[player,...poles],a={k:'backwardSlalom',who:player.id,to:poles.at(-1),startSide:'right',stations:poles.map(p=>p.id)};
+  const [f]=compile({items,steps:[{actions:[a]}]}).frames;
+  let previous,supports=[];
+  for(let i=0;i<1000;i++){
+    const pose=humanPlayer(player,player,f,i/1000,items), feet=pose.backSteps.feet;
+    assert.ok(feet.left.planted||feet.right.planted);
+    const only=feet.left.planted===feet.right.planted?null:feet.left.planted?'left':'right';
+    if(only&&only!==supports.at(-1))supports.push(only);
+    for(const k of ['left','right']){
+      const p=feet[k];
+      if(p.planted&&previous?.[k].planted)assert.ok(Math.hypot(p.x-previous[k].x,p.y-previous[k].y)<.00001);
+      if(!p.planted)assert.ok(p.lift>=0);
+    }
+    previous=feet;
+  }
+  assert.ok(supports.length>16);
+  assert.ok(supports.every((f,i)=>i===0||f!==supports[i-1]));
+});
