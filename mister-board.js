@@ -1,5 +1,6 @@
-import { buildWrittenExercise } from './mister-board-instructions.js?v=11';
-import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=10';
+import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=1';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=12';
+import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=11';
 import { stageBox } from './mister-board-stage3d.js?v=1';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
 
@@ -386,6 +387,21 @@ function keeperArea(p, items, layout){
   }
   return 1-smoothMotion((closest-38)/106);
 }
+// Integrate cycles over the route once. A change of pace must not restart
+// the stride, including at a phase boundary or while scrubbing backwards.
+function stepCycles(track,action,duration,initial){
+  const phases=[initial];
+  if(!track)return phases;
+  let prev=0;
+  for(let i=1;i<=32;i++){
+    const at=travelAt(i/32,track),metres=(at-prev)*track.length*.083;
+    const pace=metres*32000/duration;
+    const stride=dribbles(action.k)?3.24:2.4+.68*smoothMotion((pace-3)/3.4);
+    phases.push(phases[i-1]+metres/stride);
+    prev=at;
+  }
+  return phases;
+}
 function stitchActors(frames,items,layout){
   // This is a render plan only. The saved drill positions and phases do not change.
   const prior=new Map(), people=items.filter(player);
@@ -413,13 +429,67 @@ function stitchActors(frames,items,layout){
       const phase=previous?.distance||0;
       const previousTrack=previous?.moving&&track?.start>0?previous.track:null;
       const followingTrack=moving&&track.end>0&&nextTrack&&travel(nextAction?.k)?nextTrack:null;
-      const v={a,track,moving,entry,exit,goal,receive,phase,guard,previousTrack,followingTrack,
+      const cycles=stepCycles(moving?track:null,a,f.duration,previous?.cycles.at(-1)||0);
+      const v={a,track,moving,entry,exit,goal,receive,phase,guard,previousTrack,followingTrack,cycles,
         distance:phase+(moving?track.length:0)};
       f.visual.set(o.id,v);prior.set(o.id,v);
     }
   }
 }
-function compile(d) {
+function actionMoment(f,o,t){
+  const action=f?.s.actions.find(a=>a.who===o.id);
+  let ballId;
+  if(action&&!action.duelStop&&['pass','shot','carry'].includes(action.k)){
+    for(const [id,kick] of f.kicks)if(kick===action){ballId=id;break;}
+  }
+  const contact=passTechnique(action),receiving=f?.receptions.get(o.id);
+  if(ballId&&(action.k==='pass'||action.k==='shot'||action.controlSide)){
+    const mode=action.controlSide?'control':action.k;
+    const foot=contact.foot||(action.controlSide||'right');
+    const serving=o.kind==='coach'&&action.k==='pass'&&f.feeds.has(ballId);
+    const release=mode==='control'?0:releaseAt(action.k,f.startHeights.get(ballId)||0);
+    return {action,ballId,mode,foot,serving,release,pose:contactPose(mode,t,release,serving?'':contact.contact),contact:serving?f.feeds.get(ballId):contact.contact,surface:contact.surface};
+  }
+  if(receiving){
+    const upcoming=passTechnique(receiving.action);
+    return {action:receiving.action,ballId:receiving.ballId,mode:'ready',immediate:receiving.immediate,foot:upcoming.foot||receiving.action.controlSide||'right',contact:upcoming.contact,surface:upcoming.surface,pose:contactPose('ready',t,0,upcoming.contact||(receiving.action.controlSide?'control':''))};
+  }
+  return null;
+}
+function motionAt(o,f,t){
+  const v=f?.visual.get(o.id), moment=actionMoment(f,o,t);
+  const scale=PITCH_ATHLETE_SCALE;
+  const {a,track,moving,entry=-Math.PI/2,exit=entry,goal=entry,phase=0,guard=0}=v||{};
+  const q=moving?travelAt(t,track):0;
+  let facing;
+  if(moving){
+    facing=trackFacing(track,q,entry);
+    if(t<.27)facing=turnBetween(entry,facing,t/.27);
+    if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
+  }else if(track&&moment?.release>0){
+    facing=turnBetween(entry,goal,t/moment.release);
+  }else{
+    const late=moment?.mode==='ready'&&moment.immediate;
+    facing=turnBetween(entry,exit,late?(t-.61)/.39:t/.34);
+  }
+  const upper=Math.min(1,t+.004), lower=Math.max(0,t-.004);
+  const speed=moving?track.length*(travelAt(upper,track)-travelAt(lower,track))/((upper-lower)*f.duration/1000):0;
+  const distance=phase+(moving?q*track.length:0);
+  const stationHop=a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
+  const hop=(stationHop?.lift||0)*8.5*scale;
+  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop};
+}
+export function humanPlayer(o,p,f,t,all){
+  const {v,a,hop,facing,speed,distance,track,moving,q}=motionAt(o,f,t);
+  const phases=v?.cycles||[0],u=t*(phases.length-1),i=Math.floor(u);
+  const cycles=lerp(phases[i],phases[i+1]??phases[i],u-i);
+  const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
+  const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
+  return {id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
+    facing,cycles,bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
+}
+
+export function compile(d) {
   const pos = new Map(d.items.map((o) => [o.id, o]));
   const first = d.steps.flatMap((s) => s.actions).find((a) => withBall(a.k));
   let balls = d.items.filter((o) => o.kind === 'ball' && !o.introduced).map((o) => ({ ...o, owner: null }));
@@ -556,7 +626,7 @@ function compile(d) {
     finalBalls: balls,
   };
 }
-function sample(f, t) {
+export function sample(f, t) {
   const pos = new Map(f.before);
   for (const [a, line] of f.paths) if (travel(a.k)) pos.set(a.who, line.at(travelAt(t,line)));
   const balls = f.balls.map((b) => {
@@ -960,6 +1030,17 @@ export function openBoard(host, db, profile, mark) {
  #categoryRecords .record .drill-thumb canvas{position:static;width:100%;height:auto;touch-action:auto}
  #categoryRecords .drill-video{grid-area:video;align-self:center}#categoryRecords .drill-add{grid-area:add;align-self:center}
  @media(max-width:480px){#categoryRecords .record,#categoryRecords .record.adding{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"thumb info" "thumb video"}#categoryRecords .record.adding{grid-template-areas:"thumb info" "thumb video" ". add"}#categoryRecords .record .drill-video,#categoryRecords .record .drill-add{justify-self:start;min-height:36px}}
+ .demoAccess{margin-top:7px}.demoAccess #motionStatus{flex:1}
+ #stageTools{flex-wrap:wrap}#stageTools button{padding-inline:7px;min-width:30px}
+ #savedPreviewField[data-angle]{touch-action:pan-y;cursor:grab}
+ #demoChoices{display:flex;gap:6px;margin:6px 0}#demoChoices[hidden]{display:none}
+ #demoChoices select{font-size:14px;min-width:0}#demoFoot{width:37%}
+ @media(max-width:620px){
+   #savedPreview[open]{padding:10px;max-height:96dvh}#savedPreview .replay-view button{padding:4px 6px;font-size:12px;flex:1}
+   #savedPreviewControls .bar button{font-size:12px;padding:5px 7px}
+   #savedPreview #savedPreviewField{max-height:49dvh}
+   #savedPreviewPhase{font-size:13px}
+ }
  .replay-view{margin:6px 0;gap:4px}.replay-view button{min-height:33px;padding:4px 10px}.replay-view[hidden]{display:none}
  #savedPreview{width:min(98vw,950px)}#savedPreviewPhase{font-weight:750;line-height:1.45}#savedPreviewControls .bar{flex-wrap:wrap}#savedPreviewControls button,#savedPreviewSpeed{min-height:36px}#savedPreviewFocus{max-width:100%;width:100%;margin:4px 0}#savedPreviewFocus[hidden]{display:none}#savedPreviewField{position:static;width:100%;height:auto;max-height:58dvh;object-fit:contain;touch-action:auto;background:#182537;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
  #archiveFilters,.exercise-save-meta{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin:12px 0}
@@ -1026,8 +1107,9 @@ export function openBoard(host, db, profile, mark) {
  <div id="voiceHelp" class="muted" role="status" hidden></div>
  <p id="writtenStatus" role="status"></p><div id="writtenChoices" class="row" hidden></div><ol id="writtenPhases" hidden></ol>
  </details>
+ <div class="row spread demoAccess"><span class="muted" id="motionStatus" role="status">Caricamento dei giocatori…</span>${B('tryMotion','Prova i gesti','active')}</div>
  <div class="work"><div class="card stage">
- <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}${B('figures','Sagome','active')}${B('stage3dDraft','Vista 3D')}</div>
+ <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}${B('figures','3D','active')}${B('stage3dDraft','Replay','active')}</div>
  <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
  <div class="deck"><div id="legend"><span>Passaggio</span><span>Corsa</span><span>Guida palla</span></div><div id="currentStep"></div><div id="caption" class="note"></div>
  <div class="bar"><span class="clock" id="clock"></span><input aria-label="Posizione" type="range" min="0" step="1" id="time" class="grow"></div>
@@ -1099,11 +1181,12 @@ export function openBoard(host, db, profile, mark) {
  <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
  <p class="muted" id="savedPreviewMeta"></p>
  <p id="savedPreviewPhase" class="note"></p>
- <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayZone','Zona 3D')}${B('replayFull','Campo 3D')}${B('replayBoard','Lavagna 2D')}</div>
+ <div id="demoChoices" hidden><select id="demoGesture" aria-label="Dimostrazione"><option value="action">Passaggi e tiro</option><option value="ground">Passaggio rasoterra</option><option value="volley">Al volo</option><option value="bounce">Controbalzo</option><option value="header">Stacco di testa</option></select><select id="demoFoot" aria-label="Piede della dimostrazione"><option value="right">Destro</option><option value="left">Sinistro</option></select></div>
+ <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayAction','Azione')}${B('replayDetail','Gesto')}${B('replayZone','Zona')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
  <p class="muted" id="savedPreviewTechnique"></p>
  <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
- <label>Velocità <select id="savedPreviewSpeed" aria-label="Velocità anteprima"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select></label>${B('savedContact','Ferma al tocco')}</div>
+ <label>Velocità <select id="savedPreviewSpeed" aria-label="Velocità anteprima"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select></label>${B('savedContact','Ferma al tocco')}${B('savedReview','Rivedi gesto')}</div>
  <input id="savedPreviewTime" style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
  <select id="savedPreviewFocus" aria-label="Calciatore da seguire" hidden></select></div>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
@@ -1715,93 +1798,116 @@ export function openBoard(host, db, profile, mark) {
       if (!a.target && !a.destinationId) circle(c, l.b.x, l.b.y, 14, '#0e203177', color, 3);
     }
   }
-  function actionMoment(f,o,t){
-    const action=f?.s.actions.find(a=>a.who===o.id);
-    let ballId;
-    if(action&&!action.duelStop&&['pass','shot','carry'].includes(action.k)){
-      for(const [id,kick] of f.kicks)if(kick===action){ballId=id;break;}
-    }
-    const contact=passTechnique(action),receiving=f?.receptions.get(o.id);
-    if(ballId&&(action.k==='pass'||action.k==='shot'||action.controlSide)){
-      const mode=action.controlSide?'control':action.k;
-      const foot=contact.foot||(action.controlSide||'right');
-      const serving=o.kind==='coach'&&action.k==='pass'&&f.feeds.has(ballId);
-      const release=mode==='control'?0:releaseAt(action.k,f.startHeights.get(ballId)||0);
-      return {action,ballId,mode,foot,serving,release,pose:contactPose(mode,t,release,serving?'':contact.contact),contact:serving?f.feeds.get(ballId):contact.contact,surface:contact.surface};
-    }
-    if(receiving){
-      const upcoming=passTechnique(receiving.action);
-      return {action:receiving.action,ballId:receiving.ballId,mode:'ready',immediate:receiving.immediate,foot:upcoming.foot||receiving.action.controlSide||'right',contact:upcoming.contact,surface:upcoming.surface,pose:contactPose('ready',t,0,upcoming.contact||(receiving.action.controlSide?'control':''))};
-    }
-    return null;
-  }
-  let humanEngine=null, humanState='loading';
+  let humanEngine=null, humanState='loading', draftBox=null, draftSource=null, fullPitch=false, nativeDraft=true;
   const humanBase=new URL('./training-human-assets/',import.meta.url);
   async function prepareHuman(){
-    if(!('DecompressionStream' in globalThis)){humanState='fallback';return;}
+    if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=2');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=4');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
-      humanEngine=engine;humanState='ready';
+      humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
       draw();if(savedPreview.open)drawSavedPreview();
-    }catch{humanState='fallback';if(savedPreview.open)drawSavedPreview();}
+    }catch{humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';if(savedPreview.open)drawSavedPreview();}
   }
-  function technicalIntent(m,a,speed,t,f){
-    if(!m||!f)return null;
-    const ready=m.mode==='ready';
-    const since=((ready?t-1:t-m.release)*f.duration)/1000-(ready&&!m.immediate?.15:0);
-    const action=m.action||a;
-    const left=m.foot==='left';
-    let key;
-    if(m.serving)key='throw';
-    else if(m.contact==='header')key='header';
-    else if(m.contact==='volley'||m.contact==='bounce')key='air';
-    else if(action.controlSide)key=action.controlSide==='left'?'controlLeft':'controlRight';
-    else if(action.k==='shot')key=speed>46?'movingShot':'shot';
-    else if(action.k==='pass')key=speed>45?'movingPass':'pass';
-    if(key&&left&&!['header','air','controlLeft','controlRight','throw'].includes(key))key+='Left';
-    return key?{key,since}:null;
-  }
-  function renderEditorHumans(ctx,people,pos,frame,t,rot){
-    const tr=ctx.getTransform(), px=Math.hypot(tr.a,tr.b), models=[];
-    if(!humanEngine||px<.15)return;
-    for(const o of people){
-      const p=pos.get(o.id)||o;
-      if(preview&&frame)athleteFrame(ctx,o,p,frame,t,0,D().items,null,models);
-      else models.push({id:o.id,team:o.kind,number:displayNumber(o,D().items),x:p.x,y:p.y,
-        facing:frame?.visual.get(o.id)?.entry??-Math.PI/2,speed:0,distance:0,clock:.27});
+  const replays=new WeakMap();
+  function replayFor(compiled,all){
+    let replay=replays.get(compiled);
+    if(!replay){
+      replay=prepareReplay(compiled,all,humanEngine);
+      replays.set(compiled,replay);
     }
-    const width=ctx.canvas.width,height=ctx.canvas.height, elevation=125/Math.hypot(125,72);
-    const ratio=width/(ctx.canvas.clientWidth||width);
-    const displayScale=limit((15*ratio)/(21*px*72/Math.hypot(125,72)),1,3.2);
-    for(const a of models){
-      const sx=tr.a*a.x+tr.c*a.y+tr.e,sy=tr.b*a.x+tr.d*a.y+tr.f;
-      a.x=(sx-width/2)/px;a.y=(sy-height/2)/(px*elevation);a.facing+=rot;a.displayScale=displayScale;
-    }
-    ctx.save();ctx.setTransform(1,0,0,1,0,0);
-    try{humanEngine.draw({width,height,box:{minX:0,maxX:640,minY:0,maxY:920},editorCamera:{pixelScale:px},
-      sceneKey:'training-editor',people:models},ctx);}finally{ctx.restore();}
+    return replay;
   }
+  function practiceBounds(source,compiled){
+    if(compiled.duration)return stageBox(source,compiled);
+    if(!source.items.length)return {minX:191,maxX:449,minY:546,maxY:920};
+    const xs=source.items.map(o=>o.x),ys=source.items.map(o=>o.y);
+    const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
+    const dx=Math.max(84,(Math.max(...xs)-Math.min(...xs))/2+35),dy=Math.max(100,(Math.max(...ys)-Math.min(...ys))/2+36);
+    return {minX:x-dx,maxX:x+dx,minY:y-dy,maxY:y+dy};
+  }
+  function nativeFieldActive(){return nativeDraft&&!!humanEngine&&figures;}
+  function projectedLabel(ctx,o,p,source,selectedNow,occupied,ballPositions){
+    const node=ctx.canvas,q=humanEngine.project(p,node.width,node.height);
+    if(!q?.visible||q.x<0||q.y<0||q.x>node.width||q.y>node.height)return;
+    const dpr=limit(node.width/(node.clientWidth||node.width),1,5);
+    const value=(o.kind==='coach'?'Mister ':o.kind==='keeper'?'P ':'')+displayNumber(o,source.items);
+    const x=q.x;
+    ctx.font='800 '+(10.5*dpr)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    const w=Math.max(19*dpr,ctx.measureText(value).width+11*dpr),h=14*dpr;
+    let y=q.y+10*dpr;
+    if(ballPositions.some(b=>Math.abs(x-b.x)<w*.6+6*dpr&&Math.abs(y-b.y)<h))y+=h*1.28;
+    if(occupied.some(b=>Math.abs(x-b.x)<(w+b.w)*.5&&Math.abs(y-b.y)<h))return;
+    occupied.push({x,y,w});
+    ctx.fillStyle=selectedNow?'#ffd66b':'#f9fcf6ec';
+    ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,h/2);ctx.fill();
+    ctx.fillStyle='#132417';ctx.fillText(value,x,y+.35*dpr);
+  }
+  function practiceLabels(ctx,source,models,balls,edit=false){
+    const occupied=[],blocked=balls.map(b=>humanEngine.project({...b,z:(b.height||0)+1.4},ctx.canvas.width,ctx.canvas.height));
+    const positioned=new Map(models.map(p=>[p.id,p]));
+    for(const o of source.items){
+      if(player(o)||edit&&numberedGear(o)){
+        projectedLabel(ctx,o,positioned.get(o.id)||o,source,edit&&(o.id===selected||o.id===actor),occupied,blocked);
+      }
+    }
+  }
+  function drawPracticeField(frame,t,pos,balls){
+    const models=[],source=D();
+    const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball');
+    if(draftSource!==source){draftBox=null;draftSource=source;fullPitch=false;}
+    const box=draftBox??=practiceBounds(source,plan);
+    const displayScale=limit((box.maxX-box.minX)/Math.max(1,canvas.clientWidth||canvas.width)*1.12,1,1.7);
+    for(const o of source.items){
+      if(!player(o))continue;
+      const at=pos.get(o.id)||o;
+      if(preview&&frame)athleteFrame(c,o,at,frame,t,0,source.items,null,models);
+      else models.push({id:o.id,team:o.kind,number:displayNumber(o,source.items),x:at.x,y:at.y,
+        facing:frame?.visual.get(o.id)?.entry??(o.kind==='keeper'?Math.atan2(460-at.y,320-at.x):Math.PI/2),
+        speed:0,distance:0,clock:.27,displayScale});
+    }
+    const play=preview&&frame?animatePractice(replayFor(plan,source.items),frame,t,models,balls,pos,'zone'):
+      {people:models,balls};
+    c.save();c.setTransform(1,0,0,1,0,0);
+    const project=p=>humanEngine.project(p,canvas.width,canvas.height);
+    try{
+      c.clearRect(0,0,canvas.width,canvas.height);
+      humanEngine.draw({width:canvas.width,height:canvas.height,box,layout:source.lines,gear,...play},c);
+      const dpr=canvas.width/(canvas.clientWidth||canvas.width);
+      if(grid&&!preview){
+        c.fillStyle='#ffffff6b';
+        for(let x=40;x<W;x+=40)for(let y=20;y<H;y+=40){
+          const pt=project({x,y});c.fillRect(pt.x-dpr,pt.y-dpr,2*dpr,2*dpr);
+        }
+      }
+      if(frame&&(!preview||arrows))for(const [a,track] of frame.paths){
+        const ball=a.k==='pass'||a.k==='shot',color=ball?'#ffe16a':'#f6fff8';
+        const start=preview?(travel(a.k)?travelAt(t,track):t):0;
+        if(start>=.97)continue;
+        c.setLineDash(ball?[]:[6*dpr,4*dpr]);
+        c.globalAlpha=preview?.54:.84;
+        c.lineWidth=(ball?2.1:1.55)*dpr;c.strokeStyle=color;c.beginPath();
+        let prior,tip;
+        for(let i=0;i<=22;i++){
+          prior=tip;tip=project(track.at(lerp(start,1,i/22)));c[i?'lineTo':'moveTo'](tip.x,tip.y);
+        }
+        c.stroke();c.setLineDash([]);c.save();c.translate(tip.x,tip.y);
+        c.rotate(Math.atan2(tip.y-prior.y,tip.x-prior.x));c.fillStyle=color;
+        c.beginPath();c.moveTo(0,0);c.lineTo(-8*dpr,-4*dpr);c.lineTo(-8*dpr,4*dpr);c.fill();c.restore();c.globalAlpha=1;
+        if(!preview&&a===S()?.actions[choice]&&!stationKind[a.k]){
+          const q=project(a.curve||track.at(.5));
+          if(q.visible)circle(c,q.x,q.y,4*dpr,'#f8db6c','#1d302d',1.2*dpr);
+        }
+      }
+      practiceLabels(c,source,models,play.balls,!preview);
+      if(drag?.ghost)line(c,project(drag.start),project(drag.ghost),'#ddff9c',2*dpr);
+    } finally { c.restore(); }
+  }
+
   function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
-    const v=f?.visual.get(o.id), moment=actionMoment(f,o,t);
-    const scale=PITCH_ATHLETE_SCALE;
-    const {a,track,moving,entry=-Math.PI/2,exit=entry,goal=entry,phase=0,guard=0}=v||{};
-    const q=moving?travelAt(t,track):0;
-    let facing;
-    if(moving){
-      facing=trackFacing(track,q,entry);
-      if(t<.27)facing=turnBetween(entry,facing,t/.27);
-      if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
-    }else if(track&&moment?.release>0){
-      facing=turnBetween(entry,goal,t/moment.release);
-    }else{
-      const late=moment?.mode==='ready'&&moment.immediate;
-      facing=turnBetween(entry,exit,late?(t-.61)/.39:t/.34);
-    }
-    const upper=Math.min(1,t+.004), lower=Math.max(0,t-.004);
-    const speed=moving?track.length*(travelAt(upper,track)-travelAt(lower,track))/((upper-lower)*f.duration/1000):0;
-    const distance=phase+(moving?q*track.length:0);
+    if(models){models.push(humanPlayer(o,p,f,t,all));return;}
+    const {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop}=motionAt(o,f,t);
     const step=a?.k==='skip'?10.5:RUN_STEP;
     const intensity=smoothMotion(speed/46)*(moment?.mode==='control'?1-moment.pose.impact:1);
     let gait=null;
@@ -1822,24 +1928,11 @@ export function openBoard(host, db, profile, mark) {
       }
       gait={phase:distance*Math.PI/step,strength:intensity,bank,feet};
     }
-    const stationHop=a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
-    const hop=(stationHop?.lift||0)*8.5*scale;
     const center=hop?{x:p.x-Math.sin(rot)*hop,y:p.y-Math.cos(rot)*hop}:p;
     const motion=moment?.mode==='ready'?(moment.action.controlSide?'control':moment.action.k):moment?.mode;
-    if(models){
-      const air=moment&&['volley','bounce','header'].includes(moment.contact);
-      const touch=moment&&!moment.serving&&!(air&&moment.mode!=='ready'&&!(f.startHeights.get(moment.ballId)>2))
-        ?approachTouch(moment.mode,t,moment.release,moment.immediate):0;
-      models.push({id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
-        facing,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000,
-        intent:technicalIntent(moment,a,speed,t,f),contactBall:touch?moment.ballId:null,contactWeight:touch,
-        contactBone:moment?.contact==='header'?'head':moment?.foot==='left'?'left_ankle':'right_ankle'});
-      return;
-    }
     const tech={...moment,motion,coach:o.kind==='coach',keeper:o.kind==='keeper',guard:moment?0:guard,stationHop,scale,
-      modelOnly:!!models,worldHop:hop};
-    const marks=drawAthlete(ctx,models?p:center,tone[o.kind],displayNumber(o,all),facing,gait,tech,moment?.pose.impact||0,rot);
-    if(models)models.push(marks);
+      modelOnly:false,worldHop:hop};
+    const marks=drawAthlete(ctx,center,tone[o.kind],displayNumber(o,all),facing,gait,tech,moment?.pose.impact||0,rot);
     if(!touches||!moment||moment.serving)return;
     const air=['volley','bounce','header'].includes(moment.contact);
     if(air&&moment.mode!=='ready'&&!(f.startHeights.get(moment.ballId)>2))return;
@@ -1847,7 +1940,7 @@ export function openBoard(host, db, profile, mark) {
     if(!weight)return;
     const local=marks.touch, cs=Math.cos(rot),sn=Math.sin(rot);
     const candidate={weight,priority:moment.mode==='ready'?1:2,
-      ...((models)?{world:marks.touchWorld}:{x:center.x+(local.x*cs+local.y*sn)*scale,y:center.y+(-local.x*sn+local.y*cs)*scale})};
+      x:center.x+(local.x*cs+local.y*sn)*scale,y:center.y+(-local.x*sn+local.y*cs)*scale};
     if((touches.get(moment.ballId)?.priority||0)<=candidate.priority)touches.set(moment.ballId,candidate);
   }
   function groundRing(ctx,o,p){
@@ -1899,6 +1992,10 @@ export function openBoard(host, db, profile, mark) {
       t = limit((time - f.start) / f.duration, 0, 1);
       ({ pos, balls } = sample(f, t));
     }
+    if(nativeFieldActive()){
+      try{drawPracticeField(f,t,pos,balls);return;}
+      catch{nativeDraft=false;$('#motionStatus').textContent='Vista 2D · Riavvia per riprovare il 3D';background();base(c);}
+    }
     for (const o of D().items)
       if (!player(o) && o.kind !== 'ball') {
         if (!preview && o.id === selected) circle(c, o.x, o.y, 34, '#c0fa6822', '#c0fa68', 3);
@@ -1918,15 +2015,14 @@ export function openBoard(host, db, profile, mark) {
         }
       }
     const rot=wide?Math.PI/2:0;
-    const people=D().items.filter(player),native=!!humanEngine&&people.length>0&&figures;
+    const people=D().items.filter(player);
     if(preview)people.sort((a,b)=>screenDepth(pos.get(a.id)||a,rot)-screenDepth(pos.get(b.id)||b,rot));
     for (const o of people) {
         const p = pos.get(o.id) || o;
         if(!preview&&(o.id===selected||o.id===actor)){
-          if(native)fieldUnderfoot(c,p,rot);
-          else circle(c,p.x,p.y,35,'#c0fa6835','#c0fa68',4);
+          circle(c,p.x,p.y,35,'#c0fa6835','#c0fa68',4);
         }
-        if(native)continue;
+
         if(preview&&f?.s.actions.some(a=>a.who===o.id))fieldUnderfoot(c,p,wide?Math.PI/2:0);
         if(preview&&figures){athleteFrame(c,o,p,f,t,wide?Math.PI/2:0,D().items,touches);continue;}
         const action = preview && f?.s.actions.find((a) => a.who === o.id && ['skip', 'hops'].includes(a.k));
@@ -1965,13 +2061,9 @@ export function openBoard(host, db, profile, mark) {
           }
         } else sprite({ ...o, num: displayNumber(o, D().items) }, p);
       }
-    if(native){
-      try{renderEditorHumans(c,people,pos,f,t,rot);}
-      catch{humanEngine.dispose();humanEngine=null;humanState='fallback';for(const o of people)sprite({...o,num:displayNumber(o,D().items)},pos.get(o.id)||o);}
-    }
     for (const b of balls) {
       if (!preview && b.id === selected) circle(c, b.x, b.y, 23, '#c0fa6822', '#c0fa68', 3);
-      raisedBall(c,b,wide?Math.PI/2:0,at=>sprite({ kind:'ball',angle:b.spin||0,scale:preview&&figures ? .30 : native?.47:1 },followFieldTouch(at,touches.get(b.id))));
+      raisedBall(c,b,wide?Math.PI/2:0,at=>sprite({ kind:'ball',angle:b.spin||0,scale:preview&&figures ? .30 : 1 },followFieldTouch(at,touches.get(b.id))));
       if (!preview && object(b.id)) drawBadge(object(b.id),b,5);
     }
     if (drag?.ghost) line(c, drag.start, drag.ghost, '#ddff9c', 4);
@@ -1986,6 +2078,10 @@ export function openBoard(host, db, profile, mark) {
       });
   }
   function fit(focus) {
+    if(nativeFieldActive()){
+      fullPitch=!focus;draftSource=D();draftBox=focus?practiceBounds(D(),plan):stageBox(D(),plan,true);
+      background();draw();return;
+    }
     zoom = 1;
     ox = oy = 0;
     if (focus) {
@@ -2095,7 +2191,7 @@ export function openBoard(host, db, profile, mark) {
     clear();di=Number(e.target.value);si=-1;refresh();presentationHeader();resize();fit(true);play();
   };
   function theatre() {
-    previousView = [zoom, ox, oy];
+    previousView = [zoom,ox,oy,draftBox,fullPitch,D()];
     pause();
     show.append(field, deck);
     presentationHeader();
@@ -2107,7 +2203,8 @@ export function openBoard(host, db, profile, mark) {
   show.onclose = () => {
     pause();
     $('#workspace').append(field, deck);
-    [zoom, ox, oy] = previousView;
+    [zoom,ox,oy] = previousView;
+    if(previousView[5]===D()){draftBox=previousView[3];fullPitch=previousView[4];}
     resize();
     background();
     draw();
@@ -2141,10 +2238,18 @@ export function openBoard(host, db, profile, mark) {
   function nearest(p, onlyPlayers = false, positionsMap = positions()) {
     let best = null,
       delta = limit((22 * (wide ? H : W)) / (field.clientWidth * zoom), 26, 50);
+    const unitsPerPixel=nativeFieldActive()&&draftBox?(draftBox.maxX-draftBox.minX)/Math.max(1,canvas.clientWidth||canvas.width):0;
+    if(unitsPerPixel)delta=limit(unitsPerPixel*18,6,36);
     for (const o of D().items) {
       if (onlyPlayers && !player(o)) continue;
       const q = positionsMap.get(o.id) || o;
       let v = dist(p,q);
+      if(nativeFieldActive()){
+        const z=player(o)?20*limit(1.12*unitsPerPixel,1,1.7):o.kind==='mannequin'?21:o.kind==='pole'?20:0;
+        const dy=limit(q.y-p.y,0,z/Math.tan(.64));
+        v=Math.hypot(p.x-q.x,p.y-q.y+dy);
+        if(player(o))v+=.04*dy;
+      }
       if (o.kind === 'groundPole') {
         const a = ((o.angle || 0) * Math.PI) / 180, dx = Math.cos(a), dy = Math.sin(a);
         const len = 56 * (o.scale || 1), along = limit((p.x-q.x)*dx + (p.y-q.y)*dy, -len, len);
@@ -2217,7 +2322,15 @@ export function openBoard(host, db, profile, mark) {
       ? { x: ((e.clientY - r.top) * W) / r.height, y: H - ((e.clientX - r.left) * H) / r.width }
       : { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
   }
-  const world = (p) => ({ x: (p.x - ox) / zoom, y: (p.y - oy) / zoom });
+  const world = (p) => {
+    if(nativeFieldActive()){
+      const x=wide?(1-p.y/H)*canvas.width:p.x/W*canvas.width;
+      const y=wide?p.x/W*canvas.height:p.y/H*canvas.height;
+      const ground=humanEngine.pick(x,y,canvas.width,canvas.height);
+      if(ground)return ground;
+    }
+    return {x:(p.x-ox)/zoom,y:(p.y-oy)/zoom};
+  };
   function gesture() {
     const [a, b] = pointers.values();
     return { center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, length: Math.max(1, dist(a, b)) };
@@ -2235,12 +2348,12 @@ export function openBoard(host, db, profile, mark) {
     pointers.set(e.pointerId, q);
     if (pointers.size >= 2) {
       const { center, length } = gesture();
-      pinch = { base: world(center), length, zoom };
+      pinch = { base: world(center), length, zoom, box:draftBox&&{...draftBox} };
       drag = null;
       return;
     }
     const picked = nearest(p, moves.includes(tool));
-    drag = { id: e.pointerId, start: p, original: q, ox, oy, picked };
+    drag = { id:e.pointerId,start:p,original:q,ox,oy,picked,box:draftBox&&{...draftBox} };
     if (tool === 'select' && S()) {
       let best = 32 / Math.sqrt(zoom);
       for (const [a, l] of frame().paths) {
@@ -2265,6 +2378,13 @@ export function openBoard(host, db, profile, mark) {
     pointers.set(e.pointerId, q);
     if (pinch && pointers.size >= 2) {
       const { center, length } = gesture();
+      if(nativeFieldActive()&&pinch.box){
+        const a=pinch.base,b=pinch.box,w=b.maxX-b.minX;
+        const k=limit(pinch.length/Math.max(1,length),Math.max(.35,60/w),Math.min(3,1050/w));
+        fullPitch=false;
+        draftBox={minX:a.x+(b.minX-a.x)*k,maxX:a.x+(b.maxX-a.x)*k,minY:a.y+(b.minY-a.y)*k,maxY:a.y+(b.maxY-a.y)*k};
+        later();return;
+      }
       zoom = limit((pinch.zoom * length) / pinch.length, 1, 4);
       ox = limit(center.x - pinch.base.x * zoom, W * (1 - zoom), 0);
       oy = limit(center.y - pinch.base.y * zoom, H * (1 - zoom), 0);
@@ -2296,7 +2416,12 @@ export function openBoard(host, db, profile, mark) {
         Object.assign(v.picked, snap({ x: v.origin.x + p.x - v.start.x, y: v.origin.y + p.y - v.start.y }));
       recompileOnDraw = true;
     } else if (moves.includes(tool)) v.ghost = p;
-    else if (tool === 'select') {
+    else if(tool==='select'&&nativeFieldActive()&&v.box){
+      // Convert the delta using the original screen anchor, not the current reprojected scene.
+      const last=v.lastPoint||v.start, dx=last.x-p.x,dy=last.y-p.y, b=draftBox;
+      draftBox={minX:b.minX+dx,maxX:b.maxX+dx,minY:b.minY+dy,maxY:b.maxY+dy};
+      v.lastPoint=last;
+    }else if (tool === 'select') {
       ox = limit(v.ox + q.x - v.original.x, W * (1 - zoom), 0);
       oy = limit(v.oy + q.y - v.original.y, H * (1 - zoom), 0);
       background();
@@ -2337,6 +2462,7 @@ export function openBoard(host, db, profile, mark) {
   function load(row, exerciseIndex=0, standalone=false) {
     const drills=Array.isArray(row.drills)&&row.drills.length?row.drills:[drill()];
     doc = {...row,drills,category:row.category||drills[0]?.sessionCategory||''};
+    draftBox=null;
     editingStandalone=standalone;
     di = limit(exerciseIndex,0,drills.length-1);
     si = -1;
@@ -2345,7 +2471,7 @@ export function openBoard(host, db, profile, mark) {
     clear();
     modified(false);
     refresh();
-    fit(false);
+    fit(!!humanEngine);
   }
   function lock(value) {
     busy = value;
@@ -2710,18 +2836,26 @@ export function openBoard(host, db, profile, mark) {
     const positions=sampleFrame?.pos||compiled.initial, touches=new Map();
     const t=frame?limit((time-frame.start)/frame.duration,0,1):0;
     const picked=sampleFrame?previewMoment(frame,t,source.items,state.focus):null;
+    let art=null;
     const view=state.view;
+    const portrait=view!=='board'&&humanEngine&&matchMedia('(max-width:620px)').matches;
+    const width=portrait?640:920,height=portrait?835:640;
+    if(ctx.canvas.width!==width||ctx.canvas.height!==height){
+      ctx.canvas.width=width;ctx.canvas.height=height;state.stageView=null;
+    }
     if(view!=='board'&&humanEngine&&frame&&!frame.conflict){
       const models=[];
       for(const o of source.items)if(player(o)&&(!o.introduced||time>0))
         athleteFrame(ctx,o,positions.get(o.id)||o,frame,t,0,source.items,null,models);
-      if(!state.box||state.stageView!==view){state.box=stageBox(source,compiled,view==='full');state.stageView=view;}
+      if(!state.box||state.stageView!==view){state.box=view==='full'?stageBox(source,compiled,true):state.editorBox||practiceBounds(source,compiled);state.stageView=view;}
       const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
-      const balls=(sampleFrame?.balls||compiled.initialBalls).map(b=>({...b,height:(b.height||0)*PITCH_ATHLETE_SCALE}));
+      const live=sampleFrame||sample(frame,t);
+      art=animatePractice(replayFor(compiled,source.items),frame,t,models,live.balls,live.pos,view,state.reviewFocus||state.focus,state.orbit||0,sample);
       ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
-      try{humanEngine.draw({width:ctx.canvas.width,height:ctx.canvas.height,box:state.box,layout:source.lines,
-        gear,people:models,balls,sceneKey:'replay-'+state.key+'-'+view},ctx);}
-      catch{humanEngine.dispose();humanEngine=null;humanState='fallback';return drawSavedPreview();}
+      try{
+        humanEngine.draw({width:ctx.canvas.width,height:ctx.canvas.height,box:state.box,layout:source.lines,gear,...art},ctx);
+        if(view==='action'||view==='zone')practiceLabels(ctx,source,models,art.balls);
+      }catch{humanEngine.dispose();humanEngine=null;humanState='fallback';return drawSavedPreview();}
     }else{
     savedBackground(ctx,source,time>0&&figures);
     if(sampleFrame){
@@ -2771,7 +2905,11 @@ export function openBoard(host, db, profile, mark) {
     }
     const noteNode=$('#savedPreviewTechnique');
     let note='';
-    if(picked){
+    if(art?.event&&(view==='detail'||Math.abs(art.event.at-art.ms)<455)){
+      const e=art.event,o=source.items.find(i=>i.id===e.who);
+      note=[actorName(o,source.items),describeEvent(e),eventStage(e,art.ms)].join(' · ');
+      if(view==='detail')note+=' · Trascina per ruotare';
+    }else if(picked){
       const m=picked.m;
       const noService=m.mode!=='ready'&&['volley','bounce','header'].includes(m.contact)&&!(frame.startHeights.get(m.ballId)>2);
       note=[actorName(picked.o,source.items),previewTechnique(m),noService?'Manca un servizio adatto nella fase precedente.':''].filter(Boolean).join(' · ');
@@ -2780,18 +2918,22 @@ export function openBoard(host, db, profile, mark) {
     if(noteNode.textContent!==note)noteNode.textContent=note;
     const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+frame.s.actions.map(a=>previewActionText(a,source.items)).join(' / ');
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
-    btn('savedContact').disabled=!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
+    btn('savedContact').disabled=art?!art.event:!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
+    btn('savedReview').disabled=!art?.event;
     $('#savedPreviewTime').value=String(Math.round(time));
   }
   function updateReplayView(){
     const state=savedExercisePreview;
-    for(const [key,view] of [['replayZone','zone'],['replayFull','full'],['replayBoard','board']]){
+    savedCanvas.toggleAttribute('data-angle',state?.view==='detail');
+    btn('replayDetail').disabled=!state?.hasPlayerGestures;
+    for(const [key,view] of [['replayAction','action'],['replayDetail','detail'],['replayZone','zone'],['replayFull','full'],['replayBoard','board']]){
       const selected=state?.view===view,b=btn(key);
       b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));
     }
   }
   function pauseSavedPreview(){
     cancelAnimationFrame(savedPreviewRaf);savedPreviewRaf=0;
+    if(savedExercisePreview){savedExercisePreview.stopAt=null;savedExercisePreview.reviewFocus='';}
     btn('toggleSavedPreview').textContent='Avvia animazione';
   }
   function playSavedPreview(){
@@ -2803,9 +2945,12 @@ export function openBoard(host, db, profile, mark) {
     btn('toggleSavedPreview').textContent='Pausa';
     function tick(now){
       if(!savedPreview.open||savedExercisePreview!==state){pauseSavedPreview();return;}
-      state.time=Math.min(state.compiled.duration,savedPreviewStart+(now-savedPreviewClock)*state.speed);
+      if(humanState==='loading'&&state.view!=='board'){
+        savedPreviewClock=now;savedPreviewRaf=requestAnimationFrame(tick);return;
+      }
+      state.time=Math.min(state.stopAt||state.compiled.duration,savedPreviewStart+(now-savedPreviewClock)*state.speed);
       drawSavedPreview();
-      if(state.time<state.compiled.duration)savedPreviewRaf=requestAnimationFrame(tick);
+      if(state.time<(state.stopAt||state.compiled.duration))savedPreviewRaf=requestAnimationFrame(tick);
       else pauseSavedPreview();
     }
     savedPreviewRaf=requestAnimationFrame(tick);
@@ -2816,6 +2961,22 @@ export function openBoard(host, db, profile, mark) {
     const frames=state.compiled.frames;
     const frame=frames.find(f=>f.end>state.time)||frames.at(-1);
     if(!frame)return;
+    if((kind==='contact'||kind==='review')&&humanEngine&&state.view!=='board'){
+      const replay=replayFor(state.compiled,state.source.items);
+      const event=eventAt(replay.events,state.time,state.focus)||eventAt(replay.events,state.time);
+      if(!event)return;
+      pauseSavedPreview();
+      state.view='detail';updateReplayView();
+      state.time=event.at;
+      if(kind==='review'){
+        const list=replay.byPlayer.get(event.who),i=list.indexOf(event);
+        state.reviewFocus=event.who;
+        state.time=Math.max(0,event.at-515,i?(list[i-1].at+event.at)/2+1:0);
+        state.stopAt=Math.min(state.compiled.duration,event.at+440,list[i+1]?(event.at+list[i+1].at)/2-1:Infinity);
+        state.speed=.25;$('#savedPreviewSpeed').value='.25';
+      }
+      drawSavedPreview();if(kind==='review')playSavedPreview();return;
+    }
     if(kind==='contact'){
       const chosen=state.source.items.find(o=>o.id===state.focus);
       const moments=state.source.items.filter(o=>player(o)&&o.kind!=='coach').map(o=>actionMoment(frame,o,.2)).filter(m=>m&&m.mode!=='ready');
@@ -2846,7 +3007,7 @@ export function openBoard(host, db, profile, mark) {
       savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone||!parent;
-      $('#savedViews').hidden=!canPlay;
+      $('#demoChoices').hidden=true;$('#savedViews').hidden=!canPlay;
       updateReplayView();
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
       $('#savedPreviewMeta').textContent=[material.category,Number.isFinite(material.minutes)?material.minutes+' min':'',descriptions.length?descriptions.length+' fasi':'Campo senza fasi'].filter(Boolean).join(' · ');
@@ -2864,7 +3025,39 @@ export function openBoard(host, db, profile, mark) {
       savedExercisePreview=null;previewSprites.clear();notify('Impossibile mostrare l’anteprima di questo esercizio.');
     }
   }
-  savedPreview.addEventListener('close',()=>{if(!savedPreview.open){pauseSavedPreview();savedExercisePreview=null;previewSprites.clear();}});
+  savedPreview.addEventListener('close',()=>{if(!savedPreview.open){pauseSavedPreview();savedExercisePreview=null;previewSprites.clear();draw();}});
+  function demoPractice(){
+    pause();
+    const id=$('#demoGesture').value,foot=$('#demoFoot').value;
+    const type=id==='action'?'action':'detail';
+    const drill=practiceExample(id,foot);
+    openSavedPreview(drill,null,status,null,type);
+    const state=savedExercisePreview;
+    if(!state)return;
+    state.demo=true;state.speed=type==='detail'?.5:1;
+    $('#savedPreviewSpeed').value=String(state.speed);
+    $('#demoChoices').hidden=false;
+    $('#demoFoot').hidden=['header','action'].includes(id);
+    $('#savedPreviewMeta').textContent='Esempio · La seduta resta invariata';
+    if(type==='detail')state.time=id==='ground'?685:420;
+    drawSavedPreview();playSavedPreview();
+  }
+  $('#demoGesture').onchange=demoPractice;
+  $('#demoFoot').onchange=demoPractice;
+  let orbitDrag;
+  savedCanvas.onpointerdown=e=>{
+    if(savedExercisePreview?.view!=='detail')return;
+    savedCanvas.setPointerCapture(e.pointerId);
+    orbitDrag={x:e.clientX,angle:savedExercisePreview.orbit||0};
+  };
+  savedCanvas.onpointermove=e=>{
+    if(!orbitDrag||!savedExercisePreview)return;
+    savedExercisePreview.orbit=orbitDrag.angle+(e.clientX-orbitDrag.x)*Math.PI*2/Math.max(1,savedCanvas.clientWidth);
+    drawSavedPreview();
+  };
+  savedCanvas.onlostpointercapture=savedCanvas.onpointercancel=savedCanvas.onpointerup=()=>{orbitDrag=null;};
+
+
   function addFromSavedPreview(){
     const state=savedExercisePreview;
     if(!state?.parent?.open)return;
@@ -2989,7 +3182,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'zone':'board');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
+      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'action':'zone');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
@@ -3056,22 +3249,30 @@ export function openBoard(host, db, profile, mark) {
     const tech=passTechnique(action),next=D().steps[si+1]?.actions.find(a=>a.who===action.target&&a.controlSide&&a.controlFrom===action.who);
     const shot=action.k==='shot';
     $('#techTitle').textContent=shot?'Tecnica del tiro':action.controlSide?'Tecnica del controllo':'Tecnica del passaggio';
-    $('#techContactLabel').hidden=shot;$('#techSurfaceLabel').hidden=shot;
+    $('#techContactLabel').hidden=false;$('#techSurfaceLabel').hidden=false;
     $('#techContact').querySelector('[value="header"]').disabled=!!action.controlSide;
-    $('#techHelp').textContent=shot?'Scegli il piede per vedere appoggio, calcio e accompagnamento.':'Il servizio precedente si adatta al gesto scelto. Per il colpo di testa, aggiungi prima un passaggio diretto a questo calciatore.';
     $('#techFoot').value=tech.foot;$('#techSurface').value=tech.surface;$('#techContact').value=tech.contact;
     $('#techFeed').value=action.feed||'';$('#techControl').value=next?.controlSide||'';$('#techReceive').value=next?.tech?.contact||'ground';
     $('#techFeedLabel').hidden=shot||!!action.controlSide;
     $('#techControlLabel').hidden=shot||!!action.controlSide||!action.target;
     $('#techReceiveLabel').hidden=shot||!!action.controlSide||!action.target;
-    $('#techStatus').textContent='';techDialog.showModal();
+    $('#techStatus').textContent='';syncContactFields();techDialog.showModal();
   }
+  function syncContactFields(){
+    const header=$('#techContact').value==='header';
+    $('#techFoot').disabled=header;$('#techSurface').disabled=header;
+    $('#techHelp').textContent='Per il colpo di testa, il tocco al volo e il controbalzo, fai arrivare un passaggio nella fase precedente. La traiettoria si adatta al gesto.';
+  }
+  $('#techContact').onchange=syncContactFields;
   function applyTechnique(){
     const a=techAction;if(!S()?.actions.includes(a))return techDialog.close();
-    const shot=a.k==='shot';
-    const tech=passTechnique({tech:{foot:$('#techFoot').value,surface:shot?'':$('#techSurface').value,contact:shot?'':$('#techContact').value}});
-    if(tech.contact==='header'&&!D().steps[si-1]?.actions.some(x=>x.k==='pass'&&x.target===a.who&&!x.duelStop)){
-      $('#techStatus').textContent='Per il colpo di testa serve un passaggio diretto al calciatore nella fase precedente.';return;
+    const tech=passTechnique({tech:{foot:$('#techFoot').value,surface:$('#techSurface').value,contact:$('#techContact').value}});
+    if(serviceFor({tech})){
+      const ball=[...frame().kicks].find(([,x])=>x===a)?.[0];
+      const prior=plan.frames[si-1]?.kicks.get(ball);
+      if(!prior||prior.k!=='pass'||prior.duelStop||prior.target!==a.who){
+        $('#techStatus').textContent='Prima aggiungi un passaggio diretto a questo giocatore con lo stesso pallone.';return;
+      }
     }
     const side=a.k==='pass'?$('#techControl').value:'',feed=$('#techFeed').value;
     const existing=D().steps[si+1]?.actions.find(x=>x.who===a.target&&x.controlSide&&x.controlFrom===a.who);
@@ -3164,7 +3365,11 @@ export function openBoard(host, db, profile, mark) {
       snapshot();stop();choice=Number(i);a.startSide=side;refresh();
       btn('slalomEdit:'+i+':'+side)?.focus({preventScroll:true});return;
     }
-    if(k==='figures'){figures=!figures;btn('figures').classList.toggle('active',figures);draw();return;}
+    if(k==='figures'){
+      figures=!figures;btn('figures').classList.toggle('active',figures);
+      $('#motionStatus').textContent=figures&&nativeFieldActive()?'Campo 3D · Pizzica per ingrandire':'Lavagna 2D';
+      background();draw();return;
+    }
     if(k==='closeTechnique')return techDialog.close();
     if(k==='applyTechnique')return applyTechnique();
     if(k.startsWith('passTechnique:'))return showTechnique(Number(k.split(':')[1]));
@@ -3198,19 +3403,23 @@ export function openBoard(host, db, profile, mark) {
     if(k.startsWith('savedCategoryVideo:'))return exerciseFromCatalog(Number(k.split(':')[1]),true,true);
     if(k==='deleteSavedDrill')return deleteSavedDrill();
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
+    if(k==='tryMotion'){$('#demoGesture').value='action';return demoPractice();}
     if(k==='stage3dDraft'){
-      pause();openSavedPreview(D(),null,status,null,'zone');
+      pause();openSavedPreview(D(),null,status,null,'action');
+      if(savedExercisePreview&&draftBox){savedExercisePreview.editorBox={...draftBox};savedExercisePreview.stageView=null;drawSavedPreview();}
       if(savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();
       return;
     }
-    if(['replayZone','replayFull','replayBoard'].includes(k)&&savedExercisePreview){
-      savedExercisePreview.view={replayZone:'zone',replayFull:'full',replayBoard:'board'}[k];
+    if(['replayAction','replayDetail','replayZone','replayFull','replayBoard'].includes(k)&&savedExercisePreview){
+      savedExercisePreview.orbit=0;
+      savedExercisePreview.view={replayAction:'action',replayDetail:'detail',replayZone:'zone',replayFull:'full',replayBoard:'board'}[k];
       updateReplayView();return drawSavedPreview();
     }
     if(k==='toggleSavedPreview')return playSavedPreview();
     if(k==='savedPrevPhase')return jumpSavedPreview(-1);
     if(k==='savedNextPhase')return jumpSavedPreview(1);
     if(k==='savedContact')return jumpSavedPreview('contact');
+    if(k==='savedReview')return jumpSavedPreview('review');
     if(k==='copySavedPreview')return addFromSavedPreview();
     if(k==='openDuel')return openManualDuel();
     if(k==='closeDuel')return $('#duelSetup').close();
@@ -3249,7 +3458,7 @@ export function openBoard(host, db, profile, mark) {
       return;
     }
     if (k === 'speed') {
-      const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+      const rates = [1,.5,.25,.75,1.25,1.5,2];
       speed = rates[(rates.indexOf(speed) + 1) % rates.length];
       controls(true);
       return;
@@ -3266,7 +3475,7 @@ export function openBoard(host, db, profile, mark) {
       return;
     }
     if (k === 'fit') {
-      fit(zoom === 1);
+      fit(nativeFieldActive()?fullPitch:zoom===1);
       return;
     }
     if (k === 'grid') {

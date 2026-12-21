@@ -6,7 +6,7 @@ export function passTechnique(a = {}) {
   const { contact, foot, surface } = a.tech || {};
   if(contact==='header')return {contact:'header',foot:'',surface:''};
   return {
-    contact: Object.hasOwn(contacts, contact) ? contact : (surface === 'instep' ? 'volley' : ''),
+    contact: Object.hasOwn(contacts, contact) ? contact : '',
     foot: Object.hasOwn(feet, foot) ? foot : '',
     surface: Object.hasOwn(surfaces, surface) ? surface : '',
   };
@@ -18,10 +18,10 @@ export function techniqueWords(a) {
 export function textTechnique(text) {
   const source = String(text).toLowerCase();
   const contact = /\bcontro[ -]?balzo\b/.test(source) ? 'bounce'
-    : /\b(?:di testa|colpo di testa)\b/.test(source) ? 'header'
-    : /\b(?:al|a|di) volo\b/.test(source) ? 'volley' : /\brasoterra\b/.test(source) ? 'ground' : '';
-  const foot = /\b(?:di destro|(?:col|con il|piede) destro)\b/.test(source) ? 'right'
-    : /\b(?:di sinistro|(?:col|con il|piede) sinistro)\b/.test(source) ? 'left' : '';
+    : /\b(?:di testa|colpo di testa|stacco di testa)\b/.test(source) ? 'header'
+    : /\b(?:(?:al|a|di) volo|vol[eé]e)\b/.test(source) ? 'volley' : /\brasoterra\b/.test(source) ? 'ground' : '';
+  const foot = /\b(?:di destro|(?:col|con il|piede|interno|esterno|collo) destro)\b/.test(source) ? 'right'
+    : /\b(?:di sinistro|(?:col|con il|piede|interno|esterno|collo) sinistro)\b/.test(source) ? 'left' : '';
   const surface = /\bcollo(?: del)? piede\b/.test(source) ? 'instep' : /\binterno\b/.test(source) ? 'inside' : /\besterno\b/.test(source) ? 'outside' : '';
   return contact || foot || surface ? passTechnique({ tech: { contact, foot, surface } }) : null;
 }
@@ -42,14 +42,14 @@ export function ballHeight(kind, t, start = 0, distance = 140) {
   const arc = Math.min(42, Math.max(19, distance * .12));
   if (kind === 'volley'||kind==='header') return start * (1 - t) + endpointHeight(kind) * t + arc * 4 * t * (1 - t);
   if (kind === 'bounce') {
-    // At 78% of the flight the ball touches the turf, immediately before the receiver.
-    if (t <= .78) { const u = t / .78; return start * (1 - u) + arc * 4 * u * (1 - u); }
-    return 11 * Math.sin((t - .78) / .22 * Math.PI / 2);
+    // At 84% of the flight the ball touches the turf, immediately before the receiver.
+    if (t <= .84) { const u = t / .84; return start * (1 - u) + arc * 4 * u * (1 - u); }
+    const u=(t-.84)/.16;return 11*u*(1.54-.54*u);
   }
   return start * (1 - t) ** 2;
 }
 // Share the contact instant between the drawing and the match-ball timeline.
-export const releaseAt = (kind, height) => height > 2 ? 0 : kind === 'shot' ? .19 : .15;
+export const releaseAt = (kind, height) => height > 2 ? 0 : kind === 'shot' ? .31 : .29;
 const ease = x => { x = clamp(x,0,1); return x*x*(3-2*x); };
 export const smoothMotion = ease;
 export function turnBetween(a, b, amount) {

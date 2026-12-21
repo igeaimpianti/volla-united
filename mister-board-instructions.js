@@ -1,4 +1,4 @@
-import { textTechnique, lateralControl, techniqueWords } from './mister-board-technique.js?v=1';
+import { textTechnique, lateralControl, techniqueWords } from './mister-board-technique.js?v=11';
 /* Compile plain Italian instructions into existing editable board phases. No remote service. */
 const actorKinds = {
   viola:'purple',arancione:'orange',arancioni:'orange',rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',
@@ -266,7 +266,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         }
         const a={k:'pass',who:sender.id,target:current.id,to:coords(pos.get(current.id))};
         const contact=textTechnique(action)?.contact;
-        if(contact==='volley'||contact==='bounce')a.feed=contact;
+        if(contact==='volley'||contact==='bounce'||contact==='header')a.feed=contact;
         useBall(a,action);
         receivedHoop.set(current.id,ring || items.find(o=>o.kind==='ring'&&distance(a.to,o)<=ringRadius(o)));
         phase(a,`${display(sender)} passa a ${display(current)}${ring ? ' nel '+display(ring) : ''}`);continue;
@@ -337,6 +337,8 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         }
         const a={k:'shot',who:current.id,target:null,to:coords(goal)};
         if(goal.id)a.destinationId=goal.id;
+        const tech=textTechnique(action);
+        if(tech)a.tech=tech;
         useBall(a,action); phase(a,`${display(current)} tira verso ${display(goal)}`);continue;
       }
       let kind, equipment, cue;
