@@ -1942,7 +1942,9 @@ export function openBoard(host, db, profile, mark) {
     const node=ctx.canvas,q=humanEngine.project(p,node.width,node.height);
     if(!q?.visible||q.x<0||q.y<0||q.x>node.width||q.y>node.height)return;
     const dpr=limit(node.width/(node.clientWidth||node.width),1,5);
-    const value=(o.kind==='coach'?'Mister ':o.kind==='keeper'?'P ':'')+displayNumber(o,source.items);
+    const foot=p.landing?.support;
+    const value=(o.kind==='coach'?'Mister ':o.kind==='keeper'?'P ':'')+displayNumber(o,source.items)
+      +(foot==='left'?' · SX':foot==='right'?' · DX':'');
     const x=q.x;
     ctx.font='800 '+(10.5*dpr)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
     const w=Math.max(19*dpr,ctx.measureText(value).width+11*dpr),h=14*dpr;
@@ -1950,7 +1952,7 @@ export function openBoard(host, db, profile, mark) {
     if(ballPositions.some(b=>Math.abs(x-b.x)<w*.6+6*dpr&&Math.abs(y-b.y)<h))y+=h*1.28;
     if(occupied.some(b=>Math.abs(x-b.x)<(w+b.w)*.5&&Math.abs(y-b.y)<h))return;
     occupied.push({x,y,w});
-    ctx.fillStyle=selectedNow?'#ffd66b':'#f9fcf6ec';
+    ctx.fillStyle=selectedNow||foot?'#ffd66b':'#f9fcf6ec';
     ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,h/2);ctx.fill();
     ctx.fillStyle='#132417';ctx.fillText(value,x,y+.35*dpr);
   }
@@ -3060,7 +3062,9 @@ export function openBoard(host, db, profile, mark) {
     }
     if(view!=='board'&&!humanEngine)note=[humanState==='loading'?'Caricamento dei giocatori…':'Vista 3D non disponibile su questo dispositivo. È attiva la lavagna.',note].filter(Boolean).join(' · ');
     if(noteNode.textContent!==note)noteNode.textContent=note;
-    const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+frame.s.actions.map(a=>previewActionText(frame.paths.get(a)?.skipCoach?{...a,k:'skipSide'}:a,source.items)).join(' / ');
+    const caption=state.time===0||!frame?'Disposizione di partenza'
+      :'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+((!frame.s.actions.length||frame.s.actions.some(a=>a.landingFoot)?frame.s.cue?.trim():'')||
+        frame.s.actions.map(a=>previewActionText(frame.paths.get(a)?.skipCoach?{...a,k:'skipSide'}:a,source.items)).join(' / '));
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
     btn('savedContact').disabled=art?!art.event:!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
     btn('savedReview').disabled=!art?.event;
