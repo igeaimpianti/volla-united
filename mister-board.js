@@ -507,6 +507,8 @@ export function compile(d) {
     tracks = new Map();
   let clock = 0;
   let previousOffset = new Map(), previousHeight = new Map();
+  // Follow the original ring lane even after shortening the previous stop.
+  const ringLanes=new Map();
   for (const [phaseIndex,s] of d.steps.entries()) {
     for(const supply of s.supplies||[]){
       const player=pos.get(supply.who), item=pos.get(supply.id);
@@ -523,7 +525,7 @@ export function compile(d) {
       const lateral = a.controlSide ? lateralControl(from, before.get(a.controlFrom), a.controlSide) : null;
       const offset = a.k === 'carry' && Number.isFinite(a.controlOffset?.x) && Number.isFinite(a.controlOffset?.y)
         ? point(from.x + limit(a.controlOffset.x,-85,85), from.y + limit(a.controlOffset.y,-85,85)) : null;
-      const line = stationKind[a.k]
+      let line = stationKind[a.k]
         ? exerciseRoute(a, from, before)
         : path(from, lateral || offset || before.get(a.destinationId) || a.to, a.curve);
       if(!['hops','skip'].includes(a.k))line.timing=curveTiming(line);
@@ -531,10 +533,19 @@ export function compile(d) {
       // Recognise the lateral out-and-back through a ring before a coach's feed.
       // Keep other runs, including the approach and the exit, unchanged.
       const feed=d.steps[phaseIndex+1]?.actions.find(b=>b.k==='pass'&&b.target===a.who&&before.get(b.who)?.kind==='coach');
-      if(a.k==='run'&&feed&&!a.curve&&!a.pace&&line.length<=95){
+      const lane=ringLanes.get(a.who);
+      ringLanes.delete(a.who);
+      if(a.k==='run'&&feed&&!a.curve&&!a.pace&&!a.destinationId&&line.length<=95){
         const coach=before.get(feed.who);
-        const ring=d.items.find(r=>r.kind==='ring'&&(dist(r,from)<3||dist(r,line.at(.5))<3));
+        const ring=d.items.find(r=>r.kind==='ring'&&(dist(r,from)<3||dist(r,line.at(.5))<3||
+          (lane&&lane.ring===r&&dist(r,{x:(lane.end.x+line.b.x)/2,y:(lane.end.y+line.b.y)/2})<3)));
         if(ring&&Math.abs((coach.x-ring.x)*(line.b.x-from.x)+(coach.y-ring.y)*(line.b.y-from.y))<.25*dist(coach,ring)*line.length){
+          const end=line.b,radius=dist(ring,end);
+          ringLanes.set(a.who,{ring,end});
+          if(radius>23&&radius<=48){
+            line=path(from,{x:lerp(ring.x,end.x,23/radius),y:lerp(ring.y,end.y,23/radius)});
+            line.timing=curveTiming(line);
+          }
           line.skipMode='side';line.skipCoach=coach;
         }
       }
@@ -1206,7 +1217,8 @@ export function openBoard(host, db, profile, mark) {
  <p class="muted" id="savedPreviewTechnique"></p>
  <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
  <label>Velocità <select id="savedPreviewSpeed" aria-label="Velocità anteprima"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select></label>${B('savedContact','Ferma al tocco')}${B('savedReview','Rivedi gesto')}</div>
- <input id="savedPreviewTime" style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
+ <label id="skipArmsLabel" hidden>Braccia nello skip <select id="skipArms"><option value="same">Stesso lato del ginocchio</option><option value="opposite">Braccio opposto</option></select></label>
+ <input id="savedPreviewTime"  style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
  <select id="savedPreviewFocus" aria-label="Calciatore da seguire" hidden></select></div>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
  <p id="savedPreviewError" class="live" role="status"></p>
@@ -1822,7 +1834,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=10');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=11');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -2870,6 +2882,7 @@ export function openBoard(host, db, profile, mark) {
       const models=[];
       for(const o of source.items)if(player(o)&&(!o.introduced||time>0))
         athleteFrame(ctx,o,positions.get(o.id)||o,frame,t,0,source.items,null,models);
+      for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value==='opposite';
       if(!state.box||state.stageView!==view){state.box=view==='full'?stageBox(source,compiled,true):state.editorBox||practiceBounds(source,compiled);state.stageView=view;}
       const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
       const live=sampleFrame||sample(frame,t);
@@ -3040,6 +3053,7 @@ export function openBoard(host, db, profile, mark) {
       savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone||!parent;
+      $('#skipArmsLabel').hidden=!compiled.frames.some(f=>[...f.paths.values()].some(line=>line.skipMode));
       $('#demoChoices').hidden=true;$('#savedViews').hidden=!canPlay;
       updateReplayView();
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
@@ -3335,6 +3349,7 @@ export function openBoard(host, db, profile, mark) {
     const { id, value } = e.target;
     if (id === 'sessionQuery')return renderSessions();
     if (id === 'categoryQuery')return renderCatalog();
+    if(savedExercisePreview&&id==='skipArms')return drawSavedPreview();
     if(savedExercisePreview&&id==='savedPreviewFocus'){savedExercisePreview.focus=value;return drawSavedPreview();}
     if(savedExercisePreview&&id==='savedPreviewSpeed'){
       const playing=!!savedPreviewRaf;

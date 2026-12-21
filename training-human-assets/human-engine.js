@@ -592,7 +592,23 @@ function strikePose(group,bones,e){
  shoe.quaternion.slerp(shoe.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(target),w);
  shoe.updateMatrixWorld(true);
 }
-// Opposite arm and knee, with a short stance and no leg crossing on side steps.
+// Aim each arm in the player's frame, retaining the sampled shoulder roll.
+function skipArm(group,bones,leg,drive,w){
+ const shoulder=bones[leg+'_shoulder'],elbow=bones[leg+'_elbow'];
+ const side=leg==='left'?1:-1;
+ function aim(bone,axis,x,y,z){
+   const q=bone.getWorldQuaternion(new THREE.Quaternion());
+   const target=new THREE.Vector3(x,y,z).normalize().applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion()));
+   const delta=new THREE.Quaternion().setFromUnitVectors(axis.normalize().applyQuaternion(q),target);
+   const local=bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(delta).multiply(q);
+   bone.quaternion.slerp(local,w);
+   bone.updateMatrixWorld(true);
+ }
+ const angle=.07+.85*drive;
+ aim(shoulder,elbow.position.clone(),side*.19,-Math.cos(angle),Math.sin(angle));
+ const bend=.50+.72*drive;
+ aim(elbow,new THREE.Vector3(-side*.035,-.095,-1),-side*.16,Math.sin(bend),Math.cos(bend));
+}
 function skipPose(group,bones,p,w){
  const lateral=p.skipMode==='side',dir=Math.sign(p.skipTurn||0);
  const phase=(p.cycles||0)*2*Math.PI;
@@ -600,14 +616,13 @@ function skipPose(group,bones,p,w){
  group.updateMatrixWorld(true);
  for(const leg of ['left','right']){
    const side=leg==='left'?1:-1,theta=phase+(side<0?Math.PI:0);
-   const raise=Math.max(0,Math.cos(theta)),sweep=Math.sin(theta);
+   const beat=Math.cos(theta),raise=Math.max(0,beat)**1.4,sweep=Math.sin(theta);
    const x=side*(lateral?.214:.123)+(lateral?dir*.129*sweep:0);
-   const z=lateral?.094*raise:.235*sweep+.116*raise;
-   const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(lateral?.18:.285),z));
-   const pole=group.localToWorld(new THREE.Vector3(x,.7,.52));
+   const z=lateral?.29*raise:.19*sweep+.31*raise;
+   const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(lateral?.415:.45),z));
+   const pole=group.localToWorld(new THREE.Vector3(x,.92,.6));
    plantFoot(bones,leg,target,w,pole);
-   bones[leg+'_shoulder'].rotateX(.31*Math.cos(theta)*w);
-   bones[leg+'_elbow'].rotateX(-.52*w);
+   skipArm(group,bones,leg,p.oppositeArms?-beat:beat,w);
  }
  group.updateMatrixWorld(true);
 }
