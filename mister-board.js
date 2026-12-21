@@ -579,7 +579,7 @@ export function humanPlayer(o,p,f,t,all){
   const x=p.x+(stop?stop.x*q:0),y=p.y+(stop?stop.y*q:0);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x,y,lift:hop,
     ringSteps:track?.ringSteps,ringTime:t,
-    shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:track?.skipMode,
+    frontSkip:a?.k==='skipFront'&&track?.skipMode==='front',shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:track?.skipMode,
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
@@ -1946,7 +1946,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=18');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=19');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';

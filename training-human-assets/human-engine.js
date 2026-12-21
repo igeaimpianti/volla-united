@@ -598,7 +598,7 @@ function strikePose(group,bones,e){
  shoe.updateMatrixWorld(true);
 }
 // Aim each arm in the player's frame, retaining the sampled shoulder roll.
-function skipArm(group,bones,leg,drive,w,lag=0){
+function skipArm(group,bones,leg,drive,w,lag=0,front=false){
  const shoulder=bones[leg+'_shoulder'],elbow=bones[leg+'_elbow'];
  const side=leg==='left'?1:-1;
  function aim(bone,axis,x,y,z){
@@ -611,7 +611,7 @@ function skipArm(group,bones,leg,drive,w,lag=0){
  }
  const angle=.07+.85*drive;
  aim(shoulder,elbow.position.clone(),side*.19,-Math.cos(angle),Math.sin(angle));
- const bend=.50+.72*drive+.12*lag;
+ const bend=.50+.72*drive+.12*lag-(front?.99*Math.max(0,-drive)**1.4:0);
  aim(elbow,new THREE.Vector3(-side*.035,-.095,-1),-side*.16,Math.sin(bend),Math.cos(bend));
 }
 // Pelvis follows the free leg. Counter-rotate the chest before solving the feet.
@@ -675,6 +675,30 @@ function ringPose(group,bones,p){
    plantFoot(bones,leg,ankle,blend,knee);
    skipArm(group,bones,leg,side*drive*(p.oppositeArms===false?1:-1),blend,side*lag);
    recoverBoot(group,bones,leg,pitch,blend);
+ }
+ group.updateMatrixWorld(true);
+}
+// Normalized foot cycle: support, heel recovery, knee drive, return.
+// Local distances in metres. The support leg travels back at the stride speed.
+function frontSkipPose(group,bones,p,w){
+ const cycle=p.cycles||0,angle=2*Math.PI*(cycle-.74);
+ const drive=Math.cos(angle);
+ const compression=.5+.5*Math.cos(2*angle+1.0);
+ group.position.y-=w*(.023+.065*compression);
+ balanceStride(bones,drive,w);
+ bones.middle.rotateX(.049*w);
+ group.updateMatrixWorld(true);
+ for(const leg of ['left','right']){
+   const side=leg==='left'?1:-1;
+   const t=(cycle+(side<0?.5:0))%1;
+   const heel=smooth(.28,.54,t),rise=smooth(.49,.78,t),down=smooth(.78,1,t);
+   const y=.092+.31*heel+.205*rise-.515*down;
+   const z=.20-1.43*Math.min(t,.33)-.044*heel+.619*rise-.1031*down;
+   const target=group.localToWorld(new THREE.Vector3(side*.096,y,z));
+   const pole=group.localToWorld(new THREE.Vector3(side*.126,.94,.67));
+   plantFoot(bones,leg,target,w,pole);
+   recoverBoot(group,bones,leg,.63*heel-.67*rise+.04*down,w);
+   skipArm(group,bones,leg,side*drive*(p.oppositeArms===false?1:-1),w,-side*Math.sin(angle),true);
  }
  group.updateMatrixWorld(true);
 }
@@ -898,6 +922,7 @@ function makeModel(assets,team,number){
    if(p.backSteps)backwardPose(group,bones,p,1-overlay);
    if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
    if(p.ringSteps)ringPose(group,bones,p);
+   else if(p.frontSkip)frontSkipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
    else if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
    if(passPose(intent))strikePose(group,bones,intent);
    if(intent&&(key==='pass'||key==='passLeft')){
