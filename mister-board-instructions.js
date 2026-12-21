@@ -348,6 +348,16 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         if(!['cone','pole','disc'].includes(equipment.kind))err('Per lo slalom indica coni, paletti o cinesini.');
         cue=kind==='weaveBall'?'slalom con palla':'slalom';
       }else if(/\b(?:skip\w*|scalett[ae]|scale?)\b/.test(action)){
+        if(ref&&ref.kind!=='ladder'&&/\b(?:lateral[ei]|frontal[ei])\b/.test(action)){
+          const side=/\blateral[ei]\b/.test(action);
+          for(const dst of chooseStations(items,ref,origin,'single')){
+            const a={k:side?'skipSide':'skipFront',who:current.id,target:null,destinationId:dst.id,to:coords(dst)};
+            if(distance(pos.get(current.id),a.to)<1)err('Indica un punto di arrivo diverso.');
+            phase(a,display(current)+(side?' · skip laterale':' · skip frontale')+' fino a '+display(dst));
+            pos.set(current.id,a.to);latestEquipment.set(current.id,[dst]);
+          }
+          continue;
+        }
         kind='skip'; equipment=ref || {kind:'ladder',numbers:[]}; cue='skip';
         if(equipment.kind!=='ladder')err('Per lo skip indica una scaletta.');
       }else if(/\b(?:salt\w*|cerchi?o?|ostacol\w*|ast[ae] (?:a terra|lung[ah]e?))\b/.test(action)){
@@ -375,6 +385,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
       if(['slalom','weaveBall'].includes(kind)&&selected.length<2)err('Servono almeno due attrezzi per lo slalom.');
       for(const row of kind==='skip'?selected.map(o=>[o]):[selected]){
         const a={k:kind,who:current.id,target:null,to:coords(row.at(-1)),stations:row.map(o=>o.id)};
+        if(kind==='skip'&&/\blateral[ei]\b/.test(action)){a.lateralSkip=true;cue='skip laterale';}
         const p=stationEnd?.(a,pos.get(current.id))||a.to;
         pos.set(current.id,coords(p));
         latestEquipment.set(current.id,row);

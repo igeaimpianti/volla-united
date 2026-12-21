@@ -1,5 +1,5 @@
-import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=5';
-import { buildWrittenExercise } from './mister-board-instructions.js?v=13';
+import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=6';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=14';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=12';
 import { stageBox } from './mister-board-stage3d.js?v=1';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
@@ -29,7 +29,7 @@ function displayNumber(o, items) {
 }
 const isSlalom=k=>k==='slalom'||k==='weaveBall';
 const stationKind = { slalom: 'cone', weaveBall: 'cone', skip: 'ladder', hops: 'ring' };
-const moves = ['run', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
+const moves = ['run','skipFront','skipSide', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
   dribbles = (k) => k === 'carry' || k === 'weaveBall',
   withBall = (k) => dribbles(k) || k === 'pass' || k === 'shot',
   travel = (k) => k !== 'pass' && k !== 'shot';
@@ -59,7 +59,7 @@ const names = {
   bench:'Panca',flag:'Bandierina',target:'Bersaglio',
   slalom: 'Slalom',
   weaveBall: 'Slalom con palla',
-  skip: 'Skip',
+  skip: 'Skip scaletta',skipFront:'Skip frontale',skipSide:'Skip laterale',
   hops: 'Salti nei cerchi',
   run: 'Corsa',
   carry: 'Conduzione',
@@ -76,7 +76,7 @@ const tone = {
   keeper: '#ffd349',
   slalom: '#ffffff',
   weaveBall: '#ffdb57',
-  skip: '#ffffff',
+  skip: '#ffffff',skipFront:'#ffffff',skipSide:'#ffffff',
   hops: '#ffffff',
   run: '#ffffff',
   carry: '#ffdb57',
@@ -396,7 +396,7 @@ function stepCycles(track,action,duration,initial){
   for(let i=1;i<=32;i++){
     const at=travelAt(i/32,track),metres=(at-prev)*track.length*.083;
     const pace=metres*32000/duration;
-    const stride=dribbles(action.k)?3.24:2.4+.68*smoothMotion((pace-3)/3.4);
+    const stride=track.skipMode?1.43:dribbles(action.k)?3.24:2.25+1.03*smoothMotion((pace-3)/4);
     phases.push(phases[i-1]+metres/stride);
     prev=at;
   }
@@ -425,7 +425,15 @@ function stitchActors(frames,items,layout){
       }else if(moving&&nextTrack&&travel(nextAction.k)){
         exit=turnBetween(exit,trackFacing(nextTrack,0,exit),.5);
       }
-      const entry=previous?.exit??(a?.controlSide||incoming?receive:goal);
+      if(moving&&track.skipMode){
+        const normal=goal+Math.PI/2;
+        const feeder=next?.s.actions.find(b=>b.target===a.who)?.who;
+        const ref=track.skipCoach||f.before.get(feeder);
+        const aim=ref?Math.atan2(ref.y-p.y,ref.x-p.x):previous?.exit??normal;
+        track.skipTurn=track.skipMode==='front'?0:Math.cos(aim-normal)>=0?Math.PI/2:-Math.PI/2;
+        exit=trackFacing(track,1,goal)+track.skipTurn;
+      }else if(moving&&nextTrack?.skipCoach)exit=goal;
+      const entry=previous?.exit??(a?.controlSide||incoming?receive:goal+(track?.skipTurn||0));
       const phase=previous?.distance||0;
       const previousTrack=previous?.moving&&track?.start>0?previous.track:null;
       const followingTrack=moving&&track.end>0&&nextTrack&&travel(nextAction?.k)?nextTrack:null;
@@ -463,7 +471,7 @@ function motionAt(o,f,t){
   const q=moving?travelAt(t,track):0;
   let facing;
   if(moving){
-    facing=trackFacing(track,q,entry);
+    facing=trackFacing(track,q,entry)+(track.skipTurn||0);
     if(t<.27)facing=turnBetween(entry,facing,t/.27);
     if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
   }else if(track&&moment?.release>0){
@@ -486,7 +494,7 @@ export function humanPlayer(o,p,f,t,all){
   const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
   const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
-    facing,cycles,bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
+    skipMode:track?.skipMode,skipTurn:track?.skipTurn,facing,cycles,bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
 }
 
 export function compile(d) {
@@ -519,6 +527,17 @@ export function compile(d) {
         ? exerciseRoute(a, from, before)
         : path(from, lateral || offset || before.get(a.destinationId) || a.to, a.curve);
       if(!['hops','skip'].includes(a.k))line.timing=curveTiming(line);
+      if(['skipSide','skipFront','skip'].includes(a.k))line.skipMode=a.k==='skipSide'||a.lateralSkip?'side':'front';
+      // Recognise the lateral out-and-back through a ring before a coach's feed.
+      // Keep other runs, including the approach and the exit, unchanged.
+      const feed=d.steps[phaseIndex+1]?.actions.find(b=>b.k==='pass'&&b.target===a.who&&before.get(b.who)?.kind==='coach');
+      if(a.k==='run'&&feed&&!a.curve&&!a.pace&&line.length<=95){
+        const coach=before.get(feed.who);
+        const ring=d.items.find(r=>r.kind==='ring'&&(dist(r,from)<3||dist(r,line.at(.5))<3));
+        if(ring&&Math.abs((coach.x-ring.x)*(line.b.x-from.x)+(coach.y-ring.y)*(line.b.y-from.y))<.25*dist(coach,ring)*line.length){
+          line.skipMode='side';line.skipCoach=coach;
+        }
+      }
       paths.set(a,line);
       pos.set(a.who,line.b);
     }
@@ -530,7 +549,7 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           (paths.get(a).length * 1000) /
-          ({ run: 87, carry: 72, pass: 303, shot: 445, slalom: 72, weaveBall: 67, skip: 58, hops: 67 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, weaveBall: 67, skip: 58, hops: 67 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
@@ -1181,7 +1200,7 @@ export function openBoard(host, db, profile, mark) {
  <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
  <p class="muted" id="savedPreviewMeta"></p>
  <p id="savedPreviewPhase" class="note"></p>
- <div id="demoChoices" hidden><select id="demoGesture" aria-label="Dimostrazione"><option value="action">Passaggi e tiro</option><option value="ground">Passaggio rasoterra</option><option value="volley">Al volo</option><option value="bounce">Controbalzo</option><option value="header">Stacco di testa</option></select><select id="demoFoot" aria-label="Piede della dimostrazione"><option value="right">Destro</option><option value="left">Sinistro</option></select></div>
+ <div id="demoChoices" hidden><select id="demoGesture" aria-label="Dimostrazione"><option value="action">Passaggi e tiro</option><option value="ground">Piatto rasoterra</option><option value="groundLaces">Collo rasoterra</option><option value="volleyInside">Piatto al volo</option><option value="volley">Collo al volo</option><option value="bounce">Controbalzo</option><option value="header">Stacco di testa</option></select><select id="demoFoot" aria-label="Piede della dimostrazione"><option value="right">Destro</option><option value="left">Sinistro</option></select></div>
  <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayAction','Azione')}${B('replayDetail','Gesto')}${B('replayZone','Zona')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
  <p class="muted" id="savedPreviewTechnique"></p>
@@ -1313,7 +1332,7 @@ export function openBoard(host, db, profile, mark) {
       {
         slalom: 'slalom tra i coni',
         weaveBall: 'guida la palla tra i coni',
-        skip: 'skip sulla scaletta',
+        skip: 'skip sulla scaletta',skipFront:'skip frontale',skipSide:'skip laterale',
         hops: 'salta nei cerchi',
         run: 'corri',
         pass: 'passa a ' + label(a.target),
@@ -1637,7 +1656,7 @@ export function openBoard(host, db, profile, mark) {
       'run',
       'pass',
       'slalom',
-      'skip',
+      'skipFront','skipSide','skip',
       'hops',
       'carry',
       'shot',
@@ -1766,7 +1785,7 @@ export function openBoard(host, db, profile, mark) {
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    c.setLineDash(['run', 'slalom', 'skip', 'hops'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
+    c.setLineDash(['run','skipSide','skipFront','slalom', 'skip', 'hops'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
     c.lineWidth = active ? 6 : 4;
     c.strokeStyle = color;
     c.beginPath();
@@ -1803,7 +1822,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=9');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=10');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -1908,7 +1927,7 @@ export function openBoard(host, db, profile, mark) {
   function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
     if(models){models.push(humanPlayer(o,p,f,t,all));return;}
     const {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop}=motionAt(o,f,t);
-    const step=a?.k==='skip'?10.5:RUN_STEP;
+    const step=track?.skipMode?8.5:RUN_STEP;
     const intensity=smoothMotion(speed/46)*(moment?.mode==='control'?1-moment.pose.impact:1);
     let gait=null;
     if(moving&&a.k!=='hops'){
@@ -2928,7 +2947,7 @@ export function openBoard(host, db, profile, mark) {
     }
     if(view!=='board'&&!humanEngine)note=[humanState==='loading'?'Caricamento dei giocatori…':'Vista 3D non disponibile su questo dispositivo. È attiva la lavagna.',note].filter(Boolean).join(' · ');
     if(noteNode.textContent!==note)noteNode.textContent=note;
-    const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+frame.s.actions.map(a=>previewActionText(a,source.items)).join(' / ');
+    const caption=state.time===0||!frame?'Disposizione di partenza':'Fase '+(frame.index+1)+'/'+compiled.frames.length+' · '+frame.s.actions.map(a=>previewActionText(frame.paths.get(a)?.skipCoach?{...a,k:'skipSide'}:a,source.items)).join(' / ');
     if($('#savedPreviewPhase').textContent!==caption)$('#savedPreviewPhase').textContent=caption;
     btn('savedContact').disabled=art?!art.event:!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
     btn('savedReview').disabled=!art?.event;
@@ -3044,7 +3063,8 @@ export function openBoard(host, db, profile, mark) {
     pause();
     const id=$('#demoGesture').value,foot=$('#demoFoot').value;
     const type=id==='action'?'action':'detail';
-    const drill=practiceExample(id,foot);
+    const contact=id==='volleyInside'?'volley':id==='groundLaces'?'ground':id;
+    const drill=practiceExample(contact,foot,id==='volleyInside'?'inside':id==='groundLaces'?'instep':'');
     openSavedPreview(drill,null,status,null,type);
     const state=savedExercisePreview;
     if(!state)return;
@@ -3053,7 +3073,7 @@ export function openBoard(host, db, profile, mark) {
     $('#demoChoices').hidden=false;
     $('#demoFoot').hidden=['header','action'].includes(id);
     $('#savedPreviewMeta').textContent='Esempio · La seduta resta invariata';
-    if(type==='detail')state.time=id==='ground'?685:420;
+    if(type==='detail')state.time=contact==='ground'?685:420;
     drawSavedPreview();playSavedPreview();
   }
   $('#demoGesture').onchange=demoPractice;

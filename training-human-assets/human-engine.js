@@ -564,28 +564,52 @@ function matchFit(source){
 
 // Two-link leg solve in world space. Keep the bend plane of the sampled
 // knee and the boot's orientation. Clamp reach without stretching bones.
+function passPose(e){
+ return e && (specificVolley(e)||(['pass','passLeft','movingPass','movingPassLeft'].includes(e.key)&&
+   (e.surface==='inside'||e.surface==='instep')));
+}
 function specificVolley(e){
  return e.contact==='volley' && (e.key==='air'||e.key==='airLeft') &&
    (e.surface==='inside'||e.surface==='instep');
 }
 // Rig axes: local -Y points along the boot, +Z through the laces.
-function volleyPose(group,bones,e){
- const t=e.since,w=smooth(-.21,-.055,t)*(1-smooth(.065,.245,t));
+function strikePose(group,bones,e){
+ const high=specificVolley(e),t=e.since,w=smooth(high?-.295:-.23,-.055,t)*(1-smooth(.06,high?.325:.26,t));
  if(w<.001)return;
  const inside=e.surface==='inside',side=e.foot==='left'?1:-1;
  const local=(x,y,z)=>group.localToWorld(new THREE.Vector3(side*x,y,z));
- const swing=Math.tanh(t*9);
- const ankle=inside?local(.335-.104*swing,.626+.067*swing,.593+.27*swing)
-                   :local(.236-.045*swing,.694+.15*swing,.677+.315*swing);
- const pole=inside?local(.49,.81,.285):local(.215,.81,.43);
+ const swing=Math.tanh(t*8);
+ const ankle=high?(inside?local(.29-.086*swing,.525+.09*swing,.515+.24*swing)
+                         :local(.18-.045*swing,.585+.13*swing,.566+.255*swing))
+                 :local(inside?.215-.084*swing:.158,.125+.08*swing*swing,.225+.30*swing);
+ const pole=inside?local(.48,high?1.03:.69,.55):local(.17,high?1.12:.8,.58);
  plantFoot(bones,e.foot,ankle,w,pole);
  const shoe=bones[e.foot+'_ankle'];
  const turn=(axis,r)=>new THREE.Quaternion().setFromAxisAngle(axis,r);
  const target=group.getWorldQuaternion(new THREE.Quaternion())
    .multiply(turn(new THREE.Vector3(0,1,0),side*(inside?1.39-.13*swing:.055)))
-   .multiply(turn(new THREE.Vector3(1,0,0),-Math.PI/2+(inside?-.09:.96-.19*swing)));
+   .multiply(turn(new THREE.Vector3(1,0,0),-Math.PI/2+(inside?-.085:(high?.94:.34)-.15*swing)));
  shoe.quaternion.slerp(shoe.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(target),w);
  shoe.updateMatrixWorld(true);
+}
+// Opposite arm and knee, with a short stance and no leg crossing on side steps.
+function skipPose(group,bones,p,w){
+ const lateral=p.skipMode==='side',dir=Math.sign(p.skipTurn||0);
+ const phase=(p.cycles||0)*2*Math.PI;
+ group.position.y+=w*(.024*Math.cos(2*phase)-.075);
+ group.updateMatrixWorld(true);
+ for(const leg of ['left','right']){
+   const side=leg==='left'?1:-1,theta=phase+(side<0?Math.PI:0);
+   const raise=Math.max(0,Math.cos(theta)),sweep=Math.sin(theta);
+   const x=side*(lateral?.214:.123)+(lateral?dir*.129*sweep:0);
+   const z=lateral?.094*raise:.235*sweep+.116*raise;
+   const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(lateral?.18:.285),z));
+   const pole=group.localToWorld(new THREE.Vector3(x,.7,.52));
+   plantFoot(bones,leg,target,w,pole);
+   bones[leg+'_shoulder'].rotateX(.31*Math.cos(theta)*w);
+   bones[leg+'_elbow'].rotateX(-.52*w);
+ }
+ group.updateMatrixWorld(true);
 }
 function plantFoot(bones,side,target,weight,pole=null){
  if(weight<.001)return;
@@ -653,16 +677,18 @@ function makeModel(assets,team,number){
    // GameplayFootball's rig faces +Z; pitch positions are X/Z.
    group.rotation.y=Math.PI/2-p.facing;
    for(const a of actions.values()){a.enabled=false;a.setEffectiveWeight(0);}
-   const intent=p.intent,a=assets.motion[intent?.key],run=p.carry?'dribble':'run';
+   const intent=p.intent;
+   const key=passPose(intent)?(intent.foot==='left'?'passLeft':'pass'):intent?.key;
+   const a=assets.motion[key],run=p.carry?'dribble':'run';
    const drive=get(run),jog=get('jog'),idle=get('idle');
    let overlay=0,time=0;
    if(a){
      const dt=intent.since, length=a.clip.duration;
      time=THREE.MathUtils.clamp(a.instant+dt,0,length-.0001);
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
-     const action=get(intent.key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
+     const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=smooth(.3,2.1,speed);
+   const speed=p.speed||0,stride=p.skipMode?0:smooth(.05,4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
    const phase=((p.cycles??0)+.2)%1;
    const mix=p.carry?1:smooth(3.1,6.35,speed);
@@ -679,7 +705,7 @@ function makeModel(assets,team,number){
      const leg=bones[intent.foot+'_ankle'];
      const side=intent.foot==='left'?-1:1;
      const influence=overlay*(1-smooth(.065,.19,Math.abs(intent.since)));
-     if(leg && !specificVolley(intent)){
+     if(leg && !passPose(intent)){
        leg.rotateZ(side*influence*(intent.surface==='outside'?-.36:intent.surface==='inside'?.22:0));
        if(intent.surface==='instep')leg.rotateX(influence*.10);
      }
@@ -689,12 +715,8 @@ function makeModel(assets,team,number){
    const breath=Math.sin((p.clock||0)*2.65+number*2.7);
    bones.middle.rotateX(rest*(.049+.012*breath));
    bones.middle.rotateZ(rest*.032*Math.sin((p.clock||0)*1.8+number));
-   if(p.look!=null){
-     const turn=THREE.MathUtils.clamp(p.look,-.91,.91)*(1-overlay);
-     bones.middle.rotateY(-turn*.24);
-     bones.neck.rotateY(-turn*.47);
-     bones.head.rotateY(-turn*.22);
-   }
+   // The neck's local Y points forwards. Turn around the pitch vertical.
+   const gaze=THREE.MathUtils.clamp(p.look||0,-.48,.48)*(1-overlay)*(1-.88*stride);
    // Load the hips just before braking and stay on the forefoot while
    // waiting for a return. Preserve the measured pose at ball contact.
    const ready=(p.ready||0)*(1-overlay);
@@ -732,12 +754,23 @@ function makeModel(assets,team,number){
      group.position.y-=load;group.updateMatrixWorld(true);
      plantFoot(bones,'left',left,1);plantFoot(bones,'right',right,1);
    }
-   if(intent && specificVolley(intent))volleyPose(group,bones,intent);
-   if(intent&&(intent.key==='pass'||intent.key==='passLeft')){
+   if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
+   if(passPose(intent))strikePose(group,bones,intent);
+   if(intent&&(key==='pass'||key==='passLeft')){
      const dt=intent.since,side=intent.foot==='left'?'right':'left';
      const w=smooth(-.21,-.117,dt)*(1-smooth(.09,.195,dt));
      const target=new THREE.Vector3(side==='left'?.186:-.186,.089,.107);
      plantFoot(bones,side,group.localToWorld(target),w);
+   }
+   if(gaze||stride||p.skipMode){
+     const head=bones.head,world=head.getWorldQuaternion(new THREE.Quaternion());
+     const up=new THREE.Vector3(0,1,0);
+     const level=group.getWorldQuaternion(new THREE.Quaternion())
+       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.34));
+     world.slerp(level,(p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
+     world.premultiply(new THREE.Quaternion().setFromAxisAngle(up,-gaze));
+     head.quaternion.copy(head.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+     head.updateMatrixWorld(true);
    }
    return {bones,group};
  }
@@ -770,11 +803,16 @@ function contactProbe(assets){
      v.x+=.14;v.y+=.29;
    }else if(e.contact==='header'){
      v=hit('head');v.y+=.095;v.x+=.221;
-   }else if(specificVolley(e)){
+   }else if(passPose(e)){
      // Centre one ball radius beyond the medial panel or upper laces.
      const medial=e.foot==='left'?-1:1;
      v=body[e.foot+'_ankle'].localToWorld(e.surface==='inside'?
        new THREE.Vector3(medial*.16,-.092,-.031):new THREE.Vector3(0,-.116,.132));
+     if(e.contact==='ground'){
+       // Low service meets the front of the laces rather than the upper ankle.
+       if(e.surface==='instep')v=body[e.foot+'_ankle'].localToWorld(new THREE.Vector3(0,-.269,.086));
+       v.y=.116;
+     }
    }else{
      v=hit(e.foot+'_ankle');
      const side=e.foot==='left'?-1:1;
