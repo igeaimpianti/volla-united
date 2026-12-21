@@ -824,7 +824,7 @@ const searchKey = value => String(value ?? '').normalize('NFD').replace(/[\u0300
 const exerciseCategories=value=>{
   const labels=new Map();
   for(const part of String(value??'').split(',')){
-    const label=categoryLabel(part),key=searchKey(label);
+    const label=categoryLabel(part).toLocaleUpperCase('it'),key=searchKey(label);
     if(key&&!labels.has(key))labels.set(key,label);
   }
   return [...labels.values()];
@@ -1162,6 +1162,7 @@ export function openBoard(host, db, profile, mark) {
  .written{padding:10px 12px}#writtenChoices[hidden]{display:none}#writtenChoices{flex-wrap:wrap;gap:7px}.written summary{min-height:43px;display:flex;align-items:center;font-size:15px;font-weight:800}.written textarea{line-height:1.45;resize:vertical}.written .muted{margin:2px 0 7px}.written .row{margin-top:8px}.written .row button{white-space:normal;flex:1 1 124px}.written ol{padding-left:22px;margin:9px 0;color:#e5efdb}.written li+li{margin-top:3px}.written [role=status]{line-height:1.45;margin-top:8px;color:#ffd378}
 
  #slalomSide[hidden]{display:none}#slalomSide{padding:8px;background:#1a2531;border-radius:10px}.slalom-edit{gap:4px;margin:0 0 8px;padding:4px 8px}.slalom-edit button{min-height:34px;padding:6px 8px}#duelSetup .duel-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}#duelSetup p{margin:8px 0}#duelSetup .bar{margin-top:12px}#duelSetup select{padding-inline:7px}.duel-launch{grid-column:1/-1;min-height:44px!important;display:block!important;white-space:normal!important;text-align:center;padding:8px!important}.duel-launch small{display:block;color:var(--soft);font-weight:500;margin-top:3px}
+ #exerciseCategory,#exerciseSaveCategory{text-transform:uppercase}
  #savedCategories{width:min(94vw,560px)}#categoryRecords .record{gap:7px}#categoryRecords .record div{flex:1;min-width:0}#categoryRecords .record small{display:block;color:var(--soft)}#categoryRecords .category-button{width:100%;text-align:left;white-space:normal;margin-top:6px}#savedCategories [hidden]{display:none}
  #categoryRecords .record{display:grid;grid-template-columns:120px minmax(0,1fr) auto;grid-template-areas:"thumb info video"}
  #categoryRecords .record.adding{grid-template-areas:"thumb info video" "thumb info add"}
@@ -2336,7 +2337,7 @@ export function openBoard(host, db, profile, mark) {
   function presentationHeader(){
     $('#showTitle').textContent = D().title || doc.title || 'Esercizio ' + (di + 1);
     $('#showSession').textContent=[doc.title||'Volla United',doc.category].filter(Boolean).join(' · ');
-    $('#showContext').textContent=['Esercizio '+(di+1)+' di '+doc.drills.length,D().category,D().minutes+' min'].filter(Boolean).join(' · ');
+    $('#showContext').textContent=['Esercizio '+(di+1)+' di '+doc.drills.length,exerciseCategoryText(D().category),D().minutes+' min'].filter(Boolean).join(' · ');
     const picker=$('#showDrill');
     picker.replaceChildren(...doc.drills.map((d,i)=>new Option((i+1)+' · '+(d.title||'Esercizio'),String(i))));
     picker.value=String(di);picker.hidden=doc.drills.length<2;
@@ -2618,7 +2619,7 @@ export function openBoard(host, db, profile, mark) {
   canvas.onpointerup = (e) => release(e, false);
   canvas.onpointercancel = (e) => release(e, true);
   function load(row, exerciseIndex=0, standalone=false) {
-    const drills=Array.isArray(row.drills)&&row.drills.length?row.drills:[drill()];
+    const drills=Array.isArray(row.drills)&&row.drills.length?row.drills.map(d=>({...d,category:exerciseCategoryText(d.category)})):[drill()];
     doc = {...row,drills,category:row.category||drills[0]?.sessionCategory||''};
     draftBox=null;
     editingStandalone=standalone;
@@ -2715,7 +2716,7 @@ export function openBoard(host, db, profile, mark) {
     try{
       const payload={whole,session:{title:doc.title,category:doc.category,day:doc.day},exercises:indices.map(i=>{
         const d=doc.drills[i], frames=compile(d).frames, seen=new Set();
-        const title=d.title.trim(),category=d.category.trim(),notes=d.notes;
+        const title=d.title.trim(),category=exerciseCategoryText(d.category),notes=d.notes;
         return {title,category,notes,minutes:limit(Math.round(Number(d.minutes)||10),1,180),
           items:d.items.filter(o=>!o.introduced).map(o=>({kind:o.kind,label:names[o.kind],num:displayNumber(o,d.items),x:o.x,y:o.y,angle:o.angle,scale:o.scale})),
           paths:frames.flatMap(f=>[...f.paths]).filter(([a,l])=>{
@@ -2762,7 +2763,7 @@ export function openBoard(host, db, profile, mark) {
     const row = {
       title: doc.title.trim(),
       day: doc.day,
-      drills: doc.drills.map((d,i)=>{const copy={...d};delete copy.sessionCategory;delete copy.archiveKind;if(i===0)copy.sessionCategory=categoryLabel(doc.category);return copy;}),
+      drills: doc.drills.map((d,i)=>{const copy={...d,category:exerciseCategoryText(d.category)};delete copy.sessionCategory;delete copy.archiveKind;if(i===0)copy.sessionCategory=categoryLabel(doc.category);return copy;}),
       edited_at: new Date().toISOString(),
     };
     try {
@@ -2865,7 +2866,7 @@ export function openBoard(host, db, profile, mark) {
       const groups=groupsOf(sessionRows,r=>r.category),old=filter.value;
       filter.replaceChildren(new Option('Tutte le categorie',''),...groups.map(g=>new Option(g.label,g.key)));
       filter.value=groups.some(g=>g.key===old)?old:'';
-      fillOptions('#squadCategories',groups.map(g=>g.label).filter(x=>x!=='Senza categoria'));
+      fillOptions('#squadCategories',groups.map(g=>g.label).filter(x=>searchKey(x)!=='senza categoria'));
       renderSessions();
     }catch{
       if(ticket!==sessionTicket||!archive.open)return;
@@ -2923,7 +2924,7 @@ export function openBoard(host, db, profile, mark) {
   function copySavedExercise(source,notice,dialog){
     const replace=doc.drills.length===1&&emptyExercise();
     if(!replace&&doc.drills.length>=40){notice('Questa seduta ha già 40 esercizi. Rimuovine uno prima di aggiungerne un altro.');return;}
-    const next=structuredClone({...drill(), title:typeof source.title==='string'?source.title.slice(0,80):'', category:typeof source.category==='string'?source.category.slice(0,60):'', notes:typeof source.notes==='string'?source.notes.slice(0,2000):'', minutes:limit(Math.round(Number(source.minutes)||10),1,180), lines:source.lines==='plain'?'plain':'full', items:source.items,steps:source.steps,instructionSource:typeof source.instructionSource==='string'?source.instructionSource.slice(0,1400):''});
+    const next=structuredClone({...drill(), title:typeof source.title==='string'?source.title.slice(0,80):'', category:exerciseCategoryText(typeof source.category==='string'?source.category.slice(0,60):''), notes:typeof source.notes==='string'?source.notes.slice(0,2000):'', minutes:limit(Math.round(Number(source.minutes)||10),1,180), lines:source.lines==='plain'?'plain':'full', items:source.items,steps:source.steps,instructionSource:typeof source.instructionSource==='string'?source.instructionSource.slice(0,1400):''});
     try{
       if(next.items.length>90||next.steps.length>100)throw new Error('incompatible');
       compile(next);
@@ -3201,7 +3202,7 @@ export function openBoard(host, db, profile, mark) {
       $('#demoChoices').hidden=true;$('#savedViews').hidden=!canPlay;
       updateReplayView();
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
-      $('#savedPreviewMeta').textContent=[material.category,Number.isFinite(material.minutes)?material.minutes+' min':'',descriptions.length?descriptions.length+' fasi':'Campo senza fasi'].filter(Boolean).join(' · ');
+      $('#savedPreviewMeta').textContent=[exerciseCategoryText(material.category),Number.isFinite(material.minutes)?material.minutes+' min':'',descriptions.length?descriptions.length+' fasi':'Campo senza fasi'].filter(Boolean).join(' · ');
       $('#savedPreviewTime').max=Math.ceil(compiled.duration);$('#savedPreviewControls').hidden=!canPlay;
       $('#savedPreviewNotes').textContent=material.notes||'';
       $('#savedPreviewInfo').hidden=!material.notes&&!descriptions.length;
@@ -3328,7 +3329,7 @@ export function openBoard(host, db, profile, mark) {
         if(!catalogMore)break;
       }
       catalogRows.sort((a,b)=>Number(b.standalone)-Number(a.standalone)||a.title.localeCompare(b.title,'it',{numeric:true}));
-      fillOptions('#exerciseCategories',catalogRows.flatMap(e=>exerciseCategories(e.category)).filter(x=>x!=='Senza categoria'));
+      fillOptions('#exerciseCategories',catalogRows.flatMap(e=>exerciseCategories(e.category)).filter(x=>searchKey(x)!=='senza categoria'));
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
       catalogMore=true;catalogNotice('Archivio non completo. Premi «Riprova» per caricare il resto.');
