@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ballHeight,contactPose,drawAthlete,approachTouch,turnBetween} from '../mister-board-technique.js';
+import {ballHeight,contactPose,drawAthlete,approachTouch,turnBetween,limbJoint,MODEL_HEIGHT,PITCH_GOAL,PITCH_ATHLETE_SCALE} from '../mister-board-technique.js';
 
 test('volleys stay airborne and a half volley has one turf contact before the strike',()=>{
   assert.ok(ballHeight('volley',.78)>15);
@@ -55,4 +55,18 @@ test('one-touch pose and ball agree at the end of the service and start of the s
   assert.equal(approachTouch('ready',1,0,false),0);
   assert.equal(approachTouch('pass',0,.15),0);
   assert.equal(approachTouch('pass',.15,.15),1);
+});
+
+test('the articulated rig preserves bone lengths even for unreachable targets',()=>{
+  for(const [hand,hint] of [[[9,8,2],[0,1,0]],[[0,-2,0],[0,1,0]],[[0,0,0],[0,0,0]],[[0,120,0],[0,1,0]]]){
+    const root=[0,0,0],{joint,end}=limbJoint(root,hand,hint,10.7,10);
+    assert.ok(Math.abs(Math.hypot(...joint)-10.7)<1e-8);
+    assert.ok(Math.abs(Math.hypot(...joint.map((v,i)=>v-end[i]))-10)<1e-8);
+  }
+});
+
+test('the keeper and outfield rig stand below the shared full-size crossbar',()=>{
+  assert.equal(PITCH_GOAL.width,88);
+  assert.ok(MODEL_HEIGHT*PITCH_ATHLETE_SCALE/PITCH_GOAL.height>.7);
+  assert.ok(MODEL_HEIGHT*PITCH_ATHLETE_SCALE/PITCH_GOAL.height<.81);
 });
