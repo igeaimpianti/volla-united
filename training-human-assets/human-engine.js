@@ -582,6 +582,13 @@ function strikePose(group,bones,e){
  const high=specificVolley(e),t=e.since,w=smooth(high?-.295:-.23,-.055,t)*(1-smooth(.06,high?.325:.26,t));
  if(w<.001)return;
  const inside=e.surface==='inside',side=e.foot==='left'?1:-1;
+ // Open the supporting arm during preparation and release it after contact.
+ const reach=smooth(-.29,-.09,t)*(1-smooth(.015,.29,t));
+ const arm=bones[side>0?'right_shoulder':'left_shoulder'];
+ arm.rotateZ(-side*.24*reach);
+ bones.middle.rotateZ(side*.041*reach);
+ bones.neck.rotateZ(-side*.029*reach);
+ group.updateMatrixWorld(true);
  const local=(x,y,z)=>group.localToWorld(new THREE.Vector3(side*x,y,z));
  const swing=Math.tanh(t*8);
  const ankle=high?(inside?local(.29-.086*swing,.525+.09*swing,.515+.24*swing)
@@ -657,7 +664,8 @@ function ringPose(group,bones,p){
  const rhythm=Math.PI*(t-.025)/.23;
  const drive=lead*Math.sin(rhythm);
  const lag=lead*Math.cos(rhythm);
- const blend=smooth(0,.085,t)*(1-smooth(.92,1,t));
+ const blend=smooth(0,.128,t)*(1-smooth(.88,1,t));
+ const supportBlend=smooth(0,.044,t)*(1-smooth(.956,1,t));
  const wide=smooth(.32,1.08,feet[0].pos.distanceTo(feet[1].pos));
  group.position.x=center.x;group.position.z=center.z;
  // Compress on contact and spring up as the support leg extends.
@@ -672,7 +680,7 @@ function ringPose(group,bones,p){
    ankle.y=.092+.43*lift;
    const knee=center.clone().addScaledVector(left,side*.17).addScaledVector(forward,.59);
    knee.y=.93;
-   plantFoot(bones,leg,ankle,blend,knee);
+   plantFoot(bones,leg,ankle,supportBlend,knee);
    skipArm(group,bones,leg,side*drive*(p.oppositeArms===false?1:-1),blend,side*lag);
    recoverBoot(group,bones,leg,pitch,blend);
  }
@@ -693,8 +701,11 @@ function frontSkipPose(group,bones,p,w){
    const t=(cycle+(side<0?.5:0))%1;
    const heel=smooth(.28,.54,t),rise=smooth(.49,.78,t),down=smooth(.78,1,t);
    const y=.092+.31*heel+.205*rise-.515*down;
-   const z=.20-1.43*Math.min(t,.33)-.044*heel+.619*rise-.1031*down;
-   const target=group.localToWorld(new THREE.Vector3(side*.096,y,z));
+   // Match horizontal foot velocity on both sides of the stance interval.
+   const release=THREE.MathUtils.clamp((t-.30)/.20,0,1);
+   const land=THREE.MathUtils.clamp((t-.78)/.22,0,1);
+   const z=.20-1.43*Math.min(t,.30)-.143*release*(2-release)+.675*rise-.103*land**3;
+   const target=group.localToWorld(new THREE.Vector3(side*.096,y+w*(.023+.065*compression),z));
    const pole=group.localToWorld(new THREE.Vector3(side*.126,.94,.67));
    plantFoot(bones,leg,target,w,pole);
    recoverBoot(group,bones,leg,.63*heel-.67*rise+.04*down,w);
@@ -712,9 +723,15 @@ function skipPose(group,bones,p,w){
  for(const leg of ['left','right']){
    const side=leg==='left'?1:-1,theta=phase+(side<0?Math.PI:0);
    const beat=Math.cos(theta),raise=Math.max(0,beat)**1.4,sweep=Math.sin(theta);
-   const x=side*(lateral?.214:.123)+(lateral?dir*.129*sweep:0);
+   // Move the free foot one stride ahead. During stance cancel ground travel.
+   const freeSide=lateral&&!p.shuffle;
+   const u=((p.cycles||0)+(side<0?.5:0)+.5)%1-.5;
+   const offset=1.43*(smooth(-.30,.30,u)-.5-u);
+   const x=side*(lateral?.214:.123)+(freeSide?dir*offset:lateral?dir*.129*sweep:0);
    const z=lateral?.29*raise:.19*sweep+.31*raise;
-   const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(p.shuffle?.21:lateral?.415:.45),z));
+   const lift=freeSide?Math.sin(Math.PI*THREE.MathUtils.clamp((u+.30)/.60,0,1))**1.65:raise;
+   const ground=freeSide?w*(.075-.024*Math.cos(2*phase)):0;
+   const target=group.localToWorld(new THREE.Vector3(x,.092+ground+lift*(p.shuffle?.21:lateral?.415:.45),z));
    const pole=group.localToWorld(new THREE.Vector3(x,.92,.6));
    plantFoot(bones,leg,target,w,pole);
    skipArm(group,bones,leg,p.oppositeArms===false?beat:-beat,w,-sweep);
