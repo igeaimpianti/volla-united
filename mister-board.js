@@ -1,4 +1,4 @@
-import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=2';
+import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=3';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=12';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=11';
 import { stageBox } from './mister-board-stage3d.js?v=1';
@@ -1803,7 +1803,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=5');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=6');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -3182,7 +3182,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'action':'zone');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
+      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,'action');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;

@@ -46,3 +46,17 @@ test('surface does not force an aerial service',()=>{
   assert.equal(textTechnique('interno sinistro').foot,'left');
   assert.equal(textTechnique('stacco di testa').contact,'header');
 });
+test('a solo station follows the runner and ignores idle footballs',()=>{
+  const d=practiceExample('ground');
+  d.steps[1].actions[0].target='a';
+  d.steps.unshift({seconds:1,actions:[{k:'run',who:'c',to:{x:295,y:795}}]});
+  d.items.unshift({id:'extra',kind:'ball',x:200,y:90});
+  const plan=compile(d),replay=prepareReplay(plan,d.items,engine);
+  assert.equal(replay.station.partner,'c');
+  const f=plan.frames[0],{pos,balls}=sample(f,.5);
+  const a=animatePractice(replay,f,.5,[],balls,pos,'action');
+  assert.equal(a.lens.station,true);
+  assert.equal(a.lens.ball,'p');
+  assert.ok(a.lens.y>700);
+  assert.deepEqual(replay.timeline[0].start.get('p'),replay.events[0].point);
+});

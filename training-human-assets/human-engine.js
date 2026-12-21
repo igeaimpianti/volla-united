@@ -474,12 +474,12 @@ function groundGroup(scene,layout,grass){
 }
 function cameraFor(box,w,h,lens=null){
  const detail=lens?.mode==='detail',yaw=lens?.yaw||0;
- const elevation=detail?.225:.64,aspect=w/h;
+ const elevation=detail?.225:lens?.station?.49:.64,aspect=w/h;
  const midX=lens?.x??(box.minX+box.maxX)/2;
- const midY=lens?.mode==='action'?THREE.MathUtils.clamp(lens.y,Math.min(100,70/aspect),920-Math.min(113,64/aspect)):lens?.y??(box.minY+box.maxY)/2;
+ const midY=lens?.mode==='action'&&!lens.station?THREE.MathUtils.clamp(lens.y,Math.min(100,70/aspect),920-Math.min(113,64/aspect)):lens?.y??(box.minY+box.maxY)/2;
  const focus=point(midX,midY,detail?11.8:9.6);
  const fullH=Math.max((box.maxX-box.minX)*1.07/aspect,((box.maxY-box.minY)*Math.sin(elevation)+30)*1.06);
- const units=detail?Math.max(31,(lens.span||35)/aspect):lens?Math.max(94,103/aspect):fullH;
+ const units=detail?Math.max(31,(lens.span||35)/aspect):lens?Math.max(lens.height||94,(lens.span||103)/aspect):fullH;
  const y=units*UNIT*.5,x=y*aspect;
  // Render the replay with depth. The plan view retains its exact editing scale.
  const fov=detail?13:17;

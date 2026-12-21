@@ -125,7 +125,35 @@ export function prepareReplay(plan,items,engine){
       row.start.set(b.id,start);row.end.set(b.id,end);last.set(b.id,end);
     }
   }
-  return {events,timeline,byPlayer,plan};
+  // For a one-to-one drill use the service axis, regardless of how many
+  // unused stations or spare balls are present on the board.
+  const active=new Set(plan.frames.flatMap(f=>f.s.actions.flatMap(a=>[a.who,a.target].filter(Boolean))));
+  const server=events.find(e=>e.coach&&e.action.target);
+  let station=null;
+  if(active.size===2&&server&&events.every(e=>e.action.k==='pass')&&
+     plan.frames.every(f=>!f.visual.get(server.who)?.moving)){
+    const partner=server.action.target;
+    const stops=events.filter(e=>e.who===partner).map(e=>e.origin);
+    if(stops.length){
+      const center={x:0,y:0};
+      for(const q of stops){center.x+=q.x/stops.length;center.y+=q.y/stops.length;}
+      const yaw=angle(server.origin,center)+Math.PI/2;
+      station={partner,coach:server.who,yaw};
+      // An idle coach waits with the service ball at the foot. Keep explicit
+      // later supplies and any earlier ball actions intact.
+      const before=timeline.slice(0,server.frame.index+1);
+      const initial=before[0].start.get(server.ball);
+      if(initial&&distance(initial,server.origin)<42&&before.every(r=>
+          !r.frame.s.supplies?.some(s=>s.id===server.ball)&&
+          (!r.frame.kicks.has(server.ball)||r.frame===server.frame))){
+        for(const row of before){
+          row.start.set(server.ball,server.point);
+          if(row.frame!==server.frame)row.end.set(server.ball,server.point);
+        }
+      }
+    }
+  }
+  return {events,timeline,byPlayer,plan,station};
 }
 export function placeBall(row,b,t,pos){
   const f=row.frame,ms=f.start+t*f.duration;
@@ -151,7 +179,8 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
   const row=replay.timeline[frame.index],ms=frame.start+t*frame.duration;
   const event=eventAt(replay.events,ms,focus)||eventAt(replay.events,ms);
   const playBalls=balls.map(b=>placeBall(row,b,t,pos));
-  const lead=playBalls.find(b=>b.id===event?.ball)||playBalls[0];
+  const currentBall=frame.kicks.keys().next().value;
+  const lead=playBalls.find(b=>b.id===(currentBall||event?.ball))||playBalls[0];
   const shot=Array.from(row.kicks.values()).find(e=>e.action.k==='shot');
   for(const p of people){
     const list=replay.byPlayer.get(p.id)||[];
@@ -166,6 +195,20 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
       p.look=yaw*ramp(d,5,21)*(1-ramp(Math.abs(yaw),2.35,Math.PI));
       if(!frame.visual.get(p.id)?.a&&!list.length){
         p.facing+=p.look*.55;p.look*=.45;
+      }
+    }
+    if(replay.station){
+      const {partner,coach}=replay.station;
+      if(p.id===coach){
+        p.facing=angle(p,pos.get(partner));p.look=0;
+      }else if(p.id===partner){
+        const toCoach=angle(p,pos.get(coach));
+        const v=frame.visual.get(partner);
+        if(v.moving&&replay.timeline[frame.index+1]?.frame.kicks.size){
+          p.facing=turnBetween(p.facing,toCoach,ramp(t,.65,1));
+        }else if(!v.moving){
+          p.facing=toCoach;
+        }
       }
     }
     if(e&&Math.abs(dt)<.58){
@@ -205,13 +248,24 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
     const offset=limit(reach*.36,-11,11);
     lens={mode:'detail',x:subject.x+offset*dx,y:subject.y+offset*dy,
       span:Math.max(35,2*Math.abs(reach-offset)+8),yaw,who:event.who,ball:event.ball};
+  }else if(view==='action'&&replay.station){
+    const {partner,coach,yaw}=replay.station;
+    const runner=pos.get(partner),server=pos.get(coach);
+    const gap=distance(runner,server);
+    const extent=Math.abs((runner.x-server.x)*Math.cos(yaw)+(runner.y-server.y)*Math.sin(yaw));
+    // Follow the runner at the start and exit. During the exchange hold
+    // both endpoints in frame rather than chasing each change of possession.
+    const blend=.5*(1-ramp(gap,136,208));
+    const at=mix(runner,server,blend);
+    lens={mode:'action',station:true,x:at.x,y:at.y,yaw,ball:lead?.id,
+      span:Math.max(79,extent+38),height:Math.max(85,2*gap*blend*.57+42)};
   }else if(view==='action'||view==='detail'){
     const mover=people.find(p=>frame.visual.get(p.id)?.moving);
-    const track=lead||mover||people[0];
+    const track=(!currentBall&&mover)||lead||mover||people[0];
     if(track){
       let x=track.x,y=track.y;
       // Symmetric time samples keep the camera smooth and seeking reproducible.
-      if(sample&&lead){
+      if(sample&&lead&&track===lead){
         let sum=4;x*=4;y*=4;
         for(const offset of [-240,-120,120,240]){
           const time=limit(ms+offset,0,replay.plan.duration);
