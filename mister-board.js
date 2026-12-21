@@ -1,5 +1,5 @@
 import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=6';
-import { buildWrittenExercise } from './mister-board-instructions.js?v=14';
+import { buildWrittenExercise } from './mister-board-instructions.js?v=15';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=12';
 import { stageBox } from './mister-board-stage3d.js?v=1';
 import { tryPairedCircuit } from './mister-board-pairs.js?v=5';
@@ -10,10 +10,10 @@ const W = 640,
   limit = (x, a, b) => Math.max(a, Math.min(x, b)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const actorKinds = ['red', 'blue', 'green', 'yellow', 'white', 'purple','orange','keeper', 'coach'];
-const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'mannequin', 'rebound', 'mat', 'target', 'groundPole','bench','flag'];
+const gearKinds = ['disc', 'cone', 'pole', 'goal', 'ring', 'ladder', 'gate', 'miniGoal', 'hurdle', 'hurdleHigh', 'mannequin', 'rebound', 'mat', 'target', 'groundPole','bench','flag'];
 const player = (o) => o && actorKinds.includes(o.kind);
 const numberedGear = (o) => o && (gearKinds.includes(o.kind) || o.kind === 'ball');
-const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle', 'groundPole'] };
+const stationTypes = { slalom: ['cone', 'disc', 'pole'], weaveBall: ['cone', 'disc', 'pole'], skip: ['ladder'], hops: ['ring', 'hurdle', 'hurdleHigh', 'groundPole'], hurdleShuffle: ['hurdle','hurdleHigh'] };
 function displayNumber(o, items) {
   if (Number.isInteger(o.num) && o.num > 0) return o.num;
   const same = items.filter(q => q.kind === o.kind);
@@ -28,7 +28,7 @@ function displayNumber(o, items) {
   return 1;
 }
 const isSlalom=k=>k==='slalom'||k==='weaveBall';
-const stationKind = { slalom: 'cone', weaveBall: 'cone', skip: 'ladder', hops: 'ring' };
+const stationKind = { slalom: 'cone', weaveBall: 'cone', skip: 'ladder', hops: 'ring', hurdleShuffle:'hurdle' };
 const moves = ['run','skipFront','skipSide', 'carry', 'pass', 'shot', ...Object.keys(stationKind)],
   dribbles = (k) => k === 'carry' || k === 'weaveBall',
   withBall = (k) => dribbles(k) || k === 'pass' || k === 'shot',
@@ -52,7 +52,7 @@ const names = {
   ladder: 'Scaletta',
   gate: 'Porticina di passaggio',
   miniGoal: 'Miniporta',
-  hurdle: 'Ostacolo basso',
+  hurdle: 'Over basso (15 cm)', hurdleHigh: 'Over alto (30 cm)',
   mannequin: 'Sagoma',
   rebound: 'Rimbalzatore',
   mat: 'Tappetino',
@@ -61,6 +61,7 @@ const names = {
   weaveBall: 'Slalom con palla',
   skip: 'Skip scaletta',skipFront:'Skip frontale',skipSide:'Skip laterale',
   hops: 'Salti nei cerchi',
+  hurdleShuffle: 'Saltelli laterali tra gli over',
   run: 'Corsa',
   carry: 'Conduzione',
   pass: 'Passaggio',
@@ -77,7 +78,7 @@ const tone = {
   slalom: '#ffffff',
   weaveBall: '#ffdb57',
   skip: '#ffffff',skipFront:'#ffffff',skipSide:'#ffffff',
-  hops: '#ffffff',
+  hops: '#ffffff', hurdleShuffle: '#ffffff',
   run: '#ffffff',
   carry: '#ffdb57',
   pass: '#67efff',
@@ -264,6 +265,17 @@ const travelAt=(t,line)=>routeClock(stride(t,line.start,line.end),line.timing);
 // The selected final marker sets the lane. Resolve equipment IDs again after dragging it.
 function stationTargets(items, kind, start, last) {
   if (kind === 'skip') return [last.id];
+  if (kind === 'hurdleShuffle') {
+    // The hurdles stay on a common axis, perpendicular to the bar.
+    const a=(last.angle||0)*Math.PI/180, vx=-Math.sin(a),vy=Math.cos(a);
+    const from=(start.x-last.x)*vx+(start.y-last.y)*vy;
+    const sign=from>0?-1:1;
+    return items.filter(o=>stationTypes[kind].includes(o.kind)).map(o=>{
+      const dx=o.x-last.x,dy=o.y-last.y;
+      return {id:o.id,along:(dx*vx+dy*vy)*sign,across:Math.abs(dx*vy-dy*vx)};
+    }).filter(o=>o.id===last.id||(o.across<=12&&o.along<-2&&o.along>=-Math.abs(from)-8))
+      .sort((a,b)=>a.along-b.along).map(o=>o.id);
+  }
   const dx = last.x - start.x,
     dy = last.y - start.y,
     length = Math.hypot(dx, dy) || 1;
@@ -292,8 +304,24 @@ function exerciseRoute(action, start, objects) {
     return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
   };
   const shift = (o, v, n) => ({ x: o.x + v.x * n, y: o.y + v.y * n });
-  let slalomAxis;
-  if (action.k === 'skip') {
+  let slalomAxis, shuffleFacing, shuffleSpans;
+  if (action.k === 'hurdleShuffle' && stations.length>1) {
+    const first=stations[0],last=stations.at(-1),v=axis(first,last),side={x:-v.y,y:v.x};
+    const clearance=Math.max(22,...stations.map(o=>25*(o.scale||1)+6));
+    let leg=side.x*(start.x-first.x)+side.y*(start.y-first.y)<0?-1:1;
+    const lane=(o,sign)=>shift(o,side,sign*clearance);
+    shuffleFacing=Math.atan2(v.y,v.x);shuffleSpans=[];
+    knot(lane(shift(first,v,-9),leg));
+    for(let i=0;i<stations.length-1;i++){
+      const left=stations[i],right=stations[i+1];
+      const gap={x:(left.x+right.x)/2,y:(left.y+right.y)/2};
+      knot(lane(gap,leg)); const from=knots.length-1;
+      leg=-leg; knot(lane(gap,leg)); shuffleSpans.push([from,knots.length-1,leg]);
+    }
+    knot(lane(shift(last,v,14),leg));
+  } else if (action.k === 'hurdleShuffle'){
+    return path(start,action.to);
+  } else if (action.k === 'skip') {
     const o = stations[0],
       theta = ((o.angle || 0) * Math.PI) / 180,
       scale = o.scale || 1;
@@ -350,7 +378,8 @@ function exerciseRoute(action, start, objects) {
     a: start,
     b: pts.at(-1),
     length,
-    beats,
+    beats,shuffleFacing,
+    shuffleSpans:shuffleSpans?.map(([a,b,side])=>[atKnot[a]/length,atKnot[b]/length,side]),
     at(t) {
       const distance = limit(t, 0, 1) * length;
       let lo = 0,
@@ -433,7 +462,8 @@ function stitchActors(frames,items,layout){
         track.skipTurn=track.skipMode==='front'?0:Math.cos(aim-normal)>=0?Math.PI/2:-Math.PI/2;
         exit=trackFacing(track,1,goal)+track.skipTurn;
       }else if(moving&&nextTrack?.skipCoach)exit=goal;
-      const entry=previous?.exit??(a?.controlSide||incoming?receive:goal+(track?.skipTurn||0));
+      if(Number.isFinite(track?.shuffleFacing))exit=track.shuffleFacing;
+      const entry=previous?.exit??(track?.shuffleFacing??(a?.controlSide||incoming?receive:goal+(track?.skipTurn||0)));
       const phase=previous?.distance||0;
       const previousTrack=previous?.moving&&track?.start>0?previous.track:null;
       const followingTrack=moving&&track.end>0&&nextTrack&&travel(nextAction?.k)?nextTrack:null;
@@ -471,7 +501,7 @@ function motionAt(o,f,t){
   const q=moving?travelAt(t,track):0;
   let facing;
   if(moving){
-    facing=trackFacing(track,q,entry)+(track.skipTurn||0);
+    facing=track.shuffleFacing??(trackFacing(track,q,entry)+(track.skipTurn||0));
     if(t<.27)facing=turnBetween(entry,facing,t/.27);
     if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
   }else if(track&&moment?.release>0){
@@ -483,18 +513,21 @@ function motionAt(o,f,t){
   const upper=Math.min(1,t+.004), lower=Math.max(0,t-.004);
   const speed=moving?track.length*(travelAt(upper,track)-travelAt(lower,track))/((upper-lower)*f.duration/1000):0;
   const distance=phase+(moving?q*track.length:0);
-  const stationHop=a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
-  const hop=(stationHop?.lift||0)*8.5*scale;
-  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop};
+  const shuffle=track?.shuffleSpans?.find(([start,end])=>q>=start&&q<end);
+  const stationHop=shuffle?stationJump(q,shuffle.slice(0,2)):a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
+  const hop=(stationHop?.lift||0)*(shuffle?2.45:8.5)*scale;
+  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle};
 }
 export function humanPlayer(o,p,f,t,all){
-  const {v,a,hop,facing,speed,distance,track,moving,q}=motionAt(o,f,t);
+  const {v,a,hop,facing,speed,distance,track,moving,q,shuffle}=motionAt(o,f,t);
   const phases=v?.cycles||[0],u=t*(phases.length-1),i=Math.floor(u);
   const cycles=lerp(phases[i],phases[i+1]??phases[i],u-i);
   const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
   const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
-    skipMode:track?.skipMode,skipTurn:track?.skipTurn,facing,cycles,bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
+    shuffle:!!shuffle,skipMode:shuffle?'side':track?.skipMode,
+    skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
+    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
 }
 
 export function compile(d) {
@@ -560,7 +593,7 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           (paths.get(a).length * 1000) /
-          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, weaveBall: 67, skip: 58, hops: 67 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:52 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
@@ -959,9 +992,10 @@ function marker(o) {
     line(c, {x:-57,y:0}, {x:57,y:0}, '#f8aa36', 8);
     line(c, {x:-56,y:-2}, {x:56,y:-2}, '#ffd964', 2);
     for(const x of [-55,55]) circle(c,x,0,4,'#fff2a1');
-  } else if (k === 'hurdle') {
-    line(c, { x: -24, y: -7 }, { x: 24, y: -7 }, '#ff8d51', 7);
-    for (const x of [-23, 23]) line(c, { x, y: -7 }, { x: x + 7, y: 12 }, '#f6f7fb', 5);
+  } else if (k === 'hurdle'||k==='hurdleHigh') {
+    const high=k==='hurdleHigh',top=high?-15:-7;
+    line(c,{x:-24,y:top},{x:24,y:top},high?'#ffcf49':'#ff8d51',7);
+    for(const x of [-23,23])line(c,{x,y:top},{x:x+7,y:12},'#f6f7fb',5);
   } else if (k === 'mannequin') {
     circle(c, 0, -23, 7, '#ffd44a');
     c.strokeStyle = '#ffd44a';
@@ -1011,6 +1045,7 @@ const icons = { bench:'<path d="M2 9h20v6H2zM5 15v4m14-4v4" stroke="#e9b880"/>',
   coach: '<path d="M5 8h14l2 5-7 3H6l-3-4z" fill="#9b7bff"/><circle cx="7" cy="12" r="2"/>',
   miniGoal: '<path d="M4 19V9h16v10M4 13h16M9 9v9M15 9v9"/>',
   groundPole: '<path d="M3 16l18-8" stroke="#ffd964" stroke-width="4"/><circle cx="3" cy="16" r="1"/><circle cx="21" cy="8" r="1"/>',
+  hurdleHigh: '<path d="M4 4h16M4 4l4 15h4m8-15-3 15h4" stroke="#ffcf49"/>',
   hurdle: '<path d="M4 7h16M4 7l4 11h4m8-11-3 11h4" stroke="#ff9d5a"/>',
   mannequin: '<circle cx="12" cy="4" r="2"/><path d="M7 8h10v13H7zm5 0v13" stroke="#ffd44a"/>',
   rebound: '<path d="M6 4h12v14H6zM6 9h12m-12 5h12m-6-10v14M6 18l-3 3m15-3 3 3" stroke="#66dcff"/>',
@@ -1221,7 +1256,7 @@ export function openBoard(host, db, profile, mark) {
  <p class="muted" id="savedPreviewMeta"></p>
  <p id="savedPreviewPhase" class="note"></p>
  <div id="demoChoices" hidden><select id="demoGesture" aria-label="Dimostrazione"><option value="action">Passaggi e tiro</option><option value="ground">Piatto rasoterra</option><option value="groundLaces">Collo rasoterra</option><option value="volleyInside">Piatto al volo</option><option value="volley">Collo al volo</option><option value="bounce">Controbalzo</option><option value="header">Stacco di testa</option></select><select id="demoFoot" aria-label="Piede della dimostrazione"><option value="right">Destro</option><option value="left">Sinistro</option></select></div>
- <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayAction','Azione')}${B('replayDetail','Gesto')}${B('replayZone','Zona')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
+ <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayAction','Azione')}${B('replayDetail','Gesto')}${B('replayZone','Come in modifica')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
  <p class="muted" id="savedPreviewTechnique"></p>
  <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
@@ -1354,7 +1389,7 @@ export function openBoard(host, db, profile, mark) {
         slalom: 'slalom tra i coni',
         weaveBall: 'guida la palla tra i coni',
         skip: 'skip sulla scaletta',skipFront:'skip frontale',skipSide:'skip laterale',
-        hops: 'salta nei cerchi',
+        hops: 'salta nei cerchi',hurdleShuffle:'saltelli laterali tra gli over',
         run: 'corri',
         pass: 'passa a ' + label(a.target),
         shot: 'tira',
@@ -1678,7 +1713,7 @@ export function openBoard(host, db, profile, mark) {
       'pass',
       'slalom',
       'skipFront','skipSide','skip',
-      'hops',
+      'hops','hurdleShuffle',
       'carry',
       'shot',
       'disc',
@@ -1710,6 +1745,7 @@ export function openBoard(host, db, profile, mark) {
               weaveBall: 'tocca l’ultimo cono da superare con la palla.',
               skip: 'tocca la scaletta.',
               hops: 'tocca l’ultimo cerchio della fila.',
+              hurdleShuffle: 'tocca l’ultimo over della fila (almeno due allineati).',
             }[tool] ||
               (tool === 'pass' ? 'tocca il compagno che riceve.' : 'tocca la destinazione sul campo.'))
           : 'Tocca il giocatore per iniziare.'
@@ -1806,7 +1842,7 @@ export function openBoard(host, db, profile, mark) {
     c.save();
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    c.setLineDash(['run','skipSide','skipFront','slalom', 'skip', 'hops'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
+    c.setLineDash(['run','skipSide','skipFront','slalom', 'skip', 'hops','hurdleShuffle'].includes(a.k) ? [11, 11] : dribbles(a.k) ? [3, 8] : []);
     c.lineWidth = active ? 6 : 4;
     c.strokeStyle = color;
     c.beginPath();
@@ -1843,7 +1879,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=11');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=12');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -1893,56 +1929,59 @@ export function openBoard(host, db, profile, mark) {
       }
     }
   }
-  function drawPracticeField(frame,t,pos,balls){
-    const models=[],source=D();
+  function drawPracticeField(frame,t,pos,balls,saved=null){
+    const ctx=saved?.ctx||c, surface=ctx.canvas, playing=saved?!!saved.playing:preview;
+    const models=[],source=saved?.source||D();
     const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball');
-    if(draftSource!==source){draftBox=null;draftSource=source;fullPitch=false;}
-    const box=draftBox??=practiceBounds(source,plan);
+    if(!saved&&draftSource!==source){draftBox=null;draftSource=source;fullPitch=false;}
+    const box=saved?.box||(draftBox??=practiceBounds(source,plan));
     const displayScale=limit((box.maxX-box.minX)/Math.max(1,canvas.clientWidth||canvas.width)*1.12,1,1.7);
     for(const o of source.items){
       if(!player(o))continue;
       const at=pos.get(o.id)||o;
-      if(preview&&frame)athleteFrame(c,o,at,frame,t,0,source.items,null,models);
+      if(playing&&frame)athleteFrame(ctx,o,at,frame,t,0,source.items,null,models);
       else models.push({id:o.id,team:o.kind,number:displayNumber(o,source.items),x:at.x,y:at.y,
         facing:frame?.visual.get(o.id)?.entry??(o.kind==='keeper'?Math.atan2(460-at.y,320-at.x):Math.PI/2),
         speed:0,distance:0,clock:.27,displayScale});
     }
-    const play=preview&&frame?animatePractice(replayFor(plan,source.items),frame,t,models,balls,pos,'zone'):
+    const play=playing&&frame?animatePractice(replayFor(saved?.compiled||plan,source.items),frame,t,models,balls,pos,'zone'):
       {people:models,balls};
-    c.save();c.setTransform(1,0,0,1,0,0);
-    const project=p=>humanEngine.project(p,canvas.width,canvas.height);
+    for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value==='opposite';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);
+    const project=p=>humanEngine.project(p,surface.width,surface.height);
     try{
-      c.clearRect(0,0,canvas.width,canvas.height);
-      humanEngine.draw({width:canvas.width,height:canvas.height,box,layout:source.lines,gear,...play},c);
-      const dpr=canvas.width/(canvas.clientWidth||canvas.width);
-      if(grid&&!preview){
-        c.fillStyle='#ffffff6b';
+      ctx.clearRect(0,0,surface.width,surface.height);
+      humanEngine.draw({width:surface.width,height:surface.height,box,layout:source.lines,gear,...play},ctx);
+      const dpr=surface.width/(surface.clientWidth||surface.width);
+      if(grid&&!playing&&!saved){
+        ctx.fillStyle='#ffffff6b';
         for(let x=40;x<W;x+=40)for(let y=20;y<H;y+=40){
-          const pt=project({x,y});c.fillRect(pt.x-dpr,pt.y-dpr,2*dpr,2*dpr);
+          const pt=project({x,y});ctx.fillRect(pt.x-dpr,pt.y-dpr,2*dpr,2*dpr);
         }
       }
-      if(frame&&(!preview||arrows))for(const [a,track] of frame.paths){
+      if(frame&&(!playing||arrows||saved))for(const [a,track] of frame.paths){
         const ball=a.k==='pass'||a.k==='shot',color=ball?'#ffe16a':'#f6fff8';
-        const start=preview?(travel(a.k)?travelAt(t,track):t):0;
+        const start=playing?(travel(a.k)?travelAt(t,track):t):0;
         if(start>=.97)continue;
-        c.setLineDash(ball?[]:[6*dpr,4*dpr]);
-        c.globalAlpha=preview?.54:.84;
-        c.lineWidth=(ball?2.1:1.55)*dpr;c.strokeStyle=color;c.beginPath();
+        ctx.setLineDash(ball?[]:[6*dpr,4*dpr]);
+        ctx.globalAlpha=playing?.54:.84;
+        ctx.lineWidth=(ball?2.1:1.55)*dpr;ctx.strokeStyle=color;ctx.beginPath();
         let prior,tip;
         for(let i=0;i<=22;i++){
-          prior=tip;tip=project(track.at(lerp(start,1,i/22)));c[i?'lineTo':'moveTo'](tip.x,tip.y);
+          prior=tip;tip=project(track.at(lerp(start,1,i/22)));ctx[i?'lineTo':'moveTo'](tip.x,tip.y);
         }
-        c.stroke();c.setLineDash([]);c.save();c.translate(tip.x,tip.y);
-        c.rotate(Math.atan2(tip.y-prior.y,tip.x-prior.x));c.fillStyle=color;
-        c.beginPath();c.moveTo(0,0);c.lineTo(-8*dpr,-4*dpr);c.lineTo(-8*dpr,4*dpr);c.fill();c.restore();c.globalAlpha=1;
-        if(!preview&&a===S()?.actions[choice]&&!stationKind[a.k]){
+        ctx.stroke();ctx.setLineDash([]);ctx.save();ctx.translate(tip.x,tip.y);
+        ctx.rotate(Math.atan2(tip.y-prior.y,tip.x-prior.x));ctx.fillStyle=color;
+        ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-8*dpr,-4*dpr);ctx.lineTo(-8*dpr,4*dpr);ctx.fill();ctx.restore();ctx.globalAlpha=1;
+        if(!saved&&!playing&&a===S()?.actions[choice]&&!stationKind[a.k]){
           const q=project(a.curve||track.at(.5));
-          if(q.visible)circle(c,q.x,q.y,4*dpr,'#f8db6c','#1d302d',1.2*dpr);
+          if(q.visible)circle(ctx,q.x,q.y,4*dpr,'#f8db6c','#1d302d',1.2*dpr);
         }
       }
-      practiceLabels(c,source,models,play.balls,!preview);
-      if(drag?.ghost)line(c,project(drag.start),project(drag.ghost),'#ddff9c',2*dpr);
-    } finally { c.restore(); }
+      practiceLabels(ctx,source,models,play.balls,!playing);
+      if(!saved&&drag?.ghost)line(ctx,project(drag.start),project(drag.ghost),'#ddff9c',2*dpr);
+    } finally { ctx.restore(); }
+    return play;
   }
 
   function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
@@ -2326,6 +2365,8 @@ export function openBoard(host, db, profile, mark) {
       if (!last || dist(p, last) > Math.max(45, (last.kind === 'ladder' ? 65 : 32) * (last.scale || 1)))
         return hint('Tocca un attrezzo: ' + names[stationKind[k]] + '.');
       stations = stationTargets(D().items, k, src.get(start), last);
+      if(k==='hurdleShuffle'&&stations.length<2)
+        return hint('Metti almeno due over allineati. Poi tocca l’ultimo della fila.');
     }
     const available = add ? frame()?.afterBalls || plan.finalBalls : frame()?.balls || plan.initialBalls;
     const used = add ? new Map() : frame()?.kicks || new Map();
@@ -2612,7 +2653,7 @@ export function openBoard(host, db, profile, mark) {
           })
         };
       })};
-      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=3');
+      const {makeCoachPdf}=await import('./mister-board-pdf.js?v=4');
       const bytes=await makeCoachPdf(payload);
       const filename=(whole?doc.title:D().title).trim().replace(/[\\/:*?"<>|]+/g,'-').slice(0,100)||'allenamento';
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
@@ -2864,15 +2905,19 @@ export function openBoard(host, db, profile, mark) {
     return [foot,surface,contact].filter(Boolean).join(' · ');
   }
   const previewTurf = new Map();
-  function savedBackground(ctx, source, cinema){
-    const layout=source.lines==='plain'?'plain':'full', key=layout+'|'+cinema;
+  function savedBackground(ctx, source, cinema, landscape=true, camera=null){
+    const layout=source.lines==='plain'?'plain':'full';
+    const z=camera?.zoom??1,x=camera?.ox??0,y=camera?.oy??0;
+    const key=[layout,cinema,landscape,z,x,y].join('|');
+    const transform=layer=>landscape?layer.setTransform(0,z,-z,0,H-y,x):layer.setTransform(z,0,0,z,x,y);
     if(!previewTurf.has(key)){
-      const bg=document.createElement('canvas');bg.width=H;bg.height=W;
-      const layer=bg.getContext('2d');layer.setTransform(0,1,-1,0,H,0);
-      turf(layer,layout,false,cinema,Math.PI/2);previewTurf.set(key,bg);
+      const bg=document.createElement('canvas');bg.width=landscape?H:W;bg.height=landscape?W:H;
+      const layer=bg.getContext('2d');transform(layer);
+      turf(layer,layout,false,cinema,landscape?Math.PI/2:0);previewTurf.set(key,bg);
+      if(previewTurf.size>12)previewTurf.delete(previewTurf.keys().next().value);
     }
-    ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(previewTurf.get(key),0,0);
-    ctx.setTransform(0,1,-1,0,H,0);
+    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    ctx.drawImage(previewTurf.get(key),0,0);transform(ctx);
   }
   function drawSavedPreview(){
     const state=savedExercisePreview;
@@ -2886,11 +2931,16 @@ export function openBoard(host, db, profile, mark) {
     let art=null;
     const view=state.view;
     const portrait=view!=='board'&&humanEngine&&matchMedia('(max-width:620px)').matches;
-    const width=portrait?640:920,height=portrait?835:640;
+    const width=view==='zone'?canvas.width/2:portrait?640:920,height=view==='zone'?canvas.height/2:portrait?835:640;
     if(ctx.canvas.width!==width||ctx.canvas.height!==height){
       ctx.canvas.width=width;ctx.canvas.height=height;state.stageView=null;
     }
-    if(view!=='board'&&humanEngine&&frame&&!frame.conflict){
+    if(view==='zone'&&nativeFieldActive()&&frame&&!frame.conflict){
+      try{
+        const box=state.editorBox||practiceBounds(source,compiled);
+        art=drawPracticeField(frame,t,positions,sampleFrame?.balls||compiled.initialBalls,{ctx,source,compiled,box,playing:time>0});
+      }catch{humanEngine.dispose();humanEngine=null;humanState='fallback';return drawSavedPreview();}
+    }else if(view!=='zone'&&view!=='board'&&humanEngine&&frame&&!frame.conflict){
       const models=[];
       for(const o of source.items)if(player(o)&&(!o.introduced||time>0))
         athleteFrame(ctx,o,positions.get(o.id)||o,frame,t,0,source.items,null,models);
@@ -2913,7 +2963,8 @@ export function openBoard(host, db, profile, mark) {
         if(view==='action'||view==='zone')practiceLabels(ctx,source,models,art.balls);
       }catch{humanEngine.dispose();humanEngine=null;humanState='fallback';return drawSavedPreview();}
     }else{
-    savedBackground(ctx,source,time>0&&figures);
+    const landscape=view!=='zone'||wide,rotation=landscape?Math.PI/2:0;
+    savedBackground(ctx,source,time>0&&figures,landscape,view==='zone'?state.editor2D:null);
     if(sampleFrame){
       const active=new Set(frame.kicks.values());
       for(const [a,track] of frame.paths){
@@ -2937,18 +2988,18 @@ export function openBoard(host, db, profile, mark) {
     for(const o of source.items){
       if(o.kind==='ball'||player(o)||(time===0&&o.introduced))continue;
       const at=positions.get(o.id)||o;
-      if(time>0&&figures&&(o.kind==='goal'||o.kind==='miniGoal'))addedGoal(ctx,o,Math.PI/2);
+      if(time>0&&figures&&(o.kind==='goal'||o.kind==='miniGoal'))addedGoal(ctx,o,rotation);
       else if(time>0&&o.kind==='ring')groundRing(ctx,o,at);
       else previewMarker(ctx,{...o,num:displayNumber(o,source.items)},at);
     }
     if(picked&&positions.has(picked.o.id))fieldUnderfoot(ctx,positions.get(picked.o.id),Math.PI/2);
-    const people=source.items.filter(player).sort((a,b)=>screenDepth(positions.get(a.id)||a,Math.PI/2)-screenDepth(positions.get(b.id)||b,Math.PI/2));
+    const people=source.items.filter(player).sort((a,b)=>screenDepth(positions.get(a.id)||a,rotation)-screenDepth(positions.get(b.id)||b,rotation));
     for(const o of people){
       const at=positions.get(o.id)||o;
-      if(time>0&&frame&&figures)athleteFrame(ctx,o,at,frame,limit((time-frame.start)/frame.duration,0,1),Math.PI/2,source.items,touches);
+      if(time>0&&frame&&figures)athleteFrame(ctx,o,at,frame,limit((time-frame.start)/frame.duration,0,1),rotation,source.items,touches);
       else previewMarker(ctx,{...o,num:displayNumber(o,source.items)},at);
     }
-    for(const ball of sampleFrame?.balls||compiled.initialBalls)raisedBall(ctx,ball,Math.PI/2,at=>previewMarker(ctx,{kind:'ball',scale:time>0&&figures ? .30 : 1},followFieldTouch(at,touches.get(ball.id))));
+    for(const ball of sampleFrame?.balls||compiled.initialBalls)raisedBall(ctx,ball,rotation,at=>previewMarker(ctx,{kind:'ball',scale:time>0&&figures ? .30 : 1},followFieldTouch(at,touches.get(ball.id))));
     }
     const actors=frame?[...new Set(frame.s.actions.filter(a=>isPlayerGesture(frame,a,source.items)).map(a=>a.who))].map(id=>source.items.find(o=>o.id===id)):[];
     const focus=$('#savedPreviewFocus');
@@ -3065,7 +3116,7 @@ export function openBoard(host, db, profile, mark) {
       savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone||!parent;
-      $('#skipArmsLabel').hidden=!compiled.frames.some(f=>[...f.paths.values()].some(line=>line.skipMode));
+      $('#skipArmsLabel').hidden=!compiled.frames.some(f=>[...f.paths.values()].some(line=>line.skipMode||line.shuffleSpans?.length));
       $('#demoChoices').hidden=true;$('#savedViews').hidden=!canPlay;
       updateReplayView();
       $('#savedPreviewTitle').textContent=material.title?.trim()||'Anteprima esercizio';
@@ -3241,7 +3292,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,'action');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
+      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'zone':'board');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
@@ -3465,8 +3516,8 @@ export function openBoard(host, db, profile, mark) {
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='tryMotion'){$('#demoGesture').value='action';return demoPractice();}
     if(k==='stage3dDraft'){
-      pause();openSavedPreview(D(),null,status,null,'action');
-      if(savedExercisePreview&&draftBox){savedExercisePreview.editorBox={...draftBox};savedExercisePreview.stageView=null;drawSavedPreview();}
+      pause();openSavedPreview(D(),null,status,null,'zone');
+      if(savedExercisePreview){savedExercisePreview.editorBox=draftBox?{...draftBox}:null;savedExercisePreview.editor2D={zoom,ox,oy};savedExercisePreview.stageView=null;drawSavedPreview();}
       if(savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();
       return;
     }

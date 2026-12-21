@@ -14,7 +14,7 @@ const stationKinds = {
 };
 const pretty = {
   purple:'Viola',orange:'Arancione',bench:'Panca',flag:'Bandierina',red:'Rosso', blue:'Blu', green:'Verde', yellow:'Giallo', white:'Bianco', keeper:'Portiere', coach:'Mister',
-  groundPole:'Asta a terra', cone:'Cono', pole:'Paletto', disc:'Cinesino', ladder:'Scaletta', ring:'Cerchio', gate:'Ostacolo', hurdle:'Ostacolo',
+  groundPole:'Asta a terra', cone:'Cono', pole:'Paletto', disc:'Cinesino', ladder:'Scaletta', ring:'Cerchio', gate:'Ostacolo', hurdle:'Over basso', hurdleHigh:'Over alto',
   goal:'Porta', miniGoal:'Porticina',
 };
 const aWords = [...Object.keys(actorKinds),'calciatore','giocatore','ragazzo','atleta'].join('|'), sWords = Object.keys(stationKinds).join('|');
@@ -23,7 +23,7 @@ const gearScale = o => Math.max(.5,Math.min(2,Number(o.scale)||1));
 const ringRadius = o => 21*gearScale(o);
 const gearBounds = {
   cone:[18], disc:[14], pole:[12], ring:[21], target:[23],
-  ladder:[17,54], gate:[31,11], hurdle:[27,14], groundPole:[57,5],
+  ladder:[17,54], gate:[31,11], hurdle:[27,14], hurdleHigh:[27,14], groundPole:[57,5],
   mannequin:[14,30], rebound:[34,17], mat:[28,19],
 };
 function distanceFromGear(p,o) {
@@ -105,7 +105,7 @@ function chooseStations(items, reference, start, mode) {
   const kind=reference.kind;
   let candidates=items.filter(o=>o.kind===kind);
   if(kind==='miniGoal' && !candidates.length) candidates=items.filter(o=>o.kind==='goal');
-  if(kind==='hurdle' && !candidates.length) candidates=items.filter(o=>o.kind==='gate');
+  if(kind==='hurdle' && !candidates.length) candidates=items.filter(o=>o.kind==='hurdleHigh'||o.kind==='gate');
   if(!candidates.length) err(`Posiziona ${pretty[kind]?.toLowerCase() || 'l’attrezzo'} sul campo.`);
   const count=reference.count;
   if(count != null && (!Number.isInteger(count) || count<1 || count>16))err('Indica da 1 a 16 attrezzi per ciascun percorso.');
@@ -332,7 +332,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
           pos.set(current.id,out);
           Object.assign(available.find(b=>b.id===dribble.ballId),out);
           const gear=touching.find(o=>o.id===lastHoop?.id)||touching.sort((a,b)=>distanceFromGear(origin,a)-distanceFromGear(origin,b))[0];
-          const from={ring:'dal cerchio',ladder:'dalla scaletta',groundPole:'dall’asta a terra',hurdle:'dall’ostacolo',gate:'dall’ostacolo',cone:'dalla zona dei coni',disc:'dalla zona dei cinesini',pole:'dalla zona dei paletti'};
+          const from={ring:'dal cerchio',ladder:'dalla scaletta',groundPole:'dall’asta a terra',hurdle:'dall’ostacolo',hurdleHigh:'dall’ostacolo',gate:'dall’ostacolo',cone:'dalla zona dei coni',disc:'dalla zona dei cinesini',pole:'dalla zona dei paletti'};
           phase(dribble,`${display(current)} esce ${from[gear.kind]||'dalla zona dell’attrezzo'} con la palla`,0.65);
         }
         const a={k:'shot',who:current.id,target:null,to:coords(goal)};
@@ -362,7 +362,7 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         if(equipment.kind!=='ladder')err('Per lo skip indica una scaletta.');
       }else if(/\b(?:salt\w*|cerchi?o?|ostacol\w*|ast[ae] (?:a terra|lung[ah]e?))\b/.test(action)){
         kind='hops'; equipment=ref || {kind:'ring',numbers:[]}; cue='salti';
-        if(!['ring','gate','hurdle','groundPole'].includes(equipment.kind))err('Per i salti indica cerchi, aste a terra o ostacoli.');
+        if(!['ring','gate','hurdle','hurdleHigh','groundPole'].includes(equipment.kind))err('Per i salti indica cerchi, aste a terra o ostacoli.');
       }else if(/\b(?:corsa|corre|corri|scatto|scatta|conduc\w*|conduzione|guida\w*)\b/.test(action)){
         kind=/\b(?:conduc\w*|conduzione|guida\w*)\b/.test(action)?'carry':'run';
         if(!ref)err('Indica dove arrivare, per esempio «corre fino al Cono 3».');

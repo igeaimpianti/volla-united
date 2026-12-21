@@ -389,13 +389,18 @@ function gearGroup(scene,item){
    return;
  }
  if(item.kind==='ring'){mesh=new THREE.Mesh(geometries.ring,material('#00e6d8'));mesh.rotation.x=-Math.PI/2;pos.y=.04;}
- else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'){
+ else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'||item.kind==='hurdleHigh'){
    const ang=(item.angle||0)*Math.PI/180,cs=Math.cos(ang),sn=Math.sin(ang),s=item.scale||1,q=(u,v,z=.3)=>[item.x+(cs*u-sn*v)*s,item.y+(sn*u+cs*v)*s,z*s];
    if(item.kind==='ladder'){
      for(const u of [-12,12])lane(scene,q(u,-54),q(u,54),'#f8b82f');
      for(let v=-54;v<=54;v+=18)lane(scene,q(-12,v),q(12,v),'#f8b82f');
    }else if(item.kind==='groundPole')lane(scene,q(-56,0),q(56,0),'#f8b82f',.055);
-   else {lane(scene,q(-10,0,1),q(-10,0,6),'#ff7848');lane(scene,q(-10,0,6),q(10,0,6),'#ff7848');lane(scene,q(10,0,6),q(10,0,1),'#ff7848');}
+   else {
+     const high=item.kind==='hurdleHigh',height=(high?.30:.15)/(UNIT*s),width=24,color=high?'#ffcf49':'#ff7848';
+     lane(scene,q(-width,0,.1),q(-width,0,height),color,.021);
+     lane(scene,q(-width,0,height),q(width,0,height),color,.023);
+     lane(scene,q(width,0,height),q(width,0,.1),color,.021);
+   }
    return;
  }else if(item.kind==='goal'||item.kind==='miniGoal'){makeGoal(scene,item.x,item.y,(item.kind==='miniGoal'?61:88)*(item.scale||1),(item.kind==='miniGoal'?16:27)*(item.scale||1),item.angle||0);return;}
  else {mesh=new THREE.Mesh(item.kind==='disc'?geometries.disc:geometries.cone,material(item.kind==='disc'?'#ffcd49':'#ff8849'));pos.y=item.kind==='disc'?.035:.137;}
@@ -619,7 +624,7 @@ function skipPose(group,bones,p,w){
    const beat=Math.cos(theta),raise=Math.max(0,beat)**1.4,sweep=Math.sin(theta);
    const x=side*(lateral?.214:.123)+(lateral?dir*.129*sweep:0);
    const z=lateral?.29*raise:.19*sweep+.31*raise;
-   const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(lateral?.415:.45),z));
+   const target=group.localToWorld(new THREE.Vector3(x,.092+raise*(p.shuffle?.21:lateral?.415:.45),z));
    const pole=group.localToWorld(new THREE.Vector3(x,.92,.6));
    plantFoot(bones,leg,target,w,pole);
    skipArm(group,bones,leg,p.oppositeArms?-beat:beat,w);

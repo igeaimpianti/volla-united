@@ -116,7 +116,7 @@ export async function makeCoachPdf({session,exercises,whole=false},dependency){
         else if(m.kind==='ladder'){
           for(const j of [-3,3])stroke(-13,j,13,j);
           for(const j of [-13,-7,0,7,13])stroke(j,-3,j,3);
-        }else if(m.kind==='groundPole'||m.kind==='hurdle')stroke(-11,0,11,0);
+        }else if(m.kind==='groundPole'||m.kind==='hurdle'||m.kind==='hurdleHigh'){stroke(-11,0,11,0);if(m.kind==='hurdleHigh')stroke(-11,2,11,2);}
         else if(m.kind==='cone'){stroke(-4,-3,4,-3);stroke(4,-3,0,4);stroke(0,4,-4,-3);}
         else rect(p.x-3,p.z-3,6,6,color);
         txt(String(m.num||1),p.x+5,p.z+2,7,true,c.slate);

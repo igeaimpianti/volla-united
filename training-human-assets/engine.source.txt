@@ -329,13 +329,18 @@ function gearGroup(scene,item){
  const pos=point(item.x,item.y);
  let mesh;
  if(item.kind==='ring'){mesh=new THREE.Mesh(geometries.ring,material('#00e6d8'));mesh.rotation.x=-Math.PI/2;pos.y=.04;}
- else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'){
+ else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'||item.kind==='hurdleHigh'){
    const ang=(item.angle||0)*Math.PI/180,cs=Math.cos(ang),sn=Math.sin(ang),q=(u,v,z=.3)=>[item.x+cs*u-sn*v,item.y+sn*u+cs*v,z];
    if(item.kind==='ladder'){
      for(const u of [-12,12])lane(scene,q(u,-42),q(u,42),'#f8b82f');
      for(let v=-42;v<=42;v+=14)lane(scene,q(-12,v),q(12,v),'#f8b82f');
    }else if(item.kind==='groundPole')lane(scene,q(-33,0),q(33,0),'#f8b82f',.055);
-   else {lane(scene,q(-10,0,1),q(-10,0,6),'#ff7848');lane(scene,q(-10,0,6),q(10,0,6),'#ff7848');lane(scene,q(10,0,6),q(10,0,1),'#ff7848');}
+   else {
+     const high=item.kind==='hurdleHigh',height=(high?.30:.15)/UNIT,width=24*(item.scale||1),color=high?'#ffcf49':'#ff7848';
+     lane(scene,q(-width,0,.1),q(-width,0,height),color,.021);
+     lane(scene,q(-width,0,height),q(width,0,height),color,.023);
+     lane(scene,q(width,0,height),q(width,0,.1),color,.021);
+   }
    return;
  }else if(item.kind==='goal'||item.kind==='miniGoal'){makeGoal(scene,item.x,item.y,item.kind==='miniGoal'?61:88,item.kind==='miniGoal'?16:27,item.angle||0);return;}
  else {mesh=new THREE.Mesh(item.kind==='disc'?geometries.disc:geometries.cone,material(item.kind==='disc'?'#ffcd49':'#ff8849'));pos.y=item.kind==='disc'?.035:.137;}
