@@ -722,6 +722,15 @@ const standaloneExercise = 'standalone-exercise-v1';
 const categoryLabel = value => String(value ?? '').trim().replace(/\s+/g,' ');
 const formatDay = day => day?.split('-').reverse().join('/') || '';
 const searchKey = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('it');
+const exerciseCategories=value=>{
+  const labels=new Map();
+  for(const part of String(value??'').split(',')){
+    const label=categoryLabel(part),key=searchKey(label);
+    if(key&&!labels.has(key))labels.set(key,label);
+  }
+  return [...labels.values()];
+};
+const exerciseCategoryText=value=>exerciseCategories(value).join(', ');
 const css = `
 :host{display:block;color:#f5f7fb;--bg:#11161e;--edge:#28313f;--lime:#c0fa68;--soft:#aab8ca;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;min-width:0}
 *{box-sizing:border-box}button,input,select,textarea{font:inherit;color:inherit;min-width:0}button,select,input,textarea{background:#1b2330;border:1px solid var(--edge);border-radius:11px;padding:9px 11px}button{cursor:pointer;min-height:42px;font-size:13px;font-weight:650;touch-action:manipulation;white-space:nowrap}button:hover{border-color:#6e8295}button:active{transform:scale(.97)}button:disabled{opacity:.34;cursor:default}button.on,.primary{background:var(--lime);color:#152509;border-color:transparent}.danger{color:#ff8797}input,textarea,select{width:100%;font-size:16px}label,small,.muted{color:var(--soft);font-size:12px}label{display:grid;gap:4px}h1,h2,p{margin:0}h1{font-size:clamp(20px,4vw,27px);letter-spacing:-.7px}h2{font-size:17px}b{font-variant-numeric:tabular-nums}strong{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #85defa}
@@ -1125,7 +1134,7 @@ export function openBoard(host, db, profile, mark) {
  </div></div>
  <div class="row drill-actions">${B('addMenu', '＋ Esercizio', 'small active')}${B('openOrder','Riordina','small')}${B('removeDrill','Togli dalla seduta','small danger')}</div>
  </div>
- <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categoria esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Tecnica individuale"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
+ <details id="drillDetails"><summary>Dettagli esercizio</summary><div class="meta"><label>Nome esercizio<input id="title" maxlength="80" placeholder="Es. Duello dopo lo slalom"></label><label>Categorie esercizio<input id="exerciseCategory" list="exerciseCategories" maxlength="60" placeholder="Es. Coordinazione, Equilibrio"></label><label>Minuti<input id="minutes" type="number" min="1" max="180"></label></div>
  <label>Spiegazione dell’esercizio (anche nel PDF)<textarea id="notes" maxlength="2000" rows="2"></textarea></label>
  <div class="bar">${B('openExerciseSave', 'Salva esercizio','primary')}${B('duplicate', 'Duplica')}${B('pdfExercise','PDF esercizio')}</div></details></div>
  <datalist id="squadCategories"></datalist>
@@ -1188,7 +1197,7 @@ export function openBoard(host, db, profile, mark) {
  <dialog id="exerciseSave" aria-labelledby="exerciseSaveTitle">
  <div class="row spread"><h2 id="exerciseSaveTitle">Salva esercizio</h2>${B('closeExerciseSave','Annulla')}</div>
  <p class="muted archive-intro">Crea una copia indipendente in Archivio → Esercizi. Non devi salvare la seduta per riutilizzarla.</p>
- <div class="exercise-save-meta"><label>Nome esercizio<input id="exerciseSaveName" maxlength="80"></label><label>Categoria esercizio<input id="exerciseSaveCategory" list="exerciseCategories" maxlength="60" placeholder="Scegli o scrivi una categoria"></label></div>
+ <div class="exercise-save-meta"><label>Nome esercizio<input id="exerciseSaveName" maxlength="80"></label><label>Categorie esercizio<input id="exerciseSaveCategory" list="exerciseCategories" maxlength="60" placeholder="Separa le categorie con una virgola"></label></div>
  <p id="exerciseSaveStatus" class="live" role="status"></p>
  <div class="bar">${B('commitExerciseSave','Salva nell’archivio','primary grow')}</div>
  </dialog>
@@ -2664,10 +2673,13 @@ export function openBoard(host, db, profile, mark) {
   const groupsOf=(rows,name)=>{
     const groups=new Map();
     for(const row of rows){
-      const label=categoryLabel(name(row))||'Senza categoria';
-      const key=searchKey(label);
-      if(!groups.has(key))groups.set(key,{key,label,rows:[]});
-      groups.get(key).rows.push(row);
+      const value=name(row);
+      const labels=Array.isArray(value)?(value.length?value:['Senza categoria']):[categoryLabel(value)||'Senza categoria'];
+      for(const label of labels){
+        const key=searchKey(label);
+        if(!groups.has(key))groups.set(key,{key,label,rows:[]});
+        groups.get(key).rows.push(row);
+      }
     }
     return [...groups.values()].sort((a,b)=>a.label==='Senza categoria'?1:b.label==='Senza categoria'?-1:a.label.localeCompare(b.label,'it',{numeric:true}));
   };
@@ -2745,7 +2757,7 @@ export function openBoard(host, db, profile, mark) {
   }
   archive.addEventListener('close',()=>{if(!archive.open)sessionTicket++;});
   async function updateStandalone(){
-    const d=D(),title=d.title.trim(),category=categoryLabel(d.category);
+    const d=D(),title=d.title.trim(),category=exerciseCategoryText(d.category);
     if(!title||!category){
       $('#drillDetails').open=true;$(title?'#exerciseCategory':'#title').focus();
       return status('Inserisci nome e categoria prima di aggiornare l’esercizio.');
@@ -2771,7 +2783,7 @@ export function openBoard(host, db, profile, mark) {
     $(D().title?.trim()?'#exerciseSaveCategory':'#exerciseSaveName').focus();
   }
   async function saveExercise(){
-    const title=$('#exerciseSaveName').value.trim(),category=categoryLabel($('#exerciseSaveCategory').value),dialog=$('#exerciseSave'),note=$('#exerciseSaveStatus');
+    const title=$('#exerciseSaveName').value.trim(),category=exerciseCategoryText($('#exerciseSaveCategory').value),dialog=$('#exerciseSave'),note=$('#exerciseSaveStatus');
     if(!title||!category){note.textContent='Inserisci nome e categoria dell’esercizio.';$(title?'#exerciseSaveCategory':'#exerciseSaveName').focus();return;}
     const source=D(),saved=structuredClone(source);
     delete saved.sessionCategory;
@@ -2781,7 +2793,7 @@ export function openBoard(host, db, profile, mark) {
       const {data,error}=await db.from(table).insert({id:uid(),title,day:doc.day||blank().day,drills:[saved],edited_at:new Date().toISOString()}).select('id').maybeSingle();
       if(error||!data)throw error||new Error('exercise');
       if(source.title!==title||source.category!==category){snapshot();Object.assign(source,{title,category});refresh();}
-      fillOptions('#exerciseCategories',[category,...[...$('#exerciseCategories').options].map(x=>x.value)]);
+      fillOptions('#exerciseCategories',[...exerciseCategories(category),...[...$('#exerciseCategories').options].map(x=>x.value)]);
       dialog.close();status('Esercizio salvato in «'+category+'». La seduta non è stata salvata.');
     }catch{note.textContent='Non riesco a salvare l’esercizio. I dati sono ancora qui: riprova.';}
     finally{dialog.inert=false;lock(false);}
@@ -3119,7 +3131,6 @@ export function openBoard(host, db, profile, mark) {
   const catalogLimit=8;
   const catalogNotice=s=>{$('#categoryRecordsStatus').textContent=s;};
   let catalogTicket=0,catalogOffset=0,catalogMore=false,catalogBusy=false,catalogRows=[],catalogAdding=true;
-  const categoryKey=d=>categoryLabel(d?.category)||'Senza categoria';
   const drillTitle=(d,i)=>(typeof d?.title==='string'&&d.title.trim())||'Esercizio '+(i+1);
   const thumbPositions=new WeakMap();
   function paintCatalogThumb(canvas){
@@ -3144,7 +3155,7 @@ export function openBoard(host, db, profile, mark) {
     btn('blankExercise').hidden=!catalogAdding;
     btn('openSessionArchive').hidden=catalogAdding;
     const matches=catalogRows.filter(e=>searchKey([e.title,e.category,e.session].join(' ')).includes(term));
-    const groups=groupsOf(matches,e=>e.category);
+    const groups=groupsOf(matches,e=>exerciseCategories(e.category));
     thumbObserver?.disconnect();
     list.replaceChildren(...groups.map(group=>accordion(group,!!term||opened.has(group.key),['esercizio','esercizi'],e=>{
       const i=catalogRows.indexOf(e);
@@ -3178,14 +3189,14 @@ export function openBoard(host, db, profile, mark) {
           row.drills.forEach((d,i)=>{
             if(!d||!Array.isArray(d.items)||!Array.isArray(d.steps)||(!d.title&&!d.items.length&&!d.steps.length))return;
             if(catalogRows.some(e=>e.id===row.id&&e.i===i))return;
-            catalogRows.push({id:row.id,revision:row.revision,i,category:categoryKey(d),title:drillTitle(d,i),session:row.title||'Seduta salvata',standalone:d.archiveKind===standaloneExercise,minutes:Number.isFinite(d.minutes)?d.minutes:0,animated:d.steps.some(s=>Array.isArray(s?.actions)&&s.actions.length),thumb:{lines:d.lines,items:d.items.slice(0,90).filter(o=>o&&!o.introduced&&Object.hasOwn(names,o.kind)&&Number.isFinite(o.x)&&Number.isFinite(o.y)).map(o=>({kind:o.kind,num:displayNumber(o,d.items),angle:o.angle,scale:o.scale,x:o.x,y:o.y}))}});
+            catalogRows.push({id:row.id,revision:row.revision,i,category:exerciseCategoryText(d.category)||'Senza categoria',title:drillTitle(d,i),session:row.title||'Seduta salvata',standalone:d.archiveKind===standaloneExercise,minutes:Number.isFinite(d.minutes)?d.minutes:0,animated:d.steps.some(s=>Array.isArray(s?.actions)&&s.actions.length),thumb:{lines:d.lines,items:d.items.slice(0,90).filter(o=>o&&!o.introduced&&Object.hasOwn(names,o.kind)&&Number.isFinite(o.x)&&Number.isFinite(o.y)).map(o=>({kind:o.kind,num:displayNumber(o,d.items),angle:o.angle,scale:o.scale,x:o.x,y:o.y}))}});
           });
         }
         catalogOffset+=data.length;catalogMore=data.length===catalogLimit;
         if(!catalogMore)break;
       }
       catalogRows.sort((a,b)=>Number(b.standalone)-Number(a.standalone)||a.title.localeCompare(b.title,'it',{numeric:true}));
-      fillOptions('#exerciseCategories',catalogRows.map(e=>e.category).filter(x=>x!=='Senza categoria'));
+      fillOptions('#exerciseCategories',catalogRows.flatMap(e=>exerciseCategories(e.category)).filter(x=>x!=='Senza categoria'));
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
       catalogMore=true;catalogNotice('Archivio non completo. Premi «Riprova» per caricare il resto.');
