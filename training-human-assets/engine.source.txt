@@ -1,0 +1,511 @@
+// Body adaptation, atlas and stride helpers adapted from andrewRowlinson/soccerviewer (MIT).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+export function adoptBody(clipsGlb, sculptGlb, dlog) {
+  sculptGlb.scene.updateMatrixWorld(true);
+  clipsGlb.scene.updateMatrixWorld(true);
+  const bodies = {};
+  clipsGlb.scene.traverse(o => {
+    if (o.isSkinnedMesh && o.material) bodies[o.material.name] = o;
+  });
+  const anyBody = Object.values(bodies)[0];
+  const skeleton = anyBody.skeleton;
+  const boneIndex = new Map(skeleton.bones.map((b, i) => [b.name, i]));
+  let sculptSkel = null;
+  sculptGlb.scene.traverse(o => { if (!sculptSkel && o.isSkinnedMesh) sculptSkel = o.skeleton; });
+  const sculptIndex = new Map(sculptSkel.bones.map((b, i) => [b.name, i]));
+  // each skin binds in its own frame: clips.glb in Blender's z-up world,
+  // player.glb in the y-up scene. bone.matrixWorld * boneInverse is the
+  // same matrix for every bone of a skin at rest, bind space -> scene, so
+  // the root gives it. Vertices go sculpt-bind -> clips-bind
+  const bindToScene = skel => new THREE.Matrix4()
+    .multiplyMatrices(skel.bones[0].matrixWorld, skel.boneInverses[0]);
+  const clipsBindToScene = bindToScene(skeleton);
+  const sculptBindToScene = bindToScene(sculptSkel);
+  const toClips = new THREE.Matrix4().copy(clipsBindToScene).invert().multiply(sculptBindToScene);
+  const nrmMat = new THREE.Matrix3().getNormalMatrix(toClips);
+
+  // adopt the body's rest skeleton: every clips bone takes the body bone's
+  // rest matrix (from its inverse bind matrix, so a posed export would not
+  // matter), parents first out of traverse() so each child is placed
+  // relative to its parent's new matrix. The clips' inverse bind matrices
+  // are rebuilt in their own bind frame
+  const skeletons = new Set();
+  clipsGlb.scene.traverse(o => { if (o.isSkinnedMesh) skeletons.add(o.skeleton); });
+  const restScene = new THREE.Matrix4(), local = new THREE.Matrix4();
+  clipsGlb.scene.traverse(o => {
+    if (!o.isBone || !sculptIndex.has(o.name)) return;
+    restScene.copy(sculptSkel.boneInverses[sculptIndex.get(o.name)]).invert().premultiply(sculptBindToScene);
+    local.copy(o.parent.matrixWorld).invert().multiply(restScene);
+    local.decompose(o.position, o.quaternion, o.scale);
+    o.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(restScene).invert().multiply(clipsBindToScene);
+    for (const s of skeletons) {
+      const i = s.bones.indexOf(o);
+      if (i >= 0) s.boneInverses[i] = inverse;
+    }
+  });
+
+  // bones the body has and the clips lack (the head, a child of the neck):
+  // graft each onto the clips skeleton at the body's rest matrix, parents
+  // first. No clip carries a track for it, so it keeps that rest and every
+  // clip plays as before; pose data or a look-at can turn it later
+  for (const [si, sb] of sculptSkel.bones.entries()) {
+    if (boneIndex.has(sb.name)) continue;
+    const parent = sb.parent && boneIndex.has(sb.parent.name) && skeleton.bones[boneIndex.get(sb.parent.name)];
+    if (!parent) { console.warn(`player.glb bone ${sb.name}: parent not in clips.glb, skipped`); continue; }
+    const bone = new THREE.Bone(); bone.name = sb.name;
+    restScene.copy(sculptSkel.boneInverses[si]).invert().premultiply(sculptBindToScene);
+    local.copy(parent.matrixWorld).invert().multiply(restScene);
+    local.decompose(bone.position, bone.quaternion, bone.scale);
+    parent.add(bone); bone.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(restScene).invert().multiply(clipsBindToScene);
+    for (const s of skeletons) { s.bones.push(bone); s.boneInverses.push(inverse); s.init(); }
+    boneIndex.set(sb.name, skeleton.bones.length - 1);
+  }
+  // the rest pose per bone (rotation and position in rig space): the
+  // reference pose.js retargets from
+  const restBones = {};
+  clipsGlb.scene.traverse(o => {
+    if (!o.isBone) return;
+    const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+    o.matrixWorld.decompose(pos, quat, scl);
+    restBones[o.name] = { quat, pos, parent: o.parent.isBone ? o.parent.name : null };
+  });
+
+  const v = new THREE.Vector3();
+  const replaced = new Set();
+  sculptGlb.scene.traverse(o => {
+    if (!o.isSkinnedMesh || !o.material) return;
+    const dst = bodies[o.material.name];
+    const geo = o.geometry;
+    const pos = geo.attributes.position, nrm = geo.attributes.normal;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(toClips);
+      pos.setXYZ(i, v.x, v.y, v.z);
+      v.fromBufferAttribute(nrm, i).applyMatrix3(nrmMat).normalize();
+      nrm.setXYZ(i, v.x, v.y, v.z);
+    }
+    const map = o.skeleton.bones.map(b => boneIndex.get(b.name) ?? 0);
+    const idx = geo.attributes.skinIndex;
+    for (let i = 0; i < idx.array.length; i++) idx.array[i] = map[idx.array[i]];
+    geo.computeBoundingSphere();
+    if (dst) {
+      dst.geometry = geo;
+      dst.material = o.material;      // the body's textures travel with it
+      replaced.add(dst);
+    } else {
+      // body-only primitive (eyes, hair, boots, gloves...): no mesh in
+      // clips.glb has this material, so add a sibling bound to the same
+      // skeleton
+      const mesh = new THREE.SkinnedMesh(geo, o.material);
+      mesh.position.copy(anyBody.position);
+      mesh.quaternion.copy(anyBody.quaternion);
+      mesh.scale.copy(anyBody.scale);
+      mesh.frustumCulled = false;   // tiny static bound would mis-cull mid-clip
+      anyBody.parent.add(mesh);
+      mesh.bind(skeleton, anyBody.bindMatrix);
+    }
+  });
+  // clips.glb primitives the body does not replace (the GRF shoes) go
+  for (const mesh of Object.values(bodies)) if (!replaced.has(mesh)) mesh.parent.remove(mesh);
+
+  // Hair removed: the GRF hair cap is a 90-vertex shell with holes. It is a
+  // rigid child of the neck bone (not skinned), so the swap above never
+  // touches it — remove it before SkeletonUtils.clone copies it per player.
+  const hairMeshes = [];
+  clipsGlb.scene.traverse(o => {
+    if (o.isMesh && !o.isSkinnedMesh && o.material
+        && o.material.name === 'hair') hairMeshes.push(o);
+  });
+  hairMeshes.forEach(o => o.parent.remove(o));
+
+
+  for(const body of Object.values(bodies))body.frustumCulled=false;
+}
+function stripRootMotion(animations) {
+  for (const c of animations)
+    for (const t of c.tracks) {
+      if (t.name !== 'player.position') continue;
+      for (let i = 0; i < t.values.length; i += 3) {
+        t.values[i] = 0; t.values[i + 1] = 0;
+      }
+    }
+}
+
+// ---------- half-stride repair ----------
+// Every GRF locomotion clip is a single step, not a full stride: it ends with
+// the legs mirrored relative to its start. The engine mirrored the skeleton
+// on alternate cycles; THREE.LoopRepeat replays the same keys, so the same
+// leg leads every time and the player hops. Fix: splice a mirrored copy onto
+// the end so one loop is a full stride ending in the start pose.
+//
+// The mirror is a reflection across the sagittal plane (normal = GRF x): swap
+// left_*/right_* tracks and negate (qy, qz), keeping (qx, qw). In the source
+// .anim, left_thigh frame 0 equals mirror(right_thigh last frame) on every
+// locomotion clip. Ground speed is unchanged (2x travel over 2x time), so
+// CLIPS.speed and the timeScale ladder still hold.
+const mirrorBone = n => n.startsWith('left_')  ? 'right_' + n.slice(5)
+                      : n.startsWith('right_') ? 'left_'  + n.slice(6) : n;
+
+// q and −q are the same rotation, so compare both signs
+const poseErr = (a, b) => {
+  let dm = 0, dp = 0;
+  for (let i = 0; i < a.length; i++) {
+    dm = Math.max(dm, Math.abs(a[i] - b[i]));
+    dp = Math.max(dp, Math.abs(a[i] + b[i]));
+  }
+  return Math.min(dm, dp);
+};
+const lastKey = t => Array.from(t.values.slice(t.values.length - t.getValueSize()));
+const firstKey = t => Array.from(t.values.slice(0, t.getValueSize()));
+
+// true when the end pose matches mirror(start) better than start itself.
+// Idle/hold stances loop cleanly (self-err 0) and are left alone.
+function isHalfStride(clip) {
+  const byName = new Map(clip.tracks.map(t => [t.name, t]));
+  let self = 0, mirror = 0;
+  for (const t of clip.tracks) {
+    const [node, prop] = t.name.split('.');
+    if (prop !== 'quaternion') continue;
+    const end = lastKey(t);
+    self = Math.max(self, poseErr(end, firstKey(t)));
+    const src = byName.get(`${mirrorBone(node)}.${prop}`);
+    if (!src) return false;                       // asymmetric track set: bail
+    const m = firstKey(src); m[1] = -m[1]; m[2] = -m[2];
+    mirror = Math.max(mirror, poseErr(end, m));
+  }
+  return self > 0.05 && mirror < self;
+}
+
+function doubleStride(clip) {
+  const T = clip.duration;
+  const byName = new Map(clip.tracks.map(t => [t.name, t]));
+  const tracks = clip.tracks.map(t => {
+    const [node, prop] = t.name.split('.');
+    const src = byName.get(`${mirrorBone(node)}.${prop}`) || t;
+    const size = t.getValueSize();
+    const times = Array.from(t.times);
+    const values = Array.from(t.values);
+    const seam = times[times.length - 1];
+    for (let i = 0; i < src.times.length; i++) {
+      const time = src.times[i] + T;
+      if (time <= seam + 1e-6) continue;          // the seam key is already there
+      const v = Array.from(src.values.slice(i * size, i * size + size));
+      if (prop === 'quaternion') { v[1] = -v[1]; v[2] = -v[2]; }
+      else v[0] = -v[0];    // root: flip the lateral axis (horizontal is stripped above)
+      times.push(time);
+      values.push(...v);
+    }
+    return new t.constructor(t.name, times, values);
+  });
+  return new THREE.AnimationClip(`${clip.name}#stride`, 2 * T, tracks);
+}
+
+const kitTexCache = new Map();
+// Shirt numbers use the original GRF atlas UVs: shirt front = u<0.5, back =
+// u>0.5. Placement follows the GRF kit_template layout.
+export function kitTexture(shirt, shorts, sock, hands, number, ink = null) {
+  ink = ink || '#ffffff';
+  const key = `${shirt}|${shorts}|${sock}|${hands}|${number ?? ''}|${ink}`;
+  if (kitTexCache.has(key)) return kitTexCache.get(key);
+  const W = 512, H = 512;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, W, H);
+  g.fillStyle = shirt;  g.fillRect(0, 0, W, Math.round(0.397 * H));
+  g.fillStyle = shorts; g.fillRect(0, Math.round(0.397 * H), W,
+                                   Math.round((0.567 - 0.397) * H) + 1);
+  g.fillStyle = sock;   g.fillRect(0, Math.round(0.567 * H), W,
+                                   Math.round((0.760 - 0.567) * H) + 1);
+  g.fillStyle = hands;  g.fillRect(0, Math.round(0.760 * H), W,
+                                   Math.round((0.98 - 0.760) * H) + 1);
+  g.fillStyle = '#14171c';
+  g.fillRect(0, Math.round(0.98 * H), W, H - Math.round(0.98 * H));
+  // shorts trims in the ink colour: a stripe down each outer seam (the atlas
+  // unwraps each leg about its thigh, outer seams at u 0.625 and 0.375) and
+  // a 1.5 cm hem band (v 0.40 at the waist, 0.56 at the hem, 2.5 px per cm)
+  g.fillStyle = ink;
+  const sy = Math.round(0.397 * H), sh = Math.round((0.567 - 0.397) * H) + 1;
+  for (const u of [0.375, 0.625])
+    g.fillRect(Math.round((u - 0.0117) * W), sy, Math.round(0.0234 * W), sh);
+  g.fillRect(0, Math.round(0.554 * H), W, sy + sh - Math.round(0.554 * H));
+  if (number != null) {
+    g.fillStyle = ink;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    // placement follows the kit's atlas: the torso unwraps around the
+    // spine at u=0.750 (the back between the sleeves spans u 0.59-0.91),
+    // v runs from the collar (0.02) to the hem (0.33), so v=0.12 is between
+    // the shoulder blades. A texel there is twice as tall as it is wide
+    // (1.0 m per u, 2.05 m per v on the mesh), so the glyphs are drawn
+    // twice as wide to keep their proportions on the shirt. Over-wide
+    // numbers condense (x-scale only) rather than shrink, so digit height
+    // matches on "9" and "23" and neither wraps onto the sleeves.
+    const ASPECT = 2.0;
+    const draw = (num, cx, cy, size, maxW) => {
+      g.font = `900 ${size}px system-ui`;
+      const w = g.measureText(num).width * ASPECT;
+      const sx = (w > maxW ? maxW / w : 1) * ASPECT;
+      g.save(); g.translate(cx, cy); g.scale(sx, 1);
+      g.fillText(num, 0, 0); g.restore();
+    };
+    draw(number, Math.round(0.750 * W), Math.round(0.12 * H),
+         Math.round(0.14 * H), Math.round(0.28 * W));                // back
+    // no chest number — real kits carry the front number on the shorts,
+    // which needs the shorts-band UV orientation measured first
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = false;                     // glTF UV convention
+  tex.colorSpace = THREE.SRGBColorSpace;
+  kitTexCache.set(key, tex);
+  return tex;
+}
+const bank={
+ idle:['movement/idle/000_idlelevel1'],run:['movement/sprint/000_idlelevel1',0,7], jog:['ballcontrol/walk/000',0,5.04],
+ dribble:['ballcontrol/sprint/000',0,7], turn:['movement/idle/090_accel',.48],
+ pass:['pass/idle/000',.60], movingPass:['pass/walk/000',.54], shot:['shot/idle/020',.50],
+ movingShot:['shot/walk/010_short',.32], lob:['highpass/idle/000_long',.50], air:['highpass/walk/045_air_left',.50],
+ header:['pass/idle/nonbase/000_header',.50], jumpHeader:['pass/idle/nonbase/000_header_jump_forwards',.50],
+ trap:['trap/idle/000_IB000',.5], controlLeft:['trap/idle/135_IB000_accel_left_shallowangle',.35], controlRight:['trap/idle/135_IB000_accel_right',.35],
+ throw:['pass/idle/special/000_throw',.45],
+};
+function mirror(clip,name){
+ const set=new Map(clip.tracks.map(t=>[t.name,t]));
+ return new THREE.AnimationClip(name,clip.duration,clip.tracks.map(t=>{
+   const [bone,prop]=t.name.split('.'),q=(set.get(mirrorBone(bone)+'.'+prop)||t).clone();
+   q.name=t.name;
+   for(let i=0;i<q.values.length;i+=q.getValueSize()){
+     if(prop==='quaternion'){q.values[i+1]*=-1;q.values[i+2]*=-1;}
+     else if(prop==='position')q.values[i]*=-1;
+   }
+   return q;
+ }));
+}
+let sourcePromise;
+async function asset(loader,base,name,gzip){
+  const res=await fetch(new URL(name+'.glb'+(gzip?'.gz':''),base));
+  if(!res.ok)throw Error('Modello non disponibile');
+  const bytes=gzip?await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await res.arrayBuffer();
+  return loader.parseAsync(bytes,base);
+}
+async function loadAssets(base,gzip){
+ const loader=new GLTFLoader();
+ const [animated,body]=await Promise.all([asset(loader,base,'clips',gzip),asset(loader,base,'player',gzip)]);
+ adoptBody(animated,body);
+ stripRootMotion(animated.animations);
+ const motion={};
+ for(const [key,[name,hit=0,pace=0]] of Object.entries(bank)){
+   const raw=animated.animations.find(c=>c.name===name);
+   if(!raw)continue;
+   const clip=pace&&isHalfStride(raw)?doubleStride(raw):raw;
+   motion[key]={clip,hit,pace};
+   if(hit)motion[key+'Left']={clip:mirror(clip,key+'Left'),hit,pace};
+ }
+ return {template:animated.scene,motion};
+}
+const UNIT=.083;
+const point=(x,y,z=0)=>new THREE.Vector3(x*UNIT,z*UNIT,y*UNIT);
+const smooth=(a,b,x)=>{const u=THREE.MathUtils.clamp((x-a)/(b-a),0,1);return u*u*(3-2*u);};
+const colorCache=new Map();
+const boots='#242c32';
+function material(color){
+ if(!colorCache.has(color))colorCache.set(color,new THREE.MeshStandardMaterial({color,roughness:.79}));
+ return colorCache.get(color);
+}
+const geometries={
+ ball:new THREE.IcosahedronGeometry(.115,2),
+ ring:new THREE.TorusGeometry(.44,.033,6,24), cone:new THREE.ConeGeometry(.19,.27,14),
+ disc:new THREE.CylinderGeometry(.13,.18,.065,14),
+};
+function lane(scene,a,b,color,width=.035){
+ const start=point(...a),end=point(...b),delta=end.clone().sub(start);
+ const mesh=new THREE.Mesh(new THREE.CylinderGeometry(width,width,delta.length(),6),material(color));
+ mesh.position.copy(start).addScaledVector(delta,.5);
+ mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());scene.add(mesh);
+}
+function gearGroup(scene,item){
+ const pos=point(item.x,item.y);
+ let mesh;
+ if(item.kind==='ring'){mesh=new THREE.Mesh(geometries.ring,material('#00e6d8'));mesh.rotation.x=-Math.PI/2;pos.y=.04;}
+ else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'){
+   const ang=(item.angle||0)*Math.PI/180,cs=Math.cos(ang),sn=Math.sin(ang),q=(u,v,z=.3)=>[item.x+cs*u-sn*v,item.y+sn*u+cs*v,z];
+   if(item.kind==='ladder'){
+     for(const u of [-12,12])lane(scene,q(u,-42),q(u,42),'#f8b82f');
+     for(let v=-42;v<=42;v+=14)lane(scene,q(-12,v),q(12,v),'#f8b82f');
+   }else if(item.kind==='groundPole')lane(scene,q(-33,0),q(33,0),'#f8b82f',.055);
+   else {lane(scene,q(-10,0,1),q(-10,0,6),'#ff7848');lane(scene,q(-10,0,6),q(10,0,6),'#ff7848');lane(scene,q(10,0,6),q(10,0,1),'#ff7848');}
+   return;
+ }else if(item.kind==='goal'||item.kind==='miniGoal'){makeGoal(scene,item.x,item.y,item.kind==='miniGoal'?61:88,item.kind==='miniGoal'?16:27,item.angle||0);return;}
+ else {mesh=new THREE.Mesh(item.kind==='disc'?geometries.disc:geometries.cone,material(item.kind==='disc'?'#ffcd49':'#ff8849'));pos.y=item.kind==='disc'?.035:.137;}
+ mesh.position.copy(pos);mesh.scale.setScalar(item.scale||1);scene.add(mesh);
+}
+function makeGoal(scene,x,y,w,h,ang=0,side=1){
+ const a=ang*Math.PI/180, cs=Math.cos(a),sn=Math.sin(a);
+ const p=(u,v,z)=>[x+cs*u-sn*v,y+sn*u+cs*v,z];
+ const l=-w/2,r=-l,depth=-18*side;
+ for(const u of [l,r]){
+   lane(scene,p(u,0,0),p(u,0,h),'#f4fcff',.06);
+   lane(scene,p(u,0,h),p(u,depth,h*.53),'#c4d5d9',.04);
+   lane(scene,p(u,depth,h*.53),p(u,depth,0),'#c4d5d9',.04);
+ }
+ lane(scene,p(l,0,h),p(r,0,h),'#f4fcff',.06);
+ for(let i=0;i<=12;i++){
+   const k=l+w*i/12;
+   lane(scene,p(k,0,h),p(k,depth,h*.53),'#829a93',.012);
+   lane(scene,p(k,depth,h*.53),p(k,depth,0),'#829a93',.012);
+ }
+}
+function groundGroup(scene,layout){
+ const m1=material('#315b3c'),m2=material('#345f40');
+ const g=new THREE.PlaneGeometry(640*UNIT,46*UNIT);
+ for(let i=0;i<20;i++){const m=new THREE.Mesh(g,i%2?m1:m2);m.rotation.x=-Math.PI/2;m.position.copy(point(320,i*46+23,-.04));m.receiveShadow=true;scene.add(m);}
+ const ext=new THREE.Mesh(new THREE.PlaneGeometry(1800*UNIT,1800*UNIT),material('#284633'));
+ ext.rotation.x=-Math.PI/2;ext.position.copy(point(320,460,-.16));scene.add(ext);
+ const line=(a,b)=>lane(scene,[...a,.20],[...b,.20],'#c4decb',.055);
+ const rect=(a,b,c,d)=>{line([a,b],[c,b]);line([c,b],[c,d]);line([c,d],[a,d]);line([a,d],[a,b]);};
+ rect(22,28,618,892);
+ if(layout!=='plain'){
+  line([22,460],[618,460]);rect(145,28,495,174);rect(145,746,495,892);
+  rect(238,28,402,78);rect(238,842,402,892);
+  const c=new THREE.Mesh(new THREE.RingGeometry(79.4*UNIT,80.6*UNIT,72),new THREE.MeshBasicMaterial({color:'#c4decb',side:THREE.DoubleSide}));
+  c.rotation.x=-Math.PI/2;c.position.copy(point(320,460,.2));scene.add(c);
+  makeGoal(scene,320,28,88,27);makeGoal(scene,320,892,88,27,0,-1);
+ }
+}
+function cameraFor(box,w,h){
+ const camera=new THREE.PerspectiveCamera(33,w/h,.05,480);
+ const middle=point((box.minX+box.maxX)/2,(box.minY+box.maxY)/2,4.2);
+ const direction=new THREE.Vector3(-.72,.87,-.22).normalize();
+ const corners=[box.minX,box.maxX].flatMap(x=>[box.minY,box.maxY].flatMap(y=>[0,21].map(z=>point(x,y,z))));
+ const set=d=>{camera.position.copy(middle).addScaledVector(direction,d);camera.lookAt(middle);camera.updateMatrixWorld();};
+ let lo=2,hi=380;
+ for(let i=0;i<22;i++){
+   const m=(lo+hi)/2;set(m);
+   if(corners.every(v=>{const p=v.clone().project(camera);return Math.abs(p.x)<.92&&Math.abs(p.y)<.89&&p.z>=-1&&p.z<=1;}))hi=m;else lo=m;
+ }
+ set(hi);return camera;
+}
+function makeModel(assets,team,number){
+ const model=clone(assets.template),group=new THREE.Group(),mixer=new THREE.AnimationMixer(model),actions=new Map(),bones={};
+ group.add(model);
+ const colors={red:'#bb2033',blue:'#285fac',keeper:'#47b364',green:'#26b88e',white:'#e9eef4',black:'#22252c',coach:'#5a527c',yellow:'#f5c633',orange:'#ea713b',purple:'#794dc7'};
+ model.traverse(o=>{
+   if(o.isBone)bones[o.name]=o;
+   if(!o.isMesh||!o.material)return;
+   o.frustumCulled=false;
+   const name=o.material.name;
+   if(name==='kit'){
+     const m=o.material.clone();m.color.set('#ffffff');m.map=kitTexture(colors[team]||colors.red,keeperColor(team,colors),'#f4f3ef','#af836e',number);
+     m.roughness=.86;o.material=m;
+   }else if(name==='glove')o.visible=team==='keeper';
+   else if(/hair|brows|lashes/.test(name)){
+     const m=o.material.clone();m.alphaTest=name==='hair'?.25:.47;m.transparent=false;m.depthWrite=true;m.side=THREE.DoubleSide;o.material=m;
+   }
+ });
+ function get(k){
+   if(!actions.has(k)){
+     const clip=assets.motion[k]?.clip;if(!clip)return null;
+     const a=mixer.clipAction(clip);a.play();a.paused=true;a.enabled=false;actions.set(k,a);
+   }
+   return actions.get(k);
+ }
+ function pose(p){
+   group.position.copy(point(p.x,p.y,Math.max(0,p.lift||0)));
+   group.scale.setScalar(p.displayScale||1);
+   // GameplayFootball's rig faces +Z; pitch positions are X/Z.
+   group.rotation.y=Math.PI/2-p.facing;
+   for(const a of actions.values()){a.enabled=false;a.setEffectiveWeight(0);}
+   const intent=p.intent,a=assets.motion[intent?.key],run=p.carry?'dribble':p.speed>6?'run':'jog';
+   const drive=get(run),idle=get('idle');
+   let overlay=0,time=0;
+   if(a){
+     const dt=intent.since, length=a.clip.duration;
+     time=THREE.MathUtils.clamp(a.hit*length+dt,0,length-.0001);
+     overlay=smooth(0,.14,time)*(1-smooth(length-.17,length,time));
+     const action=get(intent.key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
+   }
+   const stride=smooth(.3,2.1,p.speed||0),cycle=assets.motion[run];
+   drive.enabled=true;drive.time=((p.distance*UNIT/(cycle.pace||5)+.2)%cycle.clip.duration+cycle.clip.duration)%cycle.clip.duration;
+   drive.setEffectiveWeight((1-overlay)*stride);
+   idle.enabled=true;idle.time=((p.distance*.004+p.clock)||0)%Math.max(.05,assets.motion.idle.clip.duration);
+   idle.setEffectiveWeight((1-overlay)*(1-stride));
+   mixer.update(0);
+   group.updateMatrixWorld(true);
+   return {bones,group};
+ }
+ return {group,pose,bones};
+}
+function keeperColor(team,colors){return team==='keeper'?colors.keeper:'#1b2330';}
+const ballTexture=(()=>{
+ const c=document.createElement('canvas');c.width=128;c.height=64;
+ const g=c.getContext('2d');g.fillStyle='#f9fbec';g.fillRect(0,0,128,64);g.fillStyle='#1f2c37';
+ for(let i=0;i<9;i++){
+   const x=(i*23+11)%128,y=10+(i*19)%45;g.beginPath();
+   for(let j=0;j<5;j++){const a=j*Math.PI*2/5;g[j?'lineTo':'moveTo'](x+Math.cos(a)*7,y+Math.sin(a)*7);}
+   g.closePath();g.fill();
+ }
+ const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return texture;
+})();
+export async function createHumanEngine(base,{gzip=false}={}){
+ const key=String(base)+'|'+gzip;
+ if(!sourcePromise||sourcePromise.key!==key){const promise=loadAssets(base,gzip);sourcePromise={key,promise};}
+ const shared=await sourcePromise.promise;
+ const gl=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+ gl.outputColorSpace=THREE.SRGBColorSpace;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.35;
+ gl.setClearColor(0,0);gl.setPixelRatio(1);
+ const models=new Map();
+ const world=new THREE.Scene();
+ const hemi=new THREE.HemisphereLight('#d9efff','#847358',2.24),sun=new THREE.DirectionalLight('#fff0d4',2.25),bounce=new THREE.DirectionalLight('#9dd5ff',.65);
+ sun.position.set(-20,36,-16);bounce.position.set(13,10,19);world.add(hemi,sun,bounce);
+ let root=null,lastScene='',camera=null,w=0,h=0, ballGroup=new THREE.Group();world.add(ballGroup);
+ const ballMat=new THREE.MeshStandardMaterial({map:ballTexture,roughness:.73});
+ const shadows=new THREE.Group();world.add(shadows);
+ const ellipse=new THREE.CircleGeometry(.35,24), shadowMat=new THREE.MeshBasicMaterial({color:'#111c16',transparent:true,opacity:.37,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-.45});
+ function draw({width,height,box,layout,gear=[],people=[],balls=[],sceneKey='',editorCamera=null},out){
+   const renderWidth=Math.min(1180,width),renderHeight=Math.round(height*renderWidth/width);
+   if(w!==renderWidth||h!==renderHeight){w=renderWidth;h=renderHeight;gl.setSize(w,h,false);lastScene='';}
+   const sid=sceneKey+(editorCamera?'|edit':'|play');
+   if(lastScene!==sid){
+     lastScene=sid;if(root)world.remove(root);
+     root=new THREE.Group();world.add(root);
+     if(!editorCamera){groundGroup(root,layout);for(const g of gear)gearGroup(root,g);}
+     camera=cameraFor(box,w,h);
+   }
+   if(editorCamera){
+     const u=UNIT/editorCamera.pixelScale;
+     const view=new THREE.OrthographicCamera(-width*u/2,width*u/2,height*u/2,-height*u/2,.01,900);
+     view.position.set(0,125,72);view.lookAt(0,0,0);view.updateMatrixWorld();camera=view;
+   }
+   for(const a of models.values())a.group.visible=false;
+   while(shadows.children.length<people.length){const sh=new THREE.Mesh(ellipse,shadowMat);sh.rotation.x=-Math.PI/2;shadows.add(sh);}
+   for(const shadow of shadows.children)shadow.visible=false;
+   const contacts=new Map();
+   for(const [i,p] of people.entries()){
+     const k=p.id+':'+p.team+':'+p.number;
+     let model=models.get(k);
+     if(!model){model=makeModel(shared,p.team,p.number);models.set(k,model);world.add(model.group);}
+     model.group.visible=true;model.pose(p);
+     const shadow=shadows.children[i];shadow.visible=!editorCamera;shadow.position.copy(point(p.x,p.y,.045));shadow.scale.set(1.3,.73,1);
+     if(p.contactBall){
+       const bone=model.bones[p.contactBone||'right_ankle'];
+       if(bone){
+         const touch=bone.getWorldPosition(new THREE.Vector3());
+         if(p.contactBone==='head'||p.contactBone==='neck')touch.y+=.10;
+         else{touch.x+=Math.cos(p.facing)*.105;touch.z+=Math.sin(p.facing)*.105;touch.y=Math.max(.115,touch.y-.045);}
+         contacts.set(p.contactBall,{touch,weight:p.contactWeight||0});
+       }
+     }
+   }
+   while(ballGroup.children.length<balls.length)ballGroup.add(new THREE.Mesh(geometries.ball,ballMat));
+   for(const [i,mesh] of ballGroup.children.entries()){
+     mesh.visible=i<balls.length&&!editorCamera;if(!mesh.visible)continue;
+     const b=balls[i];mesh.position.copy(point(b.x,b.y,(b.height||0)+1.4));mesh.rotation.x=(b.spin||0)*.021;
+     const hit=contacts.get(b.id);if(hit)mesh.position.lerp(hit.touch,hit.weight);
+   }
+   gl.render(world,camera);
+   out.drawImage(gl.domElement,0,0,width,height);
+ }
+ return {draw,dispose(){gl.dispose();}};
+}
