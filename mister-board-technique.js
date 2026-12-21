@@ -208,6 +208,12 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     const ankle=[footSide+(runningFoot?blend*(runningFoot.side-footSide):0),
       forward+(runningFoot?blend*(runningFoot.forward-forward):0),
       1.8+jump*.72+station.lift*2.2+striking*rising+(runningFoot?runningFoot.height*blend:recovery*5.2)];
+    if(station.foot){
+      const on=(side<0?'left':'right')===station.foot;
+      ankle[0]=on?0:side*5.4;
+      ankle[1]=on?0:-4;
+      ankle[2]=on?1.1:7.8;
+    }
     const {joint,end}=limbJoint(root,ankle,[side*.19,1,0],10.7,10);
     const toe=[end[0]+turn*4.4,end[1]+4.3-Math.abs(turn)*1.6,end[2]-.52];
     return {side,striking,hip:pt(...root),knee:pt(...joint),foot:pt(...end),toe:pt(...toe),

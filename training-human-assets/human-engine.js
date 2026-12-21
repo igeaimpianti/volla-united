@@ -631,6 +631,33 @@ function skipPose(group,bones,p,w){
  }
  group.updateMatrixWorld(true);
 }
+function landingPose(group,bones,l,w){
+ if(w<.001)return;
+ const load=l.load||0,air=l.flight||0;
+ group.position.y-=w*(.025+.14*load);
+ group.updateMatrixWorld(true);
+ for(const leg of ['left','right']){
+   const side=leg==='left'?1:-1, supporting=l.support===leg;
+   const stance=foot=>foot===leg?new THREE.Vector3(0,.09,0)
+     :foot?new THREE.Vector3(side*.19,.37,-.20):new THREE.Vector3(side*.14,.09,0);
+   let local;
+   if(l.lateral){
+     local=new THREE.Vector3(side*.16+l.lateral*.04*air,.09+.12*air,.012);
+   }else{
+     const u=l.progress??1;
+     const middle=new THREE.Vector3(side*.14,.09+(l.foot===leg?.08:.22),l.foot===leg?.10:-.10);
+     local=u<.5?stance(l.from).lerp(middle,smooth(0,.5,u))
+       :middle.lerp(stance(l.foot),smooth(.5,1,u));
+   }
+   group.localToWorld(local);
+   // On contact, place the standing foot at the centre of the circle on the turf.
+   if(supporting){local.x=group.position.x;local.y=.09;local.z=group.position.z;}
+   const pole=group.localToWorld(new THREE.Vector3(side*.14,.83,.68));
+   plantFoot(bones,leg,local,w,pole);
+   skipArm(group,bones,leg,air*.78+.32*load,w);
+ }
+ group.updateMatrixWorld(true);
+}
 function plantFoot(bones,side,target,weight,pole=null){
  if(weight<.001)return;
  const hip=bones[side+'_thigh'],knee=bones[side+'_knee'],ankle=bones[side+'_ankle'];
@@ -708,7 +735,7 @@ function makeModel(assets,team,number){
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
      const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=p.skipMode?0:smooth(.05,4.35,speed);
+   const speed=p.speed||0,stride=p.skipMode||p.landing?0:smooth(.05,4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
    const cycle=((p.cycles??0)+.2)%1;
    // Reverse the running footfall, while body yaw points back down the lane.
@@ -776,6 +803,7 @@ function makeModel(assets,team,number){
      group.position.y-=load;group.updateMatrixWorld(true);
      plantFoot(bones,'left',left,1);plantFoot(bones,'right',right,1);
    }
+   if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
    if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
    if(passPose(intent))strikePose(group,bones,intent);
    if(intent&&(key==='pass'||key==='passLeft')){
