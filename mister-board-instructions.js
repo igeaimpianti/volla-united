@@ -1,4 +1,4 @@
-import { textTechnique, lateralControl, techniqueWords } from './mister-board-technique.js?v=11';
+import { textTechnique, lateralControl, techniqueWords } from './mister-board-technique.js?v=12';
 /* Compile plain Italian instructions into existing editable board phases. No remote service. */
 const actorKinds = {
   viola:'purple',arancione:'orange',arancioni:'orange',rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',

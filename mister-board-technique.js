@@ -22,7 +22,7 @@ export function textTechnique(text) {
     : /\b(?:(?:al|a|di) volo|vol[eé]e)\b/.test(source) ? 'volley' : /\brasoterra\b/.test(source) ? 'ground' : '';
   const foot = /\b(?:di destro|(?:col|con il|piede|interno|esterno|collo) destro)\b/.test(source) ? 'right'
     : /\b(?:di sinistro|(?:col|con il|piede|interno|esterno|collo) sinistro)\b/.test(source) ? 'left' : '';
-  const surface = /\bcollo(?: del)? piede\b/.test(source) ? 'instep' : /\binterno\b/.test(source) ? 'inside' : /\besterno\b/.test(source) ? 'outside' : '';
+  const surface = /\bcollo(?:(?: del)? piede)?\b/.test(source) ? 'instep' : /\binterno\b/.test(source) ? 'inside' : /\besterno\b/.test(source) ? 'outside' : '';
   return contact || foot || surface ? passTechnique({ tech: { contact, foot, surface } }) : null;
 }
 export function serviceFor(next) {

@@ -1,6 +1,6 @@
 // Timing and placement for the skinned players. No rendering state is saved
 // into the drill, so dragging the playhead backwards gives the same pose.
-import {passTechnique, releaseAt, serviceFor, turnBetween, smoothMotion} from './mister-board-technique.js?v=11';
+import {passTechnique, releaseAt, serviceFor, turnBetween, smoothMotion} from './mister-board-technique.js?v=12';
 const limit=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const mix=(p,q,t)=>({x:lerp(p.x,q.x,t),y:lerp(p.y,q.y,t),height:lerp(p.height||0,q.height||0,t)});

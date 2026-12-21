@@ -563,7 +563,30 @@ function matchFit(source){
 
 // Two-link leg solve in world space. Keep the bend plane of the sampled
 // knee and the boot's orientation. Clamp reach without stretching bones.
-function plantFoot(bones,side,target,weight){
+function specificVolley(e){
+ return e.contact==='volley' && (e.key==='air'||e.key==='airLeft') &&
+   (e.surface==='inside'||e.surface==='instep');
+}
+// Rig axes: local -Y points along the boot, +Z through the laces.
+function volleyPose(group,bones,e){
+ const t=e.since,w=smooth(-.21,-.055,t)*(1-smooth(.065,.245,t));
+ if(w<.001)return;
+ const inside=e.surface==='inside',side=e.foot==='left'?1:-1;
+ const local=(x,y,z)=>group.localToWorld(new THREE.Vector3(side*x,y,z));
+ const swing=Math.tanh(t*9);
+ const ankle=inside?local(.335-.104*swing,.626+.067*swing,.593+.27*swing)
+                   :local(.236-.045*swing,.694+.15*swing,.677+.315*swing);
+ const pole=inside?local(.49,.81,.285):local(.215,.81,.43);
+ plantFoot(bones,e.foot,ankle,w,pole);
+ const shoe=bones[e.foot+'_ankle'];
+ const turn=(axis,r)=>new THREE.Quaternion().setFromAxisAngle(axis,r);
+ const target=group.getWorldQuaternion(new THREE.Quaternion())
+   .multiply(turn(new THREE.Vector3(0,1,0),side*(inside?1.39-.13*swing:.055)))
+   .multiply(turn(new THREE.Vector3(1,0,0),-Math.PI/2+(inside?-.09:.96-.19*swing)));
+ shoe.quaternion.slerp(shoe.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(target),w);
+ shoe.updateMatrixWorld(true);
+}
+function plantFoot(bones,side,target,weight,pole=null){
  if(weight<.001)return;
  const hip=bones[side+'_thigh'],knee=bones[side+'_knee'],ankle=bones[side+'_ankle'];
  const pos=b=>b.getWorldPosition(new THREE.Vector3());
@@ -574,7 +597,7 @@ function plantFoot(bones,side,target,weight){
  const reach=THREE.MathUtils.clamp(axis.length(),Math.abs(upper-lower)+.001,upper+lower-.001);
  axis.normalize();
  const along=(upper*upper-lower*lower+reach*reach)/(2*reach);
- const bend=k.clone().sub(h);
+ const bend=k.clone().lerp(pole||k,weight).sub(h);
  bend.addScaledVector(axis,-bend.dot(axis));
  if(bend.lengthSq()<1e-8)return;
  const joint=h.clone().addScaledVector(axis,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,upper*upper-along*along)));
@@ -655,7 +678,7 @@ function makeModel(assets,team,number){
      const leg=bones[intent.foot+'_ankle'];
      const side=intent.foot==='left'?-1:1;
      const influence=overlay*(1-smooth(.065,.19,Math.abs(intent.since)));
-     if(leg){
+     if(leg && !specificVolley(intent)){
        leg.rotateZ(side*influence*(intent.surface==='outside'?-.36:intent.surface==='inside'?.22:0));
        if(intent.surface==='instep')leg.rotateX(influence*.10);
      }
@@ -708,6 +731,7 @@ function makeModel(assets,team,number){
      group.position.y-=load;group.updateMatrixWorld(true);
      plantFoot(bones,'left',left,1);plantFoot(bones,'right',right,1);
    }
+   if(intent && specificVolley(intent))volleyPose(group,bones,intent);
    if(intent&&(intent.key==='pass'||intent.key==='passLeft')){
      const dt=intent.since,side=intent.foot==='left'?'right':'left';
      const w=smooth(-.21,-.117,dt)*(1-smooth(.09,.195,dt));
@@ -745,6 +769,11 @@ function contactProbe(assets){
      v.x+=.14;v.y+=.29;
    }else if(e.contact==='header'){
      v=hit('head');v.y+=.095;v.x+=.221;
+   }else if(specificVolley(e)){
+     // Centre one ball radius beyond the medial panel or upper laces.
+     const medial=e.foot==='left'?-1:1;
+     v=body[e.foot+'_ankle'].localToWorld(e.surface==='inside'?
+       new THREE.Vector3(medial*.16,-.092,-.031):new THREE.Vector3(0,-.116,.132));
    }else{
      v=hit(e.foot+'_ankle');
      const side=e.foot==='left'?-1:1;
