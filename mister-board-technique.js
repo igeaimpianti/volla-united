@@ -99,6 +99,62 @@ export function limbJoint(root, target, bend, upper, lower) {
   return {joint:add(root,add(mul(axis,along),mul(perp,Math.sqrt(Math.max(0,upper*upper-along*along))/Math.hypot(...perp)))),
     end:add(root,mul(axis,d))};
 }
+// A stance foot remains at the same distance along the route while the pelvis moves past it.
+export const RUN_STEP = 14.5;
+export function gaitFoot(distance, side, step=RUN_STEP) {
+  const cycle=2*step, shifted=distance+(side>0?step:0);
+  const wrapped=((shifted%cycle)+cycle)%cycle;
+  const stance=cycle*.47, lift=wrapped<=stance?0:(wrapped-stance)/(cycle-stance);
+  const offset=stance/2-wrapped+cycle*ease(lift);
+  const swing=Math.sin(Math.PI*lift);
+  return {offset,height:2.55*swing*swing,stance:wrapped<=stance};
+}
+export function stationJump(progress, beats) {
+  const phase=clamp(progress,0,1);
+  const next=beats.findIndex(t=>t>phase+1e-6);
+  if(next<1)return {lift:0,load:phase>.98?.65:0};
+  const u=(phase-beats[next-1])/(beats[next]-beats[next-1]||1);
+  const air=clamp((u-.11)/.78,0,1);
+  const lift=Math.sin(Math.PI*air)**2;
+  const load=(1-ease(u/.33))*.65+ease((u-.80)/.20)*.65;
+  return {lift,load};
+}
+export function curveTiming(track) {
+  if(track.length<25)return null;
+  const n=72, sample=Math.min(.09,10/track.length), table=[0], weights=[];
+  let peak=0, sum=0;
+  for(let i=0;i<n;i++){
+    const q=(i+.5)/n;
+    const a=track.at(Math.max(0,q-sample)),b=track.at(q),c=track.at(Math.min(1,q+sample));
+    const dx=b.x-a.x,dy=b.y-a.y,ex=c.x-b.x,ey=c.y-b.y;
+    const strength=1-clamp((dx*ex+dy*ey)/(Math.hypot(dx,dy)*Math.hypot(ex,ey)||1),-1,1);
+    const gate=ease((q-.11)/.14)*ease((.89-q)/.14);
+    const weight=ease(strength/.76)*gate;
+    weights.push(weight);peak=Math.max(peak,weight);sum+=weight;
+  }
+  if(peak<.014)return null;
+  const average=sum/n;
+  let clock=0;
+  for(let i=0;i<n;i++){
+    const q=(i+.5)/n;
+    // Shift time from the open straight to the bend, preserving the total.
+    const blend=ease((q-.075)/.14)*ease((.925-q)/.14);
+    clock+=(1+1.50*(weights[i]-average)*blend)/n;
+    table.push(clock);
+  }
+  const total=table[n];
+  return {table:table.map(v=>v/total),size:n};
+}
+export function routeClock(progress, profile){
+  if(!profile||progress<=0||progress>=1)return progress;
+  const {table,size}=profile;
+  let a=0,b=size;
+  while(b-a>1){const m=(a+b)>>1;if(table[m]<progress)a=m;else b=m;}
+  const mapped=(a+(progress-table[a])/(table[b]-table[a]||1))/size;
+  // Preserve entry and exit speed where a route meets its neighbours.
+  const gate=ease(progress/.10)*ease((1-progress)/.10);
+  return progress+(mapped-progress)*gate;
+}
 const skinTones = [
   ['#d49a71','#f2be93','#3e2a24'],['#ac704d','#dba17a','#2e211d'],
   ['#83583f','#b6845f','#201b1a'],['#e1ac84','#f8c9a0','#523a2d'],
@@ -109,6 +165,7 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const [skin,skinLight,hair] = skinTones[(number + (tech?.coach ? 2 : 0)) % skinTones.length];
   const phase=gait?.phase||0,run=gait?.strength||0,active=tech?.foot==='left'?-1:1;
   const keeper=!!tech?.keeper, set=keeper?(tech.guard||0)*(1-run):0;
+  const station=tech?.stationHop||{lift:0,load:0};
   const prepare=tech?.pose?.prepare||0,recover=tech?.pose?.recover||0;
   const headed=tech?.contact==='header'&&!tech?.serving, reach=tech?.pose?.reach||0;
   const header=headed?Math.max(impact,reach):0, kick=tech?.serving||headed?0:impact, throwArm=tech?.serving?impact:0;
@@ -120,9 +177,10 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const shift=-active*(groundPrepare*1.2+balance*2.4-follow*.65);
   const rising=tech?.contact==='volley'?17:tech?.contact==='bounce'?8:1;
   const twist=active*(groundPrepare*-2.3+strikingPose*3.6+follow*2.3);
-  const lean=run*3+set*2.7+(strikingPose*3.2+follow*3.6)*power-throwArm*2+Math.max(header,lift)*4-prepare*4;
+  const bank=(gait?.bank||0)*run;
+  const lean=run*3+station.load*2+set*2.7+(strikingPose*3.2+follow*3.6)*power-throwArm*2+Math.max(header,lift)*4-prepare*4;
   const jump=headed?lift*9:0;
-  const bob=(1-Math.cos(phase*2))*1.18*run+jump-prepare*(headed?4.6:1.7)-set*2.6;
+  const bob=(1-Math.cos(phase*2))*1.18*run+jump-prepare*(headed?4.6:1.7)-set*2.6-station.load*2.7;
   const pt=(side,forward,z)=>({x:sx*side+fx*forward,y:(sy*side+fy*forward)*(detailed?.40:.72)-z});
   const segment=(a,b,c,w)=>{
     ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();
@@ -142,14 +200,18 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   oval({x:1,y:1},8.5,3.8,'#070c1870');
   const legs=[-1,1].map(side=>{
     const swing=side*Math.sin(phase), recovery=Math.max(0,side*Math.cos(phase))*run;
+    const runningFoot=gait?.feet?.[side];
     const planted=!headed&&side!==active?balance:0, striking=side===active?strikingPose:0;
     const turn=(tech?.surface==='outside'?1:tech?.surface==='inside'?-1:0)*striking*side;
     const stance=side*(4.15+1.5*planted+set*2.15);
     const footSide=stance+turn*1.5-(side===active?follow*side*.85:0);
     const backswing=side===active?groundPrepare*(tech?.motion==='shot'?10:6):0;
     const forward=1.6+swing*10.4*run+striking*13.8*power-planted*2.8-backswing+(side===active?follow*12.7*power:0)-lift*(headed?side*1.5+2:0);
-    const root=[side*3.1+shift,lean*.12,18.3+bob];
-    const ankle=[footSide,forward,1.8+jump*.72+recovery*5.2+striking*rising];
+    const root=[side*3.1+shift+bank*.35,lean*.12,18.3+bob];
+    const blend=runningFoot?run*(1-striking)*(1-planted*.55):0;
+    const ankle=[footSide+(runningFoot?blend*(runningFoot.side-footSide):0),
+      forward+(runningFoot?blend*(runningFoot.forward-forward):0),
+      1.8+jump*.72+station.lift*2.2+striking*rising+(runningFoot?runningFoot.height*blend:recovery*5.2)];
     const {joint,end}=limbJoint(root,ankle,[side*.19,1,0],10.7,10);
     const toe=[end[0]+turn*4.4,end[1]+4.3-Math.abs(turn)*1.6,end[2]-.52];
     return {side,striking,hip:pt(...root),knee:pt(...joint),foot:pt(...end),toe:pt(...toe),
@@ -161,9 +223,9 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     const armBack=headed?prepare*8.6:0, armLift=headed?lift*8.7:balance*1.9;
     const counter=side===active?balance*-2.3:balance*3.7;
     const shoulderForward=lean+side*twist*.62;
-    const root=[side*5.45+shift*.64,shoulderForward,27+bob];
-    const hand=[side*(6.55+spread*1.2),shoulderForward+stride*7.7+2.2+tossing*16-armBack+lift*6+counter+set*4.1,
-      15.1+run*4+Math.max(0,stride)*2.8+bob+tossing*7.5+armLift+set*3.5];
+    const root=[side*5.45+shift*.64+bank,shoulderForward,27+bob];
+    const hand=[side*(6.55+spread*1.2),shoulderForward+stride*7.7+2.2+tossing*16-armBack+lift*6+counter+set*4.1+station.lift*4.2-station.load*3,
+      15.1+run*4+Math.max(0,stride)*2.8+bob+tossing*7.5+armLift+set*3.5+station.lift*3.1];
     const {joint,end}=limbJoint(root,hand,[side*.81,-1,-.28],6.35,6.8);
     return {depth:sy*side*5.45+fy*lean,shoulder:pt(...root),elbow:pt(...joint),hand:pt(...end)};
   }).sort((a,b)=>a.depth-b.depth);
@@ -189,9 +251,9 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
       if(!tech?.coach)segment({x:sock.x-.2,y:sock.y-1},{x:sock.x+.25,y:sock.y+.15},shirtColor,3.8);
     }
   }
-  const belly=pt(shift,lean*.47,19+bob),chest=pt(shift*.65,lean,28+bob);
+  const belly=pt(shift+bank*.35,lean*.47,19+bob),chest=pt(shift*.65+bank,lean,28+bob);
   const shoulderSpan=5.2+Math.abs(sx)*.6;
-  const left=pt(-shoulderSpan+shift*.65,lean-twist*.62,27+bob),right=pt(shoulderSpan+shift*.65,lean+twist*.62,27+bob);
+  const left=pt(-shoulderSpan+shift*.65+bank,lean-twist*.62,27+bob),right=pt(shoulderSpan+shift*.65+bank,lean+twist*.62,27+bob);
   const narrower=3.65+Math.abs(sx)*.35;
   shape([left,right,pt(narrower,lean*.48,18+bob),pt(-narrower,lean*.48,18+bob)],shorts);
   // A soft edge and shaded material keep the shirt legible at board scale.
@@ -210,8 +272,8 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
     segment(pt(-2.6+shift,lean*.53,19.5+bob),pt(2.6+shift,lean*.53,19.5+bob),'#e0e8f74d',.5);
   }
   arm(arms[1]);
-  const head=pt(shift*.65,lean+1.1+Math.max(lift,header)*4.3,33.8+bob-header*1.5),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
-  segment(pt(shift*.65,lean,28.5+bob),head,skin,3.3);
+  const head=pt(shift*.65+bank,lean+1.1+Math.max(lift,header)*4.3,33.8+bob-header*1.5),face={x:head.x+fx*1.35,y:head.y+fy*.7+.4};
+  segment(pt(shift*.65+bank,lean,28.5+bob),head,skin,3.3);
   oval(head,3.15,3.8,hair,fx*.18);oval(face,2.65,3.22,skinLight,fx*.17);
   oval({x:head.x-fx*.85,y:head.y-2.15},2.75,1.55,hair,fx*.18);
   if(fy>.2){

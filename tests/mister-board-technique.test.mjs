@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ballHeight,contactPose,drawAthlete,approachTouch,turnBetween,limbJoint,MODEL_HEIGHT,PITCH_GOAL,PITCH_ATHLETE_SCALE} from '../mister-board-technique.js';
+import {ballHeight,contactPose,drawAthlete,approachTouch,turnBetween,limbJoint,MODEL_HEIGHT,PITCH_GOAL,PITCH_ATHLETE_SCALE,gaitFoot,RUN_STEP,curveTiming,routeClock,stationJump} from '../mister-board-technique.js';
 
 test('volleys stay airborne and a half volley has one turf contact before the strike',()=>{
   assert.ok(ballHeight('volley',.78)>15);
@@ -69,4 +69,35 @@ test('the keeper and outfield rig stand below the shared full-size crossbar',()=
   assert.equal(PITCH_GOAL.width,88);
   assert.ok(MODEL_HEIGHT*PITCH_ATHLETE_SCALE/PITCH_GOAL.height>.7);
   assert.ok(MODEL_HEIGHT*PITCH_ATHLETE_SCALE/PITCH_GOAL.height<.81);
+});
+
+test('stance stays fixed relative to the field, swing has continuous endpoints',()=>{
+  const offsets=[0,2,4,6,9,12].map(distance=>distance+gaitFoot(distance,-1).offset);
+  assert.ok(offsets.every(n=>Math.abs(n-offsets[0])<1e-8));
+  assert.equal(gaitFoot(4,-1).height,0);
+  assert.ok(gaitFoot(20,-1).height>2);
+  assert.ok(Math.abs(gaitFoot(2*RUN_STEP-.0001,-1).offset-gaitFoot(2*RUN_STEP+.0001,-1).offset)<.001);
+});
+
+test('the run brakes in a tight bend but retains its endpoints and smooth timing',()=>{
+  const track={length:180,at:t=>t<.5?{x:t*180,y:0}:{x:90,y:(t-.5)*180}};
+  const profile=curveTiming(track);
+  assert.ok(profile);
+  const mid=routeClock(.5,profile), before=routeClock(.47,profile), after=routeClock(.53,profile);
+  assert.ok(mid-before<.03&&after-mid<.03);
+  assert.equal(routeClock(0,profile),0);assert.equal(routeClock(1,profile),1);
+  let previous=0;
+  for(let i=1;i<=2000;i++){
+    const q=routeClock(i/2000,profile);
+    assert.ok(q>previous&&q<=1);
+    previous=q;
+  }
+  assert.equal(curveTiming({length:180,at:t=>({x:t*180,y:0})}),null);
+});
+
+test('hoop landings occur on the stations, not at arbitrary points between them',()=>{
+  const beats=[0,.24,.63,1];
+  for(const beat of beats)assert.equal(stationJump(beat,beats).lift,0);
+  assert.ok(stationJump(.44,beats).lift>.96);
+  assert.ok(stationJump(.62,beats).load>.55);
 });
