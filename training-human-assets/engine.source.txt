@@ -204,11 +204,12 @@ function doubleStride(clip) {
 }
 
 const kitTexCache = new Map();
+let kitCrest=null;
 // Shirt numbers use the original GRF atlas UVs: shirt front = u<0.5, back =
 // u>0.5. Placement follows the GRF kit_template layout.
-export function kitTexture(shirt, shorts, sock, hands, number, ink = null) {
+export function kitTexture(shirt, shorts, sock, hands, number, ink = null, clubKit = false, badge = true) {
   ink = ink || '#ffffff';
-  const key = `${shirt}|${shorts}|${sock}|${hands}|${number ?? ''}|${ink}`;
+  const key = `${shirt}|${shorts}|${sock}|${hands}|${number ?? ''}|${ink}|${clubKit}|${badge}`;
   if (kitTexCache.has(key)) return kitTexCache.get(key);
   const W = 512, H = 512;
   const c = document.createElement('canvas');
@@ -216,6 +217,12 @@ export function kitTexture(shirt, shorts, sock, hands, number, ink = null) {
   const g = c.getContext('2d');
   g.fillStyle = '#0a0a0a'; g.fillRect(0, 0, W, H);
   g.fillStyle = shirt;  g.fillRect(0, 0, W, Math.round(0.397 * H));
+  if(clubKit){
+    g.fillStyle='#171921';
+    for(let i=0;i<8;i++)g.fillRect(i*64+13,0,33,Math.round(.386*H));
+    g.fillStyle='#121721';g.fillRect(0,0,W,7);
+  }
+  if(badge&&kitCrest)g.drawImage(kitCrest,Math.round(W*.283),Math.round(H*.105),22,33);
   g.fillStyle = shorts; g.fillRect(0, Math.round(0.397 * H), W,
                                    Math.round((0.567 - 0.397) * H) + 1);
   g.fillStyle = sock;   g.fillRect(0, Math.round(0.567 * H), W,
@@ -292,7 +299,9 @@ async function asset(loader,base,name,gzip){
 }
 async function loadAssets(base,gzip){
  const loader=new GLTFLoader();
- const [animated,body]=await Promise.all([asset(loader,base,'clips',gzip),asset(loader,base,'player',gzip)]);
+ const [animated,body,crest]=await Promise.all([asset(loader,base,'clips',gzip),asset(loader,base,'player',gzip),
+   new Promise(resolve=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>resolve(null);img.src=new URL('../logo.png',base).href;})]);
+ kitCrest=crest;
  adoptBody(animated,body);
  stripRootMotion(animated.animations);
  const motion={};
@@ -301,7 +310,10 @@ async function loadAssets(base,gzip){
    if(!raw)continue;
    const clip=pace&&isHalfStride(raw)?doubleStride(raw):raw;
    motion[key]={clip,hit,pace};
-   if(hit)motion[key+'Left']={clip:mirror(clip,key+'Left'),hit,pace};
+   if(hit){
+     const reflected=key==='air'?'airMirrored':key+'Left';
+     motion[reflected]={clip:mirror(clip,reflected),hit,pace};
+   }
  }
  return {template:animated.scene,motion};
 }
@@ -328,6 +340,17 @@ function lane(scene,a,b,color,width=.035){
 function gearGroup(scene,item){
  const pos=point(item.x,item.y);
  let mesh;
+ if(item.kind==='mannequin'){
+   const a=(item.angle||0)*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a),s=item.scale||1;
+   const p=(u,v,z)=>[item.x+(u*cs-v*sn)*s,item.y+(u*sn+v*cs)*s,z*s], yellow='#f3d54b';
+   const outline=[[-2.8,1.8],[-4.7,19],[-5.6,21],[-2.7,23],[2.7,23],[5.6,21],[4.7,19],[2.8,1.8],[-2.8,1.8]];
+   for(let i=1;i<outline.length;i++)lane(scene,p(outline[i-1][0],0,outline[i-1][1]),p(outline[i][0],0,outline[i][1]),yellow,.045);
+   for(const z of [6,10,14,18])lane(scene,p(-3.2,0,z),p(3.2,0,z),yellow,.028);
+   lane(scene,p(-4,0,1),p(4,0,1),yellow,.075);
+   const head=new THREE.Mesh(new THREE.TorusGeometry(.23*s,.033,6,16),material(yellow));
+   head.rotation.y=-a;head.position.copy(point(...p(0,0,26)));scene.add(head);
+   return;
+ }
  if(item.kind==='ring'){mesh=new THREE.Mesh(geometries.ring,material('#00e6d8'));mesh.rotation.x=-Math.PI/2;pos.y=.04;}
  else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'){
    const ang=(item.angle||0)*Math.PI/180,cs=Math.cos(ang),sn=Math.sin(ang),q=(u,v,z=.3)=>[item.x+cs*u-sn*v,item.y+sn*u+cs*v,z];
@@ -358,10 +381,10 @@ function makeGoal(scene,x,y,w,h,ang=0,side=1){
  }
 }
 function groundGroup(scene,layout){
- const m1=material('#315b3c'),m2=material('#345f40');
+ const m1=material('#366a38'),m2=material('#3c7440');
  const g=new THREE.PlaneGeometry(640*UNIT,46*UNIT);
  for(let i=0;i<20;i++){const m=new THREE.Mesh(g,i%2?m1:m2);m.rotation.x=-Math.PI/2;m.position.copy(point(320,i*46+23,-.04));m.receiveShadow=true;scene.add(m);}
- const ext=new THREE.Mesh(new THREE.PlaneGeometry(1800*UNIT,1800*UNIT),material('#284633'));
+ const ext=new THREE.Mesh(new THREE.PlaneGeometry(1800*UNIT,1800*UNIT),material('#315a37'));
  ext.rotation.x=-Math.PI/2;ext.position.copy(point(320,460,-.16));scene.add(ext);
  const line=(a,b)=>lane(scene,[...a,.20],[...b,.20],'#c4decb',.055);
  const rect=(a,b,c,d)=>{line([a,b],[c,b]);line([c,b],[c,d]);line([c,d],[a,d]);line([a,d],[a,b]);};
@@ -377,7 +400,7 @@ function groundGroup(scene,layout){
 function cameraFor(box,w,h){
  const camera=new THREE.PerspectiveCamera(33,w/h,.05,480);
  const middle=point((box.minX+box.maxX)/2,(box.minY+box.maxY)/2,4.2);
- const direction=new THREE.Vector3(-.72,.87,-.22).normalize();
+ const direction=new THREE.Vector3(0,1,.82).normalize();
  const corners=[box.minX,box.maxX].flatMap(x=>[box.minY,box.maxY].flatMap(y=>[0,21].map(z=>point(x,y,z))));
  const set=d=>{camera.position.copy(middle).addScaledVector(direction,d);camera.lookAt(middle);camera.updateMatrixWorld();};
  let lo=2,hi=380;
@@ -397,7 +420,7 @@ function makeModel(assets,team,number){
    o.frustumCulled=false;
    const name=o.material.name;
    if(name==='kit'){
-     const m=o.material.clone();m.color.set('#ffffff');m.map=kitTexture(colors[team]||colors.red,keeperColor(team,colors),'#f4f3ef','#af836e',number);
+     const m=o.material.clone();m.color.set('#ffffff');m.map=kitTexture(colors[team]||colors.red,keeperColor(team,colors),team==='keeper'?'#43a861':'#181d29','#af836e',number,null,team==='red',team!=='coach');
      m.roughness=.86;o.material=m;
    }else if(name==='glove')o.visible=team==='keeper';
    else if(/hair|brows|lashes/.test(name)){
@@ -417,8 +440,13 @@ function makeModel(assets,team,number){
    // GameplayFootball's rig faces +Z; pitch positions are X/Z.
    group.rotation.y=Math.PI/2-p.facing;
    for(const a of actions.values()){a.enabled=false;a.setEffectiveWeight(0);}
-   const intent=p.intent,a=assets.motion[intent?.key],run=p.carry?'dribble':p.speed>6?'run':'jog';
-   const drive=get(run),idle=get('idle');
+   const intent=p.intent,a=assets.motion[intent?.key],idle=get('idle');
+   const sprint=smooth(4.4,6.8,p.speed||0);
+   const stride=smooth(.3,2.1,p.speed||0);
+   // One distance-based stride phase across speeds. Crossing a speed
+   // threshold must not restart the cycle or swap the planted foot.
+   const phase=((p.distance*UNIT/3.6+.2)%1+1)%1;
+   const locomotion=p.carry?[['jog',1-sprint],['dribble',sprint]]:[['jog',1-sprint],['run',sprint]];
    let overlay=0,time=0;
    if(a){
      const dt=intent.since, length=a.clip.duration;
@@ -426,9 +454,11 @@ function makeModel(assets,team,number){
      overlay=smooth(0,.14,time)*(1-smooth(length-.17,length,time));
      const action=get(intent.key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const stride=smooth(.3,2.1,p.speed||0),cycle=assets.motion[run];
-   drive.enabled=true;drive.time=((p.distance*UNIT/(cycle.pace||5)+.2)%cycle.clip.duration+cycle.clip.duration)%cycle.clip.duration;
-   drive.setEffectiveWeight((1-overlay)*stride);
+   for(const [name,weight] of locomotion){
+     const drive=get(name);if(!drive||weight<=0)continue;
+     drive.enabled=true;drive.time=phase*assets.motion[name].clip.duration;
+     drive.setEffectiveWeight((1-overlay)*stride*weight);
+   }
    idle.enabled=true;idle.time=((p.distance*.004+p.clock)||0)%Math.max(.05,assets.motion.idle.clip.duration);
    idle.setEffectiveWeight((1-overlay)*(1-stride));
    mixer.update(0);
@@ -494,7 +524,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
          const touch=bone.getWorldPosition(new THREE.Vector3());
          if(p.contactBone==='head'||p.contactBone==='neck')touch.y+=.10;
          else{touch.x+=Math.cos(p.facing)*.105;touch.z+=Math.sin(p.facing)*.105;touch.y=Math.max(.115,touch.y-.045);}
-         contacts.set(p.contactBall,{touch,weight:p.contactWeight||0});
+         contacts.set(p.contactBall,{touch,weight:p.contactWeight||0,style:p.contactStyle});
        }
      }
    }
@@ -502,10 +532,29 @@ export async function createHumanEngine(base,{gzip=false}={}){
    for(const [i,mesh] of ballGroup.children.entries()){
      mesh.visible=i<balls.length&&!editorCamera;if(!mesh.visible)continue;
      const b=balls[i];mesh.position.copy(point(b.x,b.y,(b.height||0)+1.4));mesh.rotation.x=(b.spin||0)*.021;
-     const hit=contacts.get(b.id);if(hit)mesh.position.lerp(hit.touch,hit.weight);
+     const hit=contacts.get(b.id);
+     if(hit){
+       const d=hit.touch.sub(mesh.position);
+       // Align a near contact only; the exercise owns the ball's path and bounce.
+       d.y=hit.style==='bounce'?0:THREE.MathUtils.clamp(d.y,-.12,.12);
+       d.clampLength(0,.35);
+       mesh.position.addScaledVector(d,hit.weight);
+     }
    }
    gl.render(world,camera);
    out.drawImage(gl.domElement,0,0,width,height);
  }
- return {draw,dispose(){gl.dispose();}};
+ function project(p,width,height){
+   if(!camera)return null;
+   const n=point(p.x,p.y,p.z||0).project(camera);
+   return {x:(n.x+1)*width/2,y:(1-n.y)*height/2,visible:n.z>=-1&&n.z<=1};
+ }
+ function pick(x,y,width,height){
+   if(!camera)return null;
+   const ray=new THREE.Raycaster();
+   ray.setFromCamera(new THREE.Vector2(x*2/width-1,1-y*2/height),camera);
+   const p=ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),new THREE.Vector3());
+   return p?{x:p.x/UNIT,y:p.z/UNIT}:null;
+ }
+ return {draw,project,pick,dispose(){gl.dispose();}};
 }

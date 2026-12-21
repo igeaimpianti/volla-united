@@ -1735,12 +1735,12 @@ export function openBoard(host, db, profile, mark) {
     }
     return null;
   }
-  let humanEngine=null, humanState='loading';
+  let humanEngine=null, humanState='loading', draftBox=null, nativeDraft=true;
   const humanBase=new URL('./training-human-assets/',import.meta.url);
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=2');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=4');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';
@@ -1761,8 +1761,73 @@ export function openBoard(host, db, profile, mark) {
     else if(action.controlSide)key=action.controlSide==='left'?'controlLeft':'controlRight';
     else if(action.k==='shot')key=speed>46?'movingShot':'shot';
     else if(action.k==='pass')key=speed>45?'movingPass':'pass';
-    if(key&&left&&!['header','air','controlLeft','controlRight','throw'].includes(key))key+='Left';
+    // The airborne source clip is already left-footed, unlike the ground clips.
+    if(key==='air'&&!left)key='airMirrored';
+    else if(key&&left&&!['header','air','controlLeft','controlRight','throw'].includes(key))key+='Left';
     return key?{key,since}:null;
+  }
+  function practiceBounds(source,compiled){
+    if(compiled.duration)return stageBox(source,compiled);
+    if(!source.items.length)return {minX:70,maxX:570,minY:422,maxY:921};
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const o of source.items){minX=Math.min(minX,o.x);minY=Math.min(minY,o.y);maxX=Math.max(maxX,o.x);maxY=Math.max(maxY,o.y);}
+    const x=(minX+maxX)/2,y=(minY+maxY)/2;
+    const dx=Math.max(100,(maxX-minX)/2+38),dy=Math.max(125,(maxY-minY)/2+42);
+    return {minX:x-dx,maxX:x+dx,minY:y-dy,maxY:y+dy};
+  }
+  function nativeFieldActive(){return nativeDraft&&!!humanEngine&&figures;}
+  function lineProjected(a,b,color,width=1.7){
+    const from=humanEngine.project(a,canvas.width,canvas.height),to=humanEngine.project(b,canvas.width,canvas.height);
+    if(!from?.visible||!to?.visible)return;
+    line(c,from,to,color,width);
+  }
+  function projectedLabel(o,p,selectedNow){
+    const q=humanEngine.project(p,canvas.width,canvas.height);
+    if(!q?.visible||q.x<0||q.y<0||q.x>canvas.width||q.y>canvas.height)return;
+    const dpr=canvas.width/(canvas.clientWidth||canvas.width);
+    const text=String(displayNumber(o,D().items));
+    const x=q.x,y=q.y+(preview?6:8)*dpr;
+    c.font='700 '+((preview?7:9)*dpr)+'px system-ui';c.textAlign='center';c.textBaseline='middle';
+    const w=Math.max((preview?9:13)*dpr,c.measureText(text).width+(preview?4:6)*dpr),h=(preview?8:11)*dpr;
+    c.fillStyle=selectedNow?'#ffd66b':'#f3f5ec';c.beginPath();c.roundRect(x-w/2,y-h/2,w,h,h/2);c.fill();
+    c.fillStyle='#192628';c.fillText(text,x,y+.35*dpr);
+  }
+  function drawPracticeField(frame,t,pos,balls){
+    const models=[],source=D();
+    const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball');
+    for(const o of source.items){
+      if(!player(o))continue;
+      const at=pos.get(o.id)||o;
+      if(preview&&frame)athleteFrame(c,o,at,frame,t,0,source.items,null,models);
+      else models.push({id:o.id,team:o.kind,number:displayNumber(o,source.items),x:at.x,y:at.y,
+        facing:frame?.visual.get(o.id)?.entry??-Math.PI/2,speed:0,distance:0,clock:.27});
+    }
+    const box=draftBox??=practiceBounds(source,plan);
+    const key=['practice',source.lines,...Object.values(box),...gear.map(g=>[g.id,g.x,g.y,g.angle||0,g.scale||1].join(':'))].join('|');
+    c.save();c.setTransform(1,0,0,1,0,0);
+    try{
+      c.clearRect(0,0,canvas.width,canvas.height);
+      humanEngine.draw({width:canvas.width,height:canvas.height,box,layout:source.lines,gear,people:models,
+        balls:balls.map(b=>({...b,height:(b.height||0)*PITCH_ATHLETE_SCALE})),sceneKey:key},c);
+      const dpr=canvas.width/(canvas.clientWidth||canvas.width);
+      if(frame&&(!preview||arrows))for(const [a,track] of frame.paths){
+        const color=a.k==='pass'||a.k==='shot'?'#ffdb68':'#e5f4e3';
+        const start=preview&&travel(a.k)?travelAt(t,track):0;
+        if(start>=.98)continue;
+        c.setLineDash(a.k==='pass'||a.k==='shot'?[]:[6*dpr,4*dpr]);
+        c.globalAlpha=preview?.66:.83;
+        for(let i=1;i<=16;i++)lineProjected(track.at(lerp(start,1,(i-1)/16)),track.at(lerp(start,1,i/16)),color,1.35*dpr);
+        c.setLineDash([]);c.globalAlpha=1;
+        if(!preview&&a===S()?.actions[choice]&&!stationKind[a.k]){
+          const q=humanEngine.project(a.curve||track.at(.5),canvas.width,canvas.height);
+          if(q?.visible)circle(c,q.x,q.y,4*dpr,'#f8db6c','#1d302d',1.2*dpr);
+        }
+      }
+      for(const o of source.items){
+        if(player(o)||!preview&&numberedGear(o))projectedLabel(o,pos.get(o.id)||o,o.id===selected||o.id===actor);
+      }
+      if(drag?.ghost)lineProjected(drag.start,drag.ghost,'#ddff9c',2*dpr);
+    } finally { c.restore(); }
   }
   function renderEditorHumans(ctx,people,pos,frame,t,rot){
     const tr=ctx.getTransform(), px=Math.hypot(tr.a,tr.b), models=[];
@@ -1833,7 +1898,7 @@ export function openBoard(host, db, profile, mark) {
         ?approachTouch(moment.mode,t,moment.release,moment.immediate):0;
       models.push({id:o.id,team:o.kind,number:displayNumber(o,all),x:p.x,y:p.y,lift:hop,
         facing,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000,
-        intent:technicalIntent(moment,a,speed,t,f),contactBall:touch?moment.ballId:null,contactWeight:touch,
+        intent:technicalIntent(moment,a,speed,t,f),contactBall:touch?moment.ballId:null,contactWeight:touch,contactStyle:moment?.contact,
         contactBone:moment?.contact==='header'?'head':moment?.foot==='left'?'left_ankle':'right_ankle'});
       return;
     }
@@ -1899,6 +1964,10 @@ export function openBoard(host, db, profile, mark) {
     if (preview && f) {
       t = limit((time - f.start) / f.duration, 0, 1);
       ({ pos, balls } = sample(f, t));
+    }
+    if(nativeFieldActive()){
+      try{drawPracticeField(f,t,pos,balls);return;}
+      catch{nativeDraft=false;background();base(c);}
     }
     for (const o of D().items)
       if (!player(o) && o.kind !== 'ball') {
@@ -1987,6 +2056,10 @@ export function openBoard(host, db, profile, mark) {
       });
   }
   function fit(focus) {
+    if(nativeFieldActive()){
+      draftBox=focus?practiceBounds(D(),plan):stageBox(D(),plan,true);
+      background();draw();return;
+    }
     zoom = 1;
     ox = oy = 0;
     if (focus) {
@@ -2218,7 +2291,15 @@ export function openBoard(host, db, profile, mark) {
       ? { x: ((e.clientY - r.top) * W) / r.height, y: H - ((e.clientX - r.left) * H) / r.width }
       : { x: ((e.clientX - r.left) * W) / r.width, y: ((e.clientY - r.top) * H) / r.height };
   }
-  const world = (p) => ({ x: (p.x - ox) / zoom, y: (p.y - oy) / zoom });
+  const world = (p) => {
+    if(nativeFieldActive()){
+      const x=wide?(1-p.y/H)*canvas.width:p.x/W*canvas.width;
+      const y=wide?p.x/W*canvas.height:p.y/H*canvas.height;
+      const ground=humanEngine.pick(x,y,canvas.width,canvas.height);
+      if(ground)return ground;
+    }
+    return {x:(p.x-ox)/zoom,y:(p.y-oy)/zoom};
+  };
   function gesture() {
     const [a, b] = pointers.values();
     return { center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, length: Math.max(1, dist(a, b)) };
@@ -2236,12 +2317,12 @@ export function openBoard(host, db, profile, mark) {
     pointers.set(e.pointerId, q);
     if (pointers.size >= 2) {
       const { center, length } = gesture();
-      pinch = { base: world(center), length, zoom };
+      pinch = { base: world(center), length, zoom, box:draftBox&&{...draftBox} };
       drag = null;
       return;
     }
     const picked = nearest(p, moves.includes(tool));
-    drag = { id: e.pointerId, start: p, original: q, ox, oy, picked };
+    drag = { id:e.pointerId,start:p,original:q,ox,oy,picked,box:draftBox&&{...draftBox} };
     if (tool === 'select' && S()) {
       let best = 32 / Math.sqrt(zoom);
       for (const [a, l] of frame().paths) {
@@ -2266,6 +2347,11 @@ export function openBoard(host, db, profile, mark) {
     pointers.set(e.pointerId, q);
     if (pinch && pointers.size >= 2) {
       const { center, length } = gesture();
+      if(nativeFieldActive()&&pinch.box){
+        const a=pinch.base,b=pinch.box,k=limit(pinch.length/length,.5,2.4);
+        draftBox={minX:a.x+(b.minX-a.x)*k,maxX:a.x+(b.maxX-a.x)*k,minY:a.y+(b.minY-a.y)*k,maxY:a.y+(b.maxY-a.y)*k};
+        later();return;
+      }
       zoom = limit((pinch.zoom * length) / pinch.length, 1, 4);
       ox = limit(center.x - pinch.base.x * zoom, W * (1 - zoom), 0);
       oy = limit(center.y - pinch.base.y * zoom, H * (1 - zoom), 0);
@@ -2297,7 +2383,12 @@ export function openBoard(host, db, profile, mark) {
         Object.assign(v.picked, snap({ x: v.origin.x + p.x - v.start.x, y: v.origin.y + p.y - v.start.y }));
       recompileOnDraw = true;
     } else if (moves.includes(tool)) v.ghost = p;
-    else if (tool === 'select') {
+    else if(tool==='select'&&nativeFieldActive()&&v.box){
+      // Convert the delta using the original screen anchor, not the current reprojected scene.
+      const last=v.lastPoint||v.start, dx=last.x-p.x,dy=last.y-p.y, b=draftBox;
+      draftBox={minX:b.minX+dx,maxX:b.maxX+dx,minY:b.minY+dy,maxY:b.maxY+dy};
+      v.lastPoint=last;
+    }else if (tool === 'select') {
       ox = limit(v.ox + q.x - v.original.x, W * (1 - zoom), 0);
       oy = limit(v.oy + q.y - v.original.y, H * (1 - zoom), 0);
       background();
@@ -2338,6 +2429,7 @@ export function openBoard(host, db, profile, mark) {
   function load(row, exerciseIndex=0, standalone=false) {
     const drills=Array.isArray(row.drills)&&row.drills.length?row.drills:[drill()];
     doc = {...row,drills,category:row.category||drills[0]?.sessionCategory||''};
+    draftBox=null;
     editingStandalone=standalone;
     di = limit(exerciseIndex,0,drills.length-1);
     si = -1;
@@ -2346,7 +2438,7 @@ export function openBoard(host, db, profile, mark) {
     clear();
     modified(false);
     refresh();
-    fit(false);
+    fit(!!humanEngine);
   }
   function lock(value) {
     busy = value;
@@ -2712,11 +2804,16 @@ export function openBoard(host, db, profile, mark) {
     const t=frame?limit((time-frame.start)/frame.duration,0,1):0;
     const picked=sampleFrame?previewMoment(frame,t,source.items,state.focus):null;
     const view=state.view;
+    const portrait=view!=='board'&&humanEngine&&matchMedia('(max-width:620px)').matches;
+    const width=portrait?640:920,height=portrait?835:640;
+    if(ctx.canvas.width!==width||ctx.canvas.height!==height){
+      ctx.canvas.width=width;ctx.canvas.height=height;state.stageView=null;
+    }
     if(view!=='board'&&humanEngine&&frame&&!frame.conflict){
       const models=[];
       for(const o of source.items)if(player(o)&&(!o.introduced||time>0))
         athleteFrame(ctx,o,positions.get(o.id)||o,frame,t,0,source.items,null,models);
-      if(!state.box||state.stageView!==view){state.box=stageBox(source,compiled,view==='full');state.stageView=view;}
+      if(!state.box||state.stageView!==view){state.box=view==='full'?stageBox(source,compiled,true):state.editorBox||practiceBounds(source,compiled);state.stageView=view;}
       const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
       const balls=(sampleFrame?.balls||compiled.initialBalls).map(b=>({...b,height:(b.height||0)*PITCH_ATHLETE_SCALE}));
       ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
@@ -3201,6 +3298,7 @@ export function openBoard(host, db, profile, mark) {
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='stage3dDraft'){
       pause();openSavedPreview(D(),null,status,null,'zone');
+      if(savedExercisePreview&&draftBox){savedExercisePreview.editorBox={...draftBox};savedExercisePreview.stageView=null;drawSavedPreview();}
       if(savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();
       return;
     }
