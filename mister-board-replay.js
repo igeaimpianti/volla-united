@@ -158,6 +158,16 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
     const e=list.reduce((best,c)=>!best||Math.abs(c.at-ms)<Math.abs(best.at-ms)?c:best,null);
     const dt=e?(ms-e.at)/1000:10;
     p.intent=null;
+    if(lead&&p.team!=='keeper'){
+      const d=distance(p,lead);
+      const offset=angle(p,lead)-p.facing;
+      // Track the play with the eyes and shoulders, including off the ball.
+      const yaw=Math.atan2(Math.sin(offset),Math.cos(offset));
+      p.look=yaw*ramp(d,5,21)*(1-ramp(Math.abs(yaw),2.35,Math.PI));
+      if(!frame.visual.get(p.id)?.a&&!list.length){
+        p.facing+=p.look*.55;p.look*=.45;
+      }
+    }
     if(e&&Math.abs(dt)<.58){
       p.intent={key:e.key,since:dt,foot:e.foot,surface:e.surface,contact:e.contact};
       p.facing=turnBetween(p.facing,e.facing,ramp(dt,-.56,-.15)*(1-ramp(dt,.14,.53)));
@@ -214,6 +224,13 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
         }
         x/=sum;y/=sum;
       }
+      // Hold the goal and the runner in view during the final exchange.
+      const goal=replay.events.find(e=>e.action.k==='shot'&&e.ball===lead?.id&&e.frame.end>=ms);
+      if(goal&&Math.abs(goal.line.b.y-y)<220){
+        const weight=1-smoothMotion((Math.abs(goal.line.b.y-y)-140)/80);
+        x=lerp(x,goal.origin.x,.48*weight);
+        y=lerp(y,goal.line.b.y,.33*weight);
+      }
       lens={mode:'action',x,y,yaw:orbit,ball:lead?.id};
     }
   }
@@ -226,7 +243,7 @@ export function practiceExample(type='action',foot='right',surface=''){
   const match=type==='action';
   const items=[
     player('a',8,303,734),player('b',2,380,775),player('c',9,271,691),
-    player('g',1,320,874,'keeper'),player('d',4,343,692),player('e',6,245,746),
+    player('g',1,320,858,'keeper'),player('d',4,343,692),player('e',6,245,746),
     player('m1',1,287,742,'mannequin'),player('m2',2,350,741,'mannequin'),
     player('m3',3,318,694,'mannequin'),player('m4',4,383,701,'mannequin'),
     player('p',1,305,740,'ball')
@@ -240,16 +257,9 @@ export function practiceExample(type='action',foot='right',surface=''){
       {k:'run',who:'c',to:{x:320,y:823},curve:{x:285,y:797}}]},
     {seconds:1.02,actions:[shot]}
   ]:[];
-  if(match){
-    // Put the goal upfield so the net doesn't hide the keeper or the strike.
-    for(const o of items)o.y=920-o.y;
-    for(const phase of steps)for(const a of phase.actions){
-      if(a.to)a.to.y=920-a.to.y;
-      if(a.curve)a.curve.y=920-a.curve.y;
-    }
-  }else{
+  if(!match){
     items.splice(0,items.length,player('a',1,407,823,'coach'),player('b',11,384,755),
-      player('c',9,290,798),player('g',1,320,874,'keeper'),player('p',1,406,820,'ball'));
+      player('c',9,290,798),player('g',1,320,858,'keeper'),player('p',1,406,820,'ball'));
     const tech={contact:type,foot,surface:surface||(type==='ground'?'inside':'instep')};
     if(type==='volley')Object.assign(items[1],{x:356,y:873});
     steps.push({seconds:1.04,actions:[pass('a','c')]},

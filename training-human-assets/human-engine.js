@@ -414,12 +414,12 @@ function makeGoal(scene,x,y,w,h,ang=0,side=1){
  for(let i=1;i<=7;i++){
    const k=h*i/7;
    const y=depth*Math.min(1,(h-k)/(h*.47));
-   lane(scene,p(l,y,k),p(r,y,k),'#e2efe9',.013);
+   lane(scene,p(l,y,k),p(r,y,k),'#bacdbf',.009);
  }
  for(let i=0;i<=24;i++){
    const k=l+w*i/24;
-   lane(scene,p(k,0,h),p(k,depth,h*.53),'#e2efe9',.014);
-   lane(scene,p(k,depth,h*.53),p(k,depth,0),'#e2efe9',.014);
+   lane(scene,p(k,0,h),p(k,depth,h*.53),'#bacdbf',.010);
+   lane(scene,p(k,depth,h*.53),p(k,depth,0),'#bacdbf',.010);
  }
 }
 // Static pitch, mown in the direction of play. A single texture keeps the
@@ -429,20 +429,25 @@ function turf(lines){
  const g=c.getContext('2d');g.scale(2.4,2.4);
  g.fillStyle='#387335';g.fillRect(0,0,640,920);
  for(let i=0;i<20;i++){
-   g.fillStyle=i%2?'#397735':'#40803b';g.fillRect(i*32,0,32,920);
+   g.fillStyle=i%2?'#327340':'#408344';g.fillRect(i*32,0,32,920);
  }
  let seed=341;
  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ for(let n=0;n<6300;n++){
+   const x=rnd()*640,y=rnd()*920,r=1+rnd()*7;
+   g.fillStyle=n%2?'#b4ce6e0a':'#1232180d';
+   g.beginPath();g.ellipse(x,y,r*.54,r,rnd()*.6,0,Math.PI*2);g.fill();
+ }
  const pixels=g.getImageData(0,0,c.width,c.height);
  for(let i=0;i<pixels.data.length;i+=4){
-   const noise=(rnd()-.5)*17;
+   const noise=(rnd()-.5)*22;
    for(let j=0;j<3;j++)pixels.data[i+j]+=noise;
  }
  g.putImageData(pixels,0,0);
  const fade=g.createRadialGradient(320,460,95,320,460,580);
  fade.addColorStop(0,'#e1ffbd09');fade.addColorStop(1,'#09291033');
  g.fillStyle=fade;g.fillRect(0,0,640,920);
- g.strokeStyle='#f6fff1';g.fillStyle='#f6fff1';g.lineWidth=1.28;
+ g.strokeStyle='#f6fff1';g.fillStyle='#f6fff1';g.lineWidth=1.04;
  g.strokeRect(22,28,596,864);
  function arc(x,y,r,from=0,to=Math.PI*2,fill=false){
    g.beginPath();g.arc(x,y,r,from,to);if(fill)g.fill();else g.stroke();
@@ -463,26 +468,33 @@ function turf(lines){
 function groundGroup(scene,layout,grass){
  const floor=new THREE.Mesh(new THREE.PlaneGeometry(640*UNIT,920*UNIT),grass);
  floor.rotation.x=-Math.PI/2;floor.position.copy(point(320,460,-.04));scene.add(floor);
- const ext=new THREE.Mesh(new THREE.PlaneGeometry(4800*UNIT,4800*UNIT),new THREE.MeshBasicMaterial({color:'#366e33',toneMapped:false}));
+ const ext=new THREE.Mesh(new THREE.PlaneGeometry(4800*UNIT,4800*UNIT),new THREE.MeshBasicMaterial({color:'#326c3a',toneMapped:false}));
  ext.rotation.x=-Math.PI/2;ext.position.copy(point(320,460,-.18));scene.add(ext);
  if(layout!=='plain'){makeGoal(scene,320,28,88,27);makeGoal(scene,320,892,88,27,0,-1);}
 }
 function cameraFor(box,w,h,lens=null){
  const detail=lens?.mode==='detail',yaw=lens?.yaw||0;
- const elevation=detail?.226:.64,aspect=w/h;
+ const elevation=detail?.225:.64,aspect=w/h;
  const midX=lens?.x??(box.minX+box.maxX)/2;
- const midY=lens?.mode==='action'?THREE.MathUtils.clamp(lens.y,68,852):lens?.y??(box.minY+box.maxY)/2;
+ const midY=lens?.mode==='action'?THREE.MathUtils.clamp(lens.y,Math.min(100,70/aspect),920-Math.min(113,64/aspect)):lens?.y??(box.minY+box.maxY)/2;
  const focus=point(midX,midY,detail?11.8:9.6);
  const fullH=Math.max((box.maxX-box.minX)*1.07/aspect,((box.maxY-box.minY)*Math.sin(elevation)+30)*1.06);
- const units=detail?Math.max(31,(lens.span||35)/aspect):lens?Math.max(108,124/aspect):fullH;
+ const units=detail?Math.max(31,(lens.span||35)/aspect):lens?Math.max(94,103/aspect):fullH;
  const y=units*UNIT*.5,x=y*aspect;
- const camera=new THREE.OrthographicCamera(-x,x,y,-y,.01,800);
+ // Render the replay with depth. The plan view retains its exact editing scale.
+ const fov=detail?13:17;
+ const distance=lens?y/Math.tan(fov*Math.PI/360):215;
+ const camera=lens?new THREE.PerspectiveCamera(fov,aspect,.1,800):new THREE.OrthographicCamera(-x,x,y,-y,.01,800);
  const direction=new THREE.Vector3(-Math.sin(yaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(yaw)*Math.cos(elevation));
- camera.position.copy(focus).addScaledVector(direction,215);camera.lookAt(focus);camera.updateMatrixWorld();
+ camera.position.copy(focus).addScaledVector(direction,distance);camera.lookAt(focus);camera.updateMatrixWorld();
  camera.userData={midX,midY,yaw,units,aspect};
  return camera;
 }
 function visible(p,camera,pad=35){
+ if(camera.isPerspectiveCamera){
+   const q=point(p.x,p.y,11).project(camera);
+   return q.z<1&&Math.abs(q.x)<1.6&&Math.abs(q.y)<1.65;
+ }
  const {midX,midY,units,aspect,yaw}=camera.userData;
  const dx=p.x-midX,dy=p.y-midY;
  return Math.abs(dx*Math.cos(yaw)+dy*Math.sin(yaw))<units*aspect*.5+pad &&
@@ -491,7 +503,7 @@ function visible(p,camera,pad=35){
 function createShadow(){
  const c=document.createElement('canvas');c.width=c.height=96;
  const map=new THREE.CanvasTexture(c);map.generateMipmaps=false;map.minFilter=map.magFilter;
- const material=new THREE.MeshBasicMaterial({map,transparent:true,opacity:.36,depthWrite:false,toneMapped:false});
+ const material=new THREE.MeshBasicMaterial({map,transparent:true,opacity:.42,depthWrite:false,toneMapped:false});
  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(3.9,3.9),material);
  mesh.rotation.x=-Math.PI/2;
  const g=c.getContext('2d');
@@ -515,6 +527,16 @@ function createShadow(){
      const a=pt(side+'shoulder'),b=pt(side+'elbow');
      line(3.3,a,b,[b[0]+(b[0]-a[0])*.65,b[1]+(b[1]-a[1])*.65]);
      line(4.5,pt(side+'thigh'),pt(side+'knee'),pt(side+'ankle'));
+   }
+   // A narrow contact shadow fades independently for each rising boot.
+   for(const leg of ['left_ankle','right_ankle']){
+     model.bones[leg].getWorldPosition(v);
+     const alpha=1-smooth(.085,.29,v.y);
+     if(!alpha)continue;
+     const x=48+(v.x-base.x)*24/model.group.scale.x,y=48+(v.z-base.z)*24/model.group.scale.x;
+     const shade=g.createRadialGradient(x,y,0,x,y,5);
+     shade.addColorStop(0,'rgba(4,17,9,'+alpha+')');shade.addColorStop(1,'rgba(4,17,9,0)');
+     g.fillStyle=shade;g.fillRect(x-5,y-5,10,10);
    }
    map.needsUpdate=true;
  }
@@ -546,7 +568,11 @@ function makeModel(assets,team,number){
    }
    return actions.get(k);
  }
+ // The animation mixer skips unchanged tracks. Restore the unmodified
+ // pose first so repeated frames and paused scrubbing never compound twists.
+ const raw=Object.values(bones).map(b=>[b,b.quaternion.clone()]);
  function pose(p){
+   for(const [bone,q] of raw)bone.quaternion.copy(q);
    group.position.copy(point(p.x,p.y,Math.max(0,p.lift||0)));
    group.scale.setScalar(p.displayScale||1);
    // GameplayFootball's rig faces +Z; pitch positions are X/Z.
@@ -570,9 +596,10 @@ function makeModel(assets,team,number){
    jog.time=phase*assets.motion.jog.clip.duration;
    drive.setEffectiveWeight((1-overlay)*stride*mix);
    jog.setEffectiveWeight((1-overlay)*stride*(1-mix));
-   idle.enabled=true;idle.time=((p.distance*.004+p.clock)||0)%Math.max(.05,assets.motion.idle.clip.duration);
+   idle.enabled=true;idle.time=((p.distance*.004+p.clock+number*.137)||0)%Math.max(.05,assets.motion.idle.clip.duration);
    idle.setEffectiveWeight((1-overlay)*(1-stride));
    mixer.update(0);
+   for(const [bone,q] of raw)q.copy(bone.quaternion);
    if(a && overlay>0 && intent.foot && !['jumpHeader','throw'].includes(intent.key)){
      const leg=bones[intent.foot+'_ankle'];
      const side=intent.foot==='left'?-1:1;
@@ -581,6 +608,17 @@ function makeModel(assets,team,number){
        leg.rotateZ(side*influence*(intent.surface==='outside'?-.36:intent.surface==='inside'?.22:0));
        if(intent.surface==='instep')leg.rotateX(influence*.10);
      }
+   }
+   // Use local rotations relative to each sampled pose, never accumulate on seek.
+   const rest=(1-stride)*(1-overlay);
+   const breath=Math.sin((p.clock||0)*2.65+number*2.7);
+   bones.middle.rotateX(rest*(.049+.012*breath));
+   bones.middle.rotateZ(rest*.032*Math.sin((p.clock||0)*1.8+number));
+   if(p.look!=null){
+     const turn=THREE.MathUtils.clamp(p.look,-.91,.91)*(1-overlay);
+     bones.middle.rotateY(-turn*.24);
+     bones.neck.rotateY(-turn*.47);
+     bones.head.rotateY(-turn*.22);
    }
    if(p.guard){
      const u=p.guard*(1-overlay),reach=p.save||0;
@@ -593,6 +631,12 @@ function makeModel(assets,team,number){
        bones[side+'_knee'].rotateX(u*.48);
      }
    }else group.rotation.z=(p.bank||0)*(1-overlay);
+   // Compensate for the difference between stride travel and the planted
+   // ankle in the running clip. Fade the correction out before each strike.
+   const stance=(phase+.3)%.5;
+   const shift=.054*Math.sin((stance-.29)*4*Math.PI)*stride*(1-overlay)*(p.carry?.25:mix);
+   group.position.x+=Math.cos(p.facing)*shift;
+   group.position.z+=Math.sin(p.facing)*shift;
    group.updateMatrixWorld(true);
    return {bones,group};
  }
@@ -646,7 +690,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
  gl.outputColorSpace=THREE.SRGBColorSpace;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.07;
  gl.setClearColor(0,0);gl.setPixelRatio(1);
  const models=new Map(),grass=new Map(),world=new THREE.Scene();
- const hemi=new THREE.HemisphereLight('#e7efff','#ad946b',1.8),sun=new THREE.DirectionalLight('#fff4e6',2.45),bounce=new THREE.DirectionalLight('#bee5ff',.52);
+ const hemi=new THREE.HemisphereLight('#e7efff','#ad946b',1.52),sun=new THREE.DirectionalLight('#fff4e6',2.85),bounce=new THREE.DirectionalLight('#e4f0ff',.78);
  sun.position.set(-20,36,23);bounce.position.set(13,10,-19);world.add(hemi,sun,bounce);
  let floor=null,lastLayout='',equipment=null,lastGear='',camera=null,w=0,h=0;
  const ballGroup=new THREE.Group(),shadows=[],ballShadows=[];world.add(ballGroup);
@@ -705,7 +749,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
      const b=balls[i],sh=ballShadows[i];
      sh.visible=mesh.visible=!!b&&(!detail||b.id===lens.ball);
      if(!mesh.visible)continue;
-     const scale=detail?1:THREE.MathUtils.clamp(camera.userData.units/135,1,2.4);
+     const scale=lens?1:THREE.MathUtils.clamp(camera.userData.units/135,1,2.4);
      mesh.scale.setScalar(scale);mesh.position.copy(point(b.x,b.y,(b.height||0)+1.4*scale));
      mesh.rotation.set((b.spin||0)*.62,0,(b.spin||0)*.79);
      sh.position.copy(point(b.x,b.y,.17));sh.scale.setScalar(scale*(1+Math.min(.6,(b.height||0)*.016)));
