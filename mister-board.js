@@ -1177,13 +1177,20 @@ export function openBoard(host, db, profile, mark) {
  #demoChoices{display:flex;gap:6px;margin:6px 0}#demoChoices[hidden]{display:none}
  #demoChoices select{font-size:14px;min-width:0}#demoFoot{width:37%}
  @media(max-width:620px){
-   #savedPreview[open]{padding:10px;max-height:96dvh}#savedPreview .replay-view button{padding:4px 6px;font-size:12px;flex:1}
+   #savedPreview .replay-view button{padding:4px 6px;font-size:12px;flex:1}
    #savedPreviewControls .bar button{font-size:12px;padding:5px 7px}
    #savedPreview #savedPreviewField{max-height:49dvh}
    #savedPreviewPhase{font-size:13px}
  }
  .replay-view{margin:6px 0;gap:4px}.replay-view button{min-height:33px;padding:4px 10px}.replay-view[hidden]{display:none}
- #savedPreview{width:min(98vw,950px)}#savedPreviewPhase{font-weight:750;line-height:1.45}#savedPreviewControls .bar{flex-wrap:wrap}#savedPreviewControls button,#savedPreviewSpeed{min-height:36px}#savedPreviewFocus{max-width:100%;width:100%;margin:4px 0}#savedPreviewFocus[hidden]{display:none}#savedPreviewField{position:static;width:100%;height:auto;max-height:58dvh;object-fit:contain;touch-action:auto;background:#182537;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
+ #savedPreview{position:fixed;inset:8px;margin:auto;width:min(calc(100vw - 16px),950px);max-width:100%;max-height:calc(100vh - 16px);max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));inset-block:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-bottom));padding:0;overflow:hidden;overscroll-behavior:none}
+ #savedPreview[open]{display:flex;flex-direction:column;padding:0}
+ #savedPreviewHead{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--edge);background:#101720}
+ #savedPreviewHead h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #savedPreviewHead button{flex:none;min-height:44px}
+ #savedPreviewBody{flex:0 1 auto;min-height:0;padding:4px 12px 12px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+ @media(max-width:620px){#savedPreviewHead{padding:6px 10px}#savedPreviewBody{padding-inline:10px}}
+#savedPreviewPhase{font-weight:750;line-height:1.45}#savedPreviewControls .bar{flex-wrap:wrap}#savedPreviewControls button,#savedPreviewSpeed{min-height:36px}#savedPreviewFocus{max-width:100%;width:100%;margin:4px 0}#savedPreviewFocus[hidden]{display:none}#savedPreviewField{position:static;width:100%;height:auto;max-height:58dvh;object-fit:contain;touch-action:auto;background:#182537;border-radius:12px;margin:6px 0}#savedPreview p{margin:5px 0}#savedPreviewControls[hidden]{display:none}#savedPreviewSteps{padding-left:22px;font-size:12px}#savedPreviewNotes{white-space:pre-wrap}#savedPreviewPhase{min-height:20px}#savedPreviewInfo{margin:7px 0}
  #archiveFilters,.exercise-save-meta{display:grid;grid-template-columns:1.35fr 1fr;gap:8px;margin:12px 0}
  .standalone #session,.standalone .drill-row,.standalone [data-b=pdfSession],.standalone [data-b=duplicate]{display:none}
  #categoryRecords .record.editing-actions{grid-template-areas:"thumb info video" "thumb info edit"}
@@ -1319,7 +1326,8 @@ export function openBoard(host, db, profile, mark) {
  <button type="button" data-b="retrySessions" id="retrySessions" hidden>Riprova</button>
  </dialog>
  <dialog id="savedPreview" aria-labelledby="savedPreviewTitle">
- <div class="row spread"><h2 id="savedPreviewTitle">Anteprima esercizio</h2>${B('closeSavedPreview','Indietro')}</div>
+ <header id="savedPreviewHead"><h2 id="savedPreviewTitle">Anteprima esercizio</h2><button type="button" data-b="closeSavedPreview" autofocus>Chiudi</button></header>
+ <div id="savedPreviewBody">
  <p class="muted" id="savedPreviewMeta"></p>
  <p id="savedPreviewPhase" class="note"></p>
  <div id="demoChoices" hidden><select id="demoGesture" aria-label="Dimostrazione"><option value="action">Passaggi e tiro</option><option value="ground">Piatto rasoterra</option><option value="groundLaces">Collo rasoterra</option><option value="volleyInside">Piatto al volo</option><option value="volley">Collo al volo</option><option value="bounce">Controbalzo</option><option value="header">Stacco di testa</option></select><select id="demoFoot" aria-label="Piede della dimostrazione"><option value="right">Destro</option><option value="left">Sinistro</option></select></div>
@@ -1334,6 +1342,7 @@ export function openBoard(host, db, profile, mark) {
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
  <p id="savedPreviewError" class="live" role="status"></p>
  <div class="row">${B('copySavedPreview','Aggiungi alla seduta','primary grow')}${B('deleteSavedDrill','Elimina esercizio','danger')}</div>
+ </div>
  </dialog>
  <dialog id="show"><div class="row spread"><div class="grow"><div class="cap" id="showSession"></div><strong id="showTitle"></strong><small id="showContext"></small></div><select id="showDrill" aria-label="Passa a un altro esercizio" style="width:auto;max-width:100%"></select>${B('arrows', 'Frecce', 'active')}${B('byStep', 'Per fase')}${B('closeShow', 'Esci')}</div></dialog>`;
   const grass = $('#grass'),
@@ -3212,12 +3221,49 @@ export function openBoard(host, db, profile, mark) {
       }));
       $('#savedPreviewError').textContent=compiled.frames.some(f=>f.conflict)?'Una fase è senza pallone. Puoi vedere il campo e le indicazioni, ma la simulazione non parte.':'';
       drawSavedPreview();
-      if(!savedPreview.open)savedPreview.showModal();
+      if(!savedPreview.open){
+        savedPreview.showModal();
+        lockPreviewPage();
+      }
+      $('#savedPreviewBody').scrollTop=0;
     }catch{
       savedExercisePreview=null;previewSprites.clear();notify('Impossibile mostrare l’anteprima di questo esercizio.');
     }
   }
-  savedPreview.addEventListener('close',()=>{if(!savedPreview.open){pauseSavedPreview();savedExercisePreview=null;previewSprites.clear();draw();}});
+  // Modal dialogs are inert outside, but iOS can still scroll the document
+  // when a swipe starts on the backdrop or reaches an edge of the inner list.
+  let restorePreviewPage=null;
+  function lockPreviewPage(){
+    if(restorePreviewPage)return;
+    const elements=[document.documentElement,document.body];
+    const previous=elements.map(e=>[e,e.style.getPropertyValue('overflow'),e.style.getPropertyPriority('overflow')]);
+    elements.forEach(e=>e.style.setProperty('overflow','hidden'));
+    const watcher=new MutationObserver(()=>{if(!wrap.isConnected)unlockPreviewPage();});
+    watcher.observe(document.body,{childList:true,subtree:true});
+    restorePreviewPage=()=>{
+      watcher.disconnect();
+      previous.forEach(([e,value,priority])=>value?e.style.setProperty('overflow',value,priority):e.style.removeProperty('overflow'));
+    };
+  }
+  function unlockPreviewPage(){
+    restorePreviewPage?.();
+    restorePreviewPage=null;
+  }
+  const previewScroller=$('#savedPreviewBody');
+  let previewTouchY=null;
+  savedPreview.addEventListener('touchstart',e=>{previewTouchY=e.touches.length===1?e.touches[0].clientY:null;},{passive:true});
+  savedPreview.addEventListener('touchmove',e=>{
+    if(e.touches.length!==1||previewTouchY===null)return;
+    const y=e.touches[0].clientY,delta=y-previewTouchY;
+    previewTouchY=y;
+    if(e.composedPath().some(node=>node instanceof Element&&node.matches('input[type=range],select')))return;
+    if(!e.composedPath().includes(previewScroller)||
+      delta>0&&previewScroller.scrollTop<=0||
+      delta<0&&previewScroller.scrollTop+previewScroller.clientHeight>=previewScroller.scrollHeight-1){
+      if(e.cancelable)e.preventDefault();
+    }
+  },{passive:false});
+  savedPreview.addEventListener('close',()=>{if(!savedPreview.open){unlockPreviewPage();pauseSavedPreview();savedExercisePreview=null;previewSprites.clear();draw();}});
   function demoPractice(){
     pause();
     const id=$('#demoGesture').value,foot=$('#demoFoot').value;
