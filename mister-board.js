@@ -263,6 +263,7 @@ function stride(t, start, end, w=0.19) {
 }
 const travelAt=(t,line)=>line.landingFoot
   ? smoothMotion((t-.15)/.70)
+  : line.overFoot?smoothMotion((t-.10)/.80)
   : routeClock(stride(t,line.start,line.end,line.backwards ? .14 : .19),line.timing);
 // The selected final marker sets the lane. Resolve equipment IDs again after dragging it.
 function stationTargets(items, kind, start, last) {
@@ -507,7 +508,7 @@ function stitchActors(frames,items,layout){
       const previousTrack=previous?.moving&&track?.start>0?previous.track:null;
       const followingTrack=moving&&track.end>0&&nextTrack&&travel(nextAction?.k)?nextTrack:null;
       const cycles=stepCycles(moving?track:null,a,f.duration,previous?.cycles.at(-1)||0);
-      const v={a,track,moving,entry,exit,goal,receive,phase,guard,previousTrack,followingTrack,cycles,landingFoot,fromFoot:previous?.landingFoot,
+      const v={a,track,moving,entry,exit,goal,receive,phase,guard,previousTrack,followingTrack,cycles,landingFoot,fromFoot:previous?.landingFoot,fromOverFoot:previous?.track?.overFoot,
         distance:phase+(moving?track.length:0)};
       f.visual.set(o.id,v);prior.set(o.id,v);
     }
@@ -557,7 +558,15 @@ function motionAt(o,f,t){
   const shuffle=track?.shuffleSpans?.find(([start,end])=>q>=start&&q<end);
   let stationHop=shuffle?stationJump(q,shuffle.slice(0,2)):a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
   let ringBalance=null;
-  if(v?.landingFoot){
+  if(track?.overFoot){
+    const foot=track.overFoot,from=v.fromOverFoot||(foot==='right'?'left':'right');
+    const progress=limit((t-.10)/.80,0,1);
+    const flight=Math.sin(Math.PI*progress);
+    const support=t<=.10?from:t>=.90?foot:null;
+    const load=.46*(1-smoothMotion(t/.21))+.47*smoothMotion((t-.82)/.12);
+    ringBalance={support,foot,from,progress,flight,load};
+    stationHop={lift:flight,load,foot:support};
+  }else if(v?.landingFoot){
     const flight=track?.landingFoot&&t>.15&&t<.85?Math.sin(Math.PI*(t-.15)/.70):0;
     const load=track?.landingFoot
       ? .78*smoothMotion(t/.13)*(1-smoothMotion((t-.15)/.16))+.78*smoothMotion((t-.78)/.10)*(1-.68*smoothMotion((t-.88)/.12))
@@ -648,6 +657,7 @@ export function compile(d) {
           }
         }
       }
+      if(a.k==='hops'&&a.overStep===true&&['left','right'].includes(a.landingFoot))line.overFoot=a.landingFoot;
       paths.set(a,line);
       pos.set(a.who,line.b);
     }
