@@ -946,6 +946,13 @@ function makeModel(assets,team,number){
      group.position.y-=load;group.updateMatrixWorld(true);
      plantFoot(bones,'left',left,1);plantFoot(bones,'right',right,1);
    }
+   if(p.overRun){
+     for(const side of ['left','right']){
+       const f=p.overRun.feet[side],sign=side==='left'?1:-1;
+       const pole=group.localToWorld(new THREE.Vector3(sign*.16,.82,.72));
+       plantFoot(bones,side,point(f.x,f.y,f.height),1-overlay,pole);
+     }
+   }
    if(p.backSteps)backwardPose(group,bones,p,1-overlay);
    if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
    if(p.ringSteps)ringPose(group,bones,p);

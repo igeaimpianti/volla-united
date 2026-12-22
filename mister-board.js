@@ -263,7 +263,7 @@ function stride(t, start, end, w=0.19) {
 }
 const travelAt=(t,line)=>line.landingFoot
   ? smoothMotion((t-.15)/.70)
-  : line.overFoot?smoothMotion((t-.10)/.80)
+  : line.overFoot?t
   : routeClock(stride(t,line.start,line.end,line.backwards ? .14 : .19),line.timing);
 // The selected final marker sets the lane. Resolve equipment IDs again after dragging it.
 function stationTargets(items, kind, start, last) {
@@ -534,6 +534,21 @@ function actionMoment(f,o,t){
   }
   return null;
 }
+// One uninterrupted running stride per over. The first boot remains fixed
+// while the leading boot clears the bar, then the feet exchange roles.
+export function overStride(line,t){
+  const u=limit(t,0,1),foot=line.overFoot,other=foot==='left'?'right':'left';
+  const dx=line.b.x-line.a.x,dy=line.b.y-line.a.y,len=Math.hypot(dx,dy)||1;
+  const lead=smoothMotion(u),trail=smoothMotion((u-.24)/.76);
+  const xPos=(leg,s,height)=>{const side=leg==='left'?1:-1;return {
+    x:line.a.x+dx*s+side*1.35*dy/len,
+    y:line.a.y+dy*s-side*1.35*dx/len,height
+  }};
+  return {foot,support:u<=.24?other:u>=.97?foot:null,
+    bob:.64*Math.sin(Math.PI*u)**2,
+    feet:{[foot]:xPos(foot,-.62+1.62*lead,lerp(2.7,1.08,lead)+3.0*Math.sin(Math.PI*u)**2),
+      [other]:xPos(other,.38*trail,1.08+(2.7-1.08)*trail+1.95*Math.sin(Math.PI*trail)**2)}};
+}
 function motionAt(o,f,t){
   const v=f?.visual.get(o.id), moment=actionMoment(f,o,t);
   const scale=PITCH_ATHLETE_SCALE;
@@ -558,15 +573,9 @@ function motionAt(o,f,t){
   const shuffle=track?.shuffleSpans?.find(([start,end])=>q>=start&&q<end);
   let stationHop=shuffle?stationJump(q,shuffle.slice(0,2)):a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
   let ringBalance=null;
-  if(track?.overFoot){
-    const foot=track.overFoot,from=v.fromOverFoot||(foot==='right'?'left':'right');
-    const progress=limit((t-.10)/.80,0,1);
-    const flight=Math.sin(Math.PI*progress);
-    const support=t<=.10?from:t>=.90?foot:null;
-    const load=.46*(1-smoothMotion(t/.21))+.47*smoothMotion((t-.82)/.12);
-    ringBalance={support,foot,from,progress,flight,load};
-    stationHop={lift:flight,load,foot:support};
-  }else if(v?.landingFoot){
+  const overRun=track?.overFoot?overStride(track,t):null;
+  if(overRun)stationHop=null;
+  if(v?.landingFoot){
     const flight=track?.landingFoot&&t>.15&&t<.85?Math.sin(Math.PI*(t-.15)/.70):0;
     const load=track?.landingFoot
       ? .78*smoothMotion(t/.13)*(1-smoothMotion((t-.15)/.16))+.78*smoothMotion((t-.78)/.10)*(1-.68*smoothMotion((t-.88)/.12))
@@ -575,11 +584,11 @@ function motionAt(o,f,t){
     ringBalance={support,foot:v.landingFoot,from:v.fromFoot,progress:track?.landingFoot?limit((t-.15)/.70,0,1):1,flight,load};
     stationHop={lift:flight,load,foot:support};
   }
-  const hop=(stationHop?.lift||0)*(shuffle?3.9:ringBalance?4.7:8.5)*scale;
-  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle,ringBalance};
+  const hop=overRun?.bob??(stationHop?.lift||0)*(shuffle?3.9:ringBalance?4.7:8.5)*scale;
+  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle,ringBalance,overRun};
 }
 export function humanPlayer(o,p,f,t,all){
-  const {v,a,hop,facing,speed,distance,track,moving,q,shuffle,ringBalance,stationHop}=motionAt(o,f,t);
+  const {v,a,hop,facing,speed,distance,track,moving,q,shuffle,ringBalance,stationHop,overRun}=motionAt(o,f,t);
   const phases=v?.cycles||[0],u=t*(phases.length-1),i=Math.floor(u);
   const cycles=lerp(phases[i],phases[i+1]??phases[i],u-i);
   const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
@@ -587,7 +596,7 @@ export function humanPlayer(o,p,f,t,all){
   const stop=track?.ringStop;
   const x=p.x+(stop?stop.x*q:0),y=p.y+(stop?stop.y*q:0);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x,y,lift:hop,
-    ringSteps:track?.ringSteps,ringTime:t,
+    ringSteps:track?.ringSteps,ringTime:t,overRun,
     frontSkip:a?.k==='skipFront'&&track?.skipMode==='front',shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:track?.skipMode,
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
@@ -1966,7 +1975,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=21');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=22');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -1995,7 +2004,7 @@ export function openBoard(host, db, profile, mark) {
     const node=ctx.canvas,q=humanEngine.project(p,node.width,node.height);
     if(!q?.visible||q.x<0||q.y<0||q.x>node.width||q.y>node.height)return;
     const dpr=limit(node.width/(node.clientWidth||node.width),1,5);
-    const foot=p.landing?.support;
+    const foot=p.overRun?.support||p.landing?.support;
     const value=(o.kind==='coach'?'Mister ':o.kind==='keeper'?'P ':'')+displayNumber(o,source.items)
       +(foot==='left'?' · SX':foot==='right'?' · DX':'');
     const x=q.x;
@@ -2075,7 +2084,7 @@ export function openBoard(host, db, profile, mark) {
 
   function athleteFrame(ctx,o,p,f,t,rot,all,touches,models=null){
     if(models){models.push(humanPlayer(o,p,f,t,all));return;}
-    const {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop}=motionAt(o,f,t);
+    const {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,overRun}=motionAt(o,f,t);
     const step=track?.skipMode?8.5:RUN_STEP;
     const intensity=smoothMotion(speed/46)*(moment?.mode==='control'?1-moment.pose.impact:1);
     let gait=null;
@@ -2101,6 +2110,15 @@ export function openBoard(host, db, profile, mark) {
         feet[side]={forward:(x*direction+y*sin)/scale,side:(-x*sin+y*direction)/scale,height:foot.height/scale};
       }
       gait={phase:(back?q*track.length/8:distance/step)*Math.PI,strength:back?1:intensity,bank,feet};
+    }
+    if(overRun){
+      const feet={};
+      const dx=Math.cos(facing),dy=Math.sin(facing);
+      for(const side of [-1,1]){
+        const f=overRun.feet[side<0?'left':'right'],x=f.x-p.x,y=f.y-p.y;
+        feet[side]={forward:(x*dx+y*dy)/scale,side:(-x*dy+y*dx)/scale,height:Math.max(0,(f.height-1.08-hop)/scale)};
+      }
+      gait={phase:Math.PI*(t+(overRun.foot==='left'?1:0)),strength:1,bank:0,feet};
     }
     const center=hop?{x:p.x-Math.sin(rot)*hop,y:p.y-Math.cos(rot)*hop}:p;
     const motion=moment?.mode==='ready'?(moment.action.controlSide?'control':moment.action.k):moment?.mode;
