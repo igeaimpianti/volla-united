@@ -396,10 +396,20 @@ function gearGroup(scene,item){
      for(let v=-54;v<=54;v+=18)lane(scene,q(-12,v),q(12,v),'#f8b82f');
    }else if(item.kind==='groundPole')lane(scene,q(-56,0),q(56,0),'#f8b82f',.055);
    else {
-     const high=item.kind==='hurdleHigh',height=(high?.30:.15)/(UNIT*s),width=24,color=high?'#ffcf49':'#ff7848';
-     lane(scene,q(-width,0,.1),q(-width,0,height),color,.021);
-     lane(scene,q(-width,0,height),q(width,0,height),color,.023);
-     lane(scene,q(width,0,height),q(width,0,.1),color,.021);
+     const high=item.kind==='hurdleHigh',unit=UNIT*s,top=(high?.30:.15)-.018;
+     const half=5.8,paint=high?'#ffcd24':'#ff611c',foot=high?.20:.14;
+     const at=(u,v,z)=>q(u,v/unit,z/unit);
+     // Keep the upper edge at the marked height, including the tube radius.
+     lane(scene,at(-half,0,top),at(half,0,top),paint,.018);
+     for(const side of [-1,1]){
+       const x=side*half;
+       lane(scene,at(x,0,top),at(x,.055,.018),paint,.018);
+       lane(scene,at(x,-.045,.018),at(x,foot,.018),paint,.018);
+       lane(scene,at(x,foot-.045,.019),at(x,foot+.008,.019),'#202933',.019);
+       lane(scene,at(.63*x,0,top),at(.8*x,0,top),'#fff7da',.0182);
+       lane(scene,at(x,-.05,.003),at(x,foot+.025,.003),'#25472a',.023);
+     }
+     lane(scene,at(-half,.04,.003),at(half,.04,.003),'#2b5932',.012);
    }
    return;
  }else if(item.kind==='goal'||item.kind==='miniGoal'){makeGoal(scene,item.x,item.y,(item.kind==='miniGoal'?61:88)*(item.scale||1),(item.kind==='miniGoal'?16:27)*(item.scale||1),item.angle||0);return;}
@@ -479,7 +489,7 @@ function groundGroup(scene,layout,grass){
 }
 function cameraFor(box,w,h,lens=null){
  const detail=lens?.mode==='detail',yaw=lens?.yaw||0;
- const elevation=lens?.hoop?.46:detail?.225:lens?.station?.49:.64,aspect=w/h;
+ const elevation=lens?.mode==='side'?.275:lens?.hoop?.46:detail?.225:lens?.station?.49:.64,aspect=w/h;
  const midX=lens?.x??(box.minX+box.maxX)/2;
  const midY=lens?.mode==='action'&&!lens.station?THREE.MathUtils.clamp(lens.y,Math.min(100,70/aspect),920-Math.min(113,64/aspect)):lens?.y??(box.minY+box.maxY)/2;
  const close=detail?lens.close||0:0;
@@ -488,7 +498,7 @@ function cameraFor(box,w,h,lens=null){
  const units=detail?Math.max(31,(lens.span||35)/aspect)*(1-close)+Math.max(13,15/aspect)*close:lens?Math.max(lens.height||94,(lens.span||103)/aspect):fullH;
  const y=units*UNIT*.5,x=y*aspect;
  // Render the replay with depth. The plan view retains its exact editing scale.
- const fov=detail?13:17;
+ const fov=lens?.mode==='side'?29:detail?13:17;
  const distance=lens?y/Math.tan(fov*Math.PI/360):215;
  const camera=lens?new THREE.PerspectiveCamera(fov,aspect,.1,800):new THREE.OrthographicCamera(-x,x,y,-y,.01,800);
  const direction=new THREE.Vector3(-Math.sin(yaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(yaw)*Math.cos(elevation));
@@ -1027,6 +1037,10 @@ export async function createHumanEngine(base,{gzip=false}={}){
  const ballMat=new THREE.MeshStandardMaterial({map:ballTexture,roughness:.72});
  const ellipse=new THREE.CircleGeometry(.136,20),shadowMat=new THREE.MeshBasicMaterial({color:'#081d0d',transparent:true,opacity:.46,depthWrite:false});
  const impact=contactProbe(shared);
+ const surround=new THREE.Mesh(new THREE.PlaneGeometry(290,290),new THREE.MeshBasicMaterial({color:'#437d50'}));
+ surround.rotation.x=-Math.PI/2;
+ surround.position.copy(point(320,460,-.16));
+ world.add(surround);
  function clear(group){
    if(!group)return;
    world.remove(group);
@@ -1071,6 +1085,13 @@ export async function createHumanEngine(base,{gzip=false}={}){
      let model=models.get(k);
      if(!model){model=makeModel(shared,p.team,p.number);models.set(k,model);world.add(model.group);}
      model.group.visible=true;model.pose(p);
+     if(lens?.mode==='side'){
+       // Small, repeatable visual differences. Keep feet and pitch coordinates fixed.
+       const n=Number(p.number)||1;
+       const stature=p.team==='keeper'?1.04:1+((n*5)%9-4)*.009;
+       model.group.scale.y*=stature;
+       model.group.updateMatrixWorld(true);
+     }
      if(!shadows[count]){const sh=createShadow();shadows.push(sh);world.add(sh.mesh);}
      const shadow=shadows[count++];shadow.mesh.visible=true;shadow.update(model,p);
    }
@@ -1090,6 +1111,14 @@ export async function createHumanEngine(base,{gzip=false}={}){
      mesh.rotation.set((b.spin||0)*.62,0,(b.spin||0)*.79);
      sh.position.copy(point(b.x,b.y,.17));sh.scale.setScalar(scale*(1+Math.min(.6,(b.height||0)*.016)));
    }
+   surround.visible=lens?.mode==='side';
+   if(surround.visible){
+     out.save();
+     const sky=out.createLinearGradient(0,0,0,height*.14);
+     sky.addColorStop(0,'#c7e1ef');sky.addColorStop(.52,'#dfece4');
+     sky.addColorStop(.54,'#819d87');sky.addColorStop(1,'#467850');
+     out.fillStyle=sky;out.fillRect(0,0,width,height);out.restore();
+   }
    gl.render(world,camera);out.drawImage(gl.domElement,0,0,width,height);
  }
  function project(p,width,height){
@@ -1105,6 +1134,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
    return p?{x:p.x/UNIT,y:p.z/UNIT}:null;
  }
  function dispose(){
+   surround.geometry.dispose();surround.material.dispose();
    clear(equipment);clear(floor);
    for(const model of models.values())model.dispose();
    for(const sh of shadows){sh.mesh.geometry.dispose();sh.mesh.material.map.dispose();sh.mesh.material.dispose();}
