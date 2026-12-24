@@ -1,3 +1,4 @@
+import {temporaryError,retryRead,waitAtMost,resolvePhotoUrls} from './startup-resilience.js?v=1';
 import {mountMvpHistory} from './mvp-ui.js?v=7';
 import {mountAlbum,shutout} from './album.js?v=20261224-natale';
 import {mountImport} from './import-calciatori.js?v=1';
@@ -159,10 +160,12 @@ async function vuCheckPush(){
  const userId=me?.id;
  if(!['parent','coach','admin'].includes(me?.role)||!userId||!sb||vuPushDeviceState()!=='available'||Notification.permission!=='granted')return;
  try{
-  const reg=await navigator.serviceWorker.ready;
-  const sub=await reg.pushManager.getSubscription();
+  const reg=await waitAtMost(navigator.serviceWorker.ready,2000);
+  if(!reg||me?.id!==userId)return;
+  const sub=await waitAtMost(reg.pushManager.getSubscription(),2000);
   if(!sub||me?.id!==userId)return;
-  const {data,error}=await sb.from('push_subscriptions').select('endpoint').eq('user_id',userId).eq('endpoint',sub.endpoint).limit(1);
+  const response=await waitAtMost(sb.from('push_subscriptions').select('endpoint').eq('user_id',userId).eq('endpoint',sub.endpoint).limit(1),2500);
+  if(!response)return;const {data,error}=response;
   if(error)throw error;
   if(me?.id===userId)vuPushActive=!!data?.some(x=>x.endpoint===sub.endpoint);
  }catch(e){console.warn('Verifica iscrizione push:',e)}
@@ -787,7 +790,7 @@ if(!force && window.PublicKeyCredential && sb?.auth.signInWithPasskey){
     page='home';editing=null;draft=null;selected=[];await load();
   });
 }
-$('#loginform').onsubmit=async e=>{e.preventDefault();$('#autherror').textContent='';try{if(!sb)throw Error('Collega Supabase per attivare il login');if(force){if(val('newpass').length<8)throw Error('Password: almeno 8 caratteri');if(val('newpass')!==val('confirm'))throw Error('Le password non coincidono');await adminCall({action:'change-password',password:val('newpass')});page='home';editing=null;draft=null;selected=[];await load();}else{const uname=val('username').toLowerCase();const email=uname.includes('@')?uname:uname+'@users.volla.invalid';const {error}=await sb.auth.signInWithPassword({email,password:val('password')});if(error)throw Error('Credenziali non valide');try{if($('#remember-login')?.checked)localStorage.setItem(rememberedUserKey,uname);else localStorage.removeItem(rememberedUserKey)}catch{}page='home';editing=null;draft=null;selected=[];await load();}}catch(err){$('#autherror').textContent=err.message}}}
+$('#loginform').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button[type=submit],button:not([type])');if(button?.disabled)return;if(button)button.disabled=true;$('#autherror').textContent='';try{if(!sb)throw Error('Collega Supabase per attivare il login');if(force){if(val('newpass').length<8)throw Error('Password: almeno 8 caratteri');if(val('newpass')!==val('confirm'))throw Error('Le password non coincidono');await adminCall({action:'change-password',password:val('newpass')});page='home';editing=null;draft=null;selected=[];await load();}else{const uname=val('username').toLowerCase();const email=uname.includes('@')?uname:uname+'@users.volla.invalid';const {error}=await sb.auth.signInWithPassword({email,password:val('password')});if(error)throw Error(temporaryError(error)?'Il server sta rispondendo lentamente. Riprova tra qualche secondo.':'Credenziali non valide');try{if($('#remember-login')?.checked)localStorage.setItem(rememberedUserKey,uname);else localStorage.removeItem(rememberedUserKey)}catch{}page='home';editing=null;draft=null;selected=[];await load();}}catch(err){const el=$('#autherror');if(el)el.textContent=err.message}finally{if(button?.isConnected)button.disabled=false}}}
 function vuExtraButton(host, label, action){
   const button=document.createElement('button');
   button.type='button';
@@ -854,7 +857,7 @@ async function vuOfferPasskey(){
     dialog.showModal();
   }catch(error){console.warn('Invito passkey non disponibile',error)}
 }
-async function query(table,cols='*'){const {data,error}=await sb.from(table).select(cols);if(error)throw error;return data||[]}
+async function query(table,cols='*'){const {data,error}=await retryRead(()=>sb.from(table).select(cols));if(error)throw error;return data||[]}
 let vuCategoryGoalAwards=new Map();
 async function vuLoadCategoryGoalAwards(){
  vuCategoryGoalAwards=new Map();
@@ -875,13 +878,15 @@ const vuCategoryGoalAward=p=>vuCategoryGoalAwards.get(p.id)||'';
 async function vuLoadMatchPlayers(){
  const pageSize=500, rows=[];
  for(let offset=0;;offset+=pageSize){
-  const {data,error}=await sb.from('match_players').select('match_id,player_id,sort_order,played').order('match_id',{ascending:true}).order('player_id',{ascending:true}).range(offset,offset+pageSize-1);
+  const {data,error}=await retryRead(()=>sb.from('match_players').select('match_id,player_id,sort_order,played').order('match_id',{ascending:true}).order('player_id',{ascending:true}).range(offset,offset+pageSize-1));
   if(error)throw error;
   rows.push(...(data||[]));
   if(!data||data.length<pageSize)return rows;
  }
 }
-async function load(){try{const {data:{user}}=await sb.auth.getUser();if(!user){me=null;login();return}const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).single();if(error)throw error;me=data;if(!me.active){await sb.auth.signOut();me=null;login();toast('Account disattivato: contatta l’amministratore');return}if(me.must_change_password){page='home';login(true);return}if(isCalendarUser(me.role)){cats=await query('categories');vuCalendarFixtures=await getCalendarFixtures(sb,cats);window.__vuCalendarFixtures=vuCalendarFixtures;page='calendari';render();return true;}const [newCats,newAccess,newPlayers,newMatches,newScorers,mp]=await Promise.all([query('categories'),me.role==='parent'?Promise.resolve([]):query('coach_categories'),query('players'),query('matches'),query('match_scorers'),vuLoadMatchPlayers()]);cats=newCats;access=newAccess;players=newPlayers;vuCalendarFixtures=(['admin','coach'].includes(me.role)?await getCalendarFixtures(sb,cats):[]);window.__vuCalendarFixtures=vuCalendarFixtures;if(me.role==='coach'){const {data:externalPlayers,error:externalError}=await sb.rpc('vu_cross_callup_directory');if(externalError){console.error(externalError);toast('Calciatori di altri gruppi non disponibili')}else{const ownIds=new Set(players.map(p=>p.id));players.push(...(externalPlayers||[]).filter(p=>!ownIds.has(p.id)));}}matches=newMatches;matchScorers=newScorers;await Promise.all([loadPlayingFields(),loadTournamentNames(),vuLoadMatchTypes()]);matches.forEach(m=>{const rows=mp.filter(x=>x.match_id===m.id).sort((a,b)=>a.sort_order-b.sort_order);m.player_ids=rows.map(x=>x.player_id);m.played_ids=rows.filter(x=>x.played).map(x=>x.player_id)});const [newUsers,newStaff]=await Promise.all([me.role==='admin'?query('profiles'):Promise.resolve([]),me.role==='parent'?Promise.resolve([]):sb.rpc('vu_category_staff').then(({data,error})=>{if(error)throw error;return data||[]}),vuLoadCategoryGoalAwards(),vuLoadPlayerRequests(),me.role!=='parent'?loadPlayerDetails():Promise.resolve(),loadAttendance(),loadFamilyData(),me.role==='parent'?loadParentMatchDetails():Promise.resolve(),vuLoadNotifications(),vuLoadCallupResponses(),vuLoadFilters(),vuCheckPush(),me.role!=='parent'?loadOpponents():Promise.resolve()]);users=newUsers;vuCategoryStaff=newStaff;if(me.role==='parent')playerDetails=[];if(!permitted().includes(currentCat))currentCat=permitted()[0]||'';if(me.role==='parent'){if(page!=='notifications')page='family';if(!players.some(p=>p.id===activeChild))activeChild=players[0]?.id||''}render();tlAutoOpen();await vuOpenRequestedMatch();const requestedPlayer=new URLSearchParams(location.search).get('player');if(requestedPlayer&&/^[0-9a-f-]{36}$/i.test(requestedPlayer)){const p=players.find(x=>x.id===requestedPlayer);if(p){if(me.role==='parent'){activeChild=p.id;page='family';render()}else if((me.role==='admin'||me.role==='coach')&&permitted().includes(p.category_id)){profilePlayerId=p.id;page='profile';render()}else toast('Profilo non autorizzato')}else toast('Profilo non disponibile per questo account');const u=new URL(location.href);u.searchParams.delete('player');history.replaceState(null,'',u.pathname+u.search+u.hash)}if(!tlOpen)void vuOfferPasskey();return true}catch(e){toast(e.message);console.error(e);return false}}
+async function load(){try{const auth=await retryRead(()=>sb.auth.getUser());const user=auth.data?.user;if(auth.error&&!user&&temporaryError(auth.error))throw auth.error;if(!user){me=null;login();return}const {data,error}=await retryRead(()=>sb.from('profiles').select('*').eq('id',user.id).single());if(error)throw error;me=data;if(!me.active){await sb.auth.signOut();me=null;login();toast('Account disattivato: contatta l’amministratore');return}if(me.must_change_password){page='home';login(true);return}if(isCalendarUser(me.role)){cats=await query('categories');vuCalendarFixtures=await getCalendarFixtures(sb,cats);window.__vuCalendarFixtures=vuCalendarFixtures;page='calendari';render();return true;}const [newCats,newAccess,newPlayers,newMatches,newScorers,mp]=await Promise.all([query('categories'),me.role==='parent'?Promise.resolve([]):query('coach_categories'),query('players'),query('matches'),query('match_scorers'),vuLoadMatchPlayers()]);cats=newCats;access=newAccess;players=newPlayers;vuCalendarFixtures=(['admin','coach'].includes(me.role)?await getCalendarFixtures(sb,cats):[]);window.__vuCalendarFixtures=vuCalendarFixtures;if(me.role==='coach'){const {data:externalPlayers,error:externalError}=await sb.rpc('vu_cross_callup_directory');if(externalError){console.error(externalError);toast('Calciatori di altri gruppi non disponibili')}else{const ownIds=new Set(players.map(p=>p.id));players.push(...(externalPlayers||[]).filter(p=>!ownIds.has(p.id)));}}matches=newMatches;matchScorers=newScorers;await Promise.all([loadPlayingFields(),loadTournamentNames(),vuLoadMatchTypes()]);matches.forEach(m=>{const rows=mp.filter(x=>x.match_id===m.id).sort((a,b)=>a.sort_order-b.sort_order);m.player_ids=rows.map(x=>x.player_id);m.played_ids=rows.filter(x=>x.played).map(x=>x.player_id)});const [newUsers,newStaff]=await Promise.all([me.role==='admin'?query('profiles'):Promise.resolve([]),me.role==='parent'?Promise.resolve([]):sb.rpc('vu_category_staff').then(({data,error})=>{if(error)throw error;return data||[]}),vuLoadCategoryGoalAwards(),vuLoadPlayerRequests(),me.role!=='parent'?loadPlayerDetails():Promise.resolve(),loadAttendance(),loadFamilyData(),me.role==='parent'?loadParentMatchDetails():Promise.resolve(),vuLoadNotifications(),vuLoadCallupResponses(),vuLoadFilters(),vuCheckPush(),me.role!=='parent'?loadOpponents():Promise.resolve()]);users=newUsers;vuCategoryStaff=newStaff;if(me.role==='parent')playerDetails=[];if(!permitted().includes(currentCat))currentCat=permitted()[0]||'';if(me.role==='parent'){if(page!=='notifications')page='family';if(!players.some(p=>p.id===activeChild))activeChild=players[0]?.id||''}render();tlAutoOpen();await vuOpenRequestedMatch();const requestedPlayer=new URLSearchParams(location.search).get('player');if(requestedPlayer&&/^[0-9a-f-]{36}$/i.test(requestedPlayer)){const p=players.find(x=>x.id===requestedPlayer);if(p){if(me.role==='parent'){activeChild=p.id;page='family';render()}else if((me.role==='admin'||me.role==='coach')&&permitted().includes(p.category_id)){profilePlayerId=p.id;page='profile';render()}else toast('Profilo non autorizzato')}else toast('Profilo non disponibile per questo account');const u=new URL(location.href);u.searchParams.delete('player');history.replaceState(null,'',u.pathname+u.search+u.hash)}if(!tlOpen)void vuOfferPasskey();return true}catch(e){console.error(e);const splash=app.querySelector('.vu-loading');if(splash){const p=splash.querySelector('p');if(p)p.textContent=temporaryError(e)?'Il server sta rispondendo lentamente. Riprova tra qualche secondo.':'Impossibile completare il caricamento. Riprova.';let b=splash.querySelector('button');if(!b){b=document.createElement('button');b.type='button';b.className='btn';b.textContent='Riprova';splash.append(b);}b.onclick=()=>void vuStartLoad();}else{const error=app.querySelector('#autherror');const message=temporaryError(e)?'Connessione temporaneamente lenta. Riprova.':e.message;if(error)error.textContent=message;else toast(message);}return false}}
+let vuStarting=null;
+function vuStartLoad(){if(vuStarting)return vuStarting;const splash=app.querySelector('.vu-loading');const button=splash?.querySelector('button');if(button)button.disabled=true;const label=splash?.querySelector('p');if(label)label.textContent='Caricamento Volla United…';vuStarting=load().finally(()=>{vuStarting=null;if(button?.isConnected)button.disabled=false});return vuStarting;}
 // Pull to Refresh disponibile in tutte le sezioni e per tutti i ruoli.
 // Protegge le modifiche non salvate senza bloccare intere pagine.
 let vuRefreshing=false,vuPullStart=null,vuPullDistance=0,vuFormDirty=false;
@@ -2571,28 +2576,24 @@ function vuBindCrestCardPanel(){
  };
 }
 const vuPhotoUrlCache=new Map();
+let vuPhotoCacheOwner=null;
 async function loadFamilyData(){
-  const {data,error}=await sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path,roster_preview_at,crest_source_updated_at,crest_source_path,download_use_official_card');
+  const owner=me?.id;if(!owner)return;
+  if(vuPhotoCacheOwner!==owner){vuPhotoUrlCache.clear();vuPhotoCacheOwner=owner;}
+  const {data,error}=await retryRead(()=>sb.from('player_photos').select('player_id,storage_path,updated_at,card_storage_path,roster_preview_at,crest_source_updated_at,crest_source_path,download_use_official_card'));
+  if(error)throw error;if(me?.id!==owner)return;
   vuRosterApprovalsReady=false;vuRosterApprovals=new Set();
   if(me?.role==='admin'){
     const pub=await sb.from('vu_roster_photo_approvals').select('player_id');
+    if(me?.id!==owner)return;
     if(!pub.error){vuRosterApprovalsReady=true;vuRosterApprovals=new Set(pub.data.map(x=>x.player_id));}
   }
-  if(error)throw error;
   playerPhotos=data||[];
   parentChildIds=me.role==='parent'?players.map(p=>p.id):[];
-  photoUrls={};
-  await Promise.all(playerPhotos.map(async p=>{
-    if(!p.storage_path)return;
-    const preferred=vuCrestDisplayPath(p);
-    for(const path of new Set([preferred,p.storage_path])){
-     const key=path+'|'+p.updated_at;
-     const cached=vuPhotoUrlCache.get(key);
-     if(cached&&cached.expires>Date.now()){photoUrls[p.player_id]=cached.url;break}
-     const {data:signed,error:signError}=await sb.storage.from('volla-player-photos').createSignedUrl(path,3600);
-     if(!signError&&signed?.signedUrl){photoUrls[p.player_id]=signed.signedUrl;vuPhotoUrlCache.set(key,{url:signed.signedUrl,expires:Date.now()+50*60*1000});break}
-    }
-  }));
+  // 305 individual signing requests become at most seven batches for current photos.
+  const resolved=await resolvePhotoUrls(playerPhotos,{preferred:vuCrestDisplayPath,cache:vuPhotoUrlCache,sign:paths=>sb.storage.from('volla-player-photos').createSignedUrls(paths,3600),isCurrent:()=>me?.id===owner&&vuPhotoCacheOwner===owner});
+  if(resolved===null||me?.id!==owner)return;
+  photoUrls=resolved;
   if(me?.role==='admin')setTimeout(()=>void vuPrepareLegacyPortraitSources(),1200);
 }
 async function uploadPlayerPhoto(playerId,file,makePublic=false){
@@ -4038,7 +4039,7 @@ async function tlExpiry(){
 
 try{localStorage.removeItem('vu-offline-v1')}catch{}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn);
-if(sb){sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){tlForget();tlBoot=true;document.querySelectorAll('dialog.tlBoard').forEach(d=>d.close());tlActive.clear();me=null;page='home';editing=null;draft=null;selected=[];currentCat='';login()}});load()}else login();
+if(sb){sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){vuPhotoUrlCache.clear();vuPhotoCacheOwner=null;photoUrls={};tlForget();tlBoot=true;document.querySelectorAll('dialog.tlBoard').forEach(d=>d.close());tlActive.clear();me=null;page='home';editing=null;draft=null;selected=[];currentCat='';login()}});void vuStartLoad()}else login();
 
 // Quando iOS mantiene la PWA in memoria, non modificare pagina o form
 // al passaggio in background / ritorno in primo piano.
