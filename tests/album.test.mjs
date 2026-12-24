@@ -26,3 +26,12 @@ test('Torneo con fascia e compleanno alla data corretta',()=>{
  assert.ok(titles([],[],'2026-12-13').includes('Buon compleanno!'));
  assert.ok(!titles([],[],'2027-09-01').includes('Buon compleanno!'));
 });
+test('Natale 2026: solo dal 25 dicembre, una card per atleta anche negli anni successivi',()=>{
+ assert.ok(!titles([],[],'2026-12-24').includes('Il nostro primo Natale'));
+ const holiday=collect(p,[],[],'2026-12-25','2017').cards;
+ assert.equal(holiday[0].title,'Il nostro primo Natale');
+ assert.equal(holiday[0].date,'2026-12-25');
+ assert.equal(holiday[0].christmas,true);
+ assert.equal(collect(p,[],[],'2027-01-01','2017').cards.filter(c=>c.christmas).length,1);
+ assert.equal(collect({...p,active:false},[],[],'2026-12-25','2017').cards.filter(c=>c.christmas).length,0);
+});

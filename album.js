@@ -1,5 +1,6 @@
 import {toData} from './mvp-ui.js?v=7';
 import {mvpSvg} from './mvp-card.js?v=20261213-team-album-cutout';
+import {drawChristmas} from './christmas-card.js?v=1';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -18,6 +19,7 @@ export function collect(p,matches,scorers,today,category){
  const year=season(today),shirt=String(p.jersey_number??'').trim();
  add('Card ufficiale','VU','Profilo',null,[category,p.primary_role].filter(Boolean).join(' · '));
  if(/^\d{1,3}$/.test(shirt)) cards[0].shirtNumber=shirt;
+ if(today>='2026-12-25'&&p.active!==false)cards.unshift({title:'Il nostro primo Natale',mark:'VU',group:'Natale',theme:'gold',date:'2026-12-25',eventId:'christmas-2026',christmas:true});
  if(eligible.length)add('Prima convocazione','01','Traguardi',eligible[0]);
  const goals=new Set(scorers.filter(s=>s.player_id===p.id&&Number(s.goals)>0).map(s=>s.match_id));
  const first=played.find(m=>goals.has(m.id));
@@ -155,6 +157,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   }
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
+  if(c.christmas){await drawChristmas(canvas,{firstName:p.first_name,lastName:p.last_name,portrait:person,crest,width,authorized:ok});return;}
   const albumMark=c.mvp?'MVP':c.mark==='VU'||c.shirtNumber?'':c.mark;
   const markLabel=c.mvp?'PREMIO':c.title==='Buon compleanno!'?'ANNI':c.group==='Tornei'?'TORNEO':c.title.includes('presenze')?'PRESENZE':'TRAGUARDO';
   const svg=mvpSvg({
@@ -321,7 +324,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    b.onclick=()=>{group=g;limit=8;refresh()};filters.append(b);
   }
   const eligible=cards.filter(c=>group==='Tutte'||c.group===group);
-  const visible=[...eligible.filter(isSealed),...eligible.filter(c=>!isSealed(c))];
+  const visible=[...eligible.filter(c=>c.christmas),...eligible.filter(c=>!c.christmas&&isSealed(c)),...eligible.filter(c=>!c.christmas&&!isSealed(c))];
   more.hidden=limit>=visible.length;
   const painters=new Map();
   for(const c of visible.slice(0,limit)){
