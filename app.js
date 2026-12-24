@@ -1071,7 +1071,7 @@ function vuDashHome(){
  <div class="vu-dash-caption">${esc(new Intl.DateTimeFormat('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'}).format(new Date()))}</div></div>
  <img src="logo.png" alt="Volla United Academy"></section>
  ${tlHome(today)}${vuTodayPanel(ids,scope,today)}
- ${admin?'<button type="button" id="vuPortalAdmin" style="background:#181b24;color:white;padding:15px;width:100%;border:0;border-radius:14px;font-weight:800">Sito ufficiale · Prove, gare e contenuti →</button>':''}
+ ${admin?'<button type="button" id="vuPortalAdmin" style="background:#181b24;color:white;padding:15px;width:100%;border:0;border-radius:14px;font-weight:800">Sito ufficiale · Prove, gare e contenuti</button>':''}
   <div class="vu-dash-heading"><h2>ACCESSO RAPIDO</h2></div><div class="vu-dash-actions">${quick.map(([p,i,t])=>`<button data-page="${p}"><span>${vuLineIcon(p)}</span><b>${t[0]+t.slice(1).toLowerCase()}</b></button>`).join('')}</div>
  <div class="vu-dash-heading"><h2>${admin?'ACADEMY IN NUMERI':'LA TUA SQUADRA'}</h2></div>
  <div class="vu-dash-stats">
@@ -4047,5 +4047,5 @@ if(sb){sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT'){tlForget();t
 /* Il banner automatico degli aggiornamenti è stato rimosso definitivamente. */
 document.addEventListener('click',async e=>{
  if(!e.target.closest?.('#vuPortalAdmin')||me?.role!=='admin'||document.querySelector('#vuWeb'))return;
- try{const mod=await import('./web-admin.js?v=1');await mod.openPortal(sb,esc)}catch{alert('Pannello non disponibile. Controlla la connessione.')}
+ try{const mod=await import('./web-admin.js?v=2');await mod.openPortal(sb,esc)}catch{alert('Pannello non disponibile. Controlla la connessione.')}
 });
