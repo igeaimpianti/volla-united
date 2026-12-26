@@ -8,7 +8,7 @@ function pack(n,x,y,L,W){const options=[];for(const [a,b] of [[x,y],[y,x]])for(l
 export function allocate(d,c){
  let n=c.players;
  // Paired groups may use one rotating trio; numbers are never silently dropped.
- const minimum=d.shape==='square'?4:d.shape==='triangle'?3:d.shape==='jolly'||d.title.startsWith('Tre contro due')?5:d.title.includes('2 contro 2')||d.title.includes('a coppie')&&d.shape==='numeric'?4:['rondo','numeric','game','gamegates','zones','hurdlesprint'].includes(d.shape)?3:2;
+ const minimum=d.minGroup??(d.shape==='square'?4:d.shape==='triangle'?3:d.shape==='jolly'||d.title.startsWith('Tre contro due')?5:d.title.includes('2 contro 2')||d.title.includes('a coppie')&&d.shape==='numeric'?4:['rondo','numeric','game','gamegates','zones','hurdlesprint'].includes(d.shape)?3:2);
  let coachGroups=split(n,Math.min(c.coaches,Math.max(1,Math.floor(n/minimum))));
  let counts=coachGroups.flatMap(size=>split(size,Math.min(Math.max(1,Math.ceil(size/d.cap)),Math.max(1,Math.floor(size/minimum)))));
  let k=counts.length;
@@ -20,6 +20,7 @@ export function allocate(d,c){
  let stations=counts.map((players,i)=>({players,keepers:Math.floor(c.keepers/k)+(i<c.keepers%k?1:0)}));
  
  const material={palloni:d.shape==='free'&&d.gear==='ball'?Math.max(...counts):d.gear==='ball'||d.phase==='game'||['hurdlesprint','rings','ladder','hurdles'].includes(d.shape)?(d.shape==='square'&&d.title.includes('due palloni')?2:1):0,cinesini:['gates','gamegates','slalom','slalomshot','zigzag'].includes(d.shape)?8:4,casacche:['rondo','duel','shootduel','numeric','game','gamegates','jolly','zones'].includes(d.shape)?Math.max(...counts):d.gear==='bib'?Math.max(...counts):0,over:d.gear==='hurdle'?(d.shape==='hurdlesprint'?5:4):0,cerchi:d.gear==='ring'?4:0,scalette:d.gear==='ladder'?1:0,porticine:['shoot','shootduel','slalomshot'].includes(d.shape)?1:['game','gamegates','zones','jolly'].includes(d.shape)?(d.shape==='gamegates'?4:2):0};
+ if(d.balls==='perPlayer')material.palloni=Math.max(...counts);else if(d.balls==='perPair')material.palloni=Math.ceil(Math.max(...counts)/2);else if(Number.isInteger(d.balls))material.palloni=d.balls;
  for(let key in material)material[key]*=simultaneous;
  // A station may have a keeper in goal; the other athletes remain active as field players/rotating roles.
  const keepersText=c.keepers?(['shoot','shootduel','slalomshot','game','gamegates','zones','jolly','numeric'].includes(d.shape)?'Portieri inclusi nei gruppi: assegnali alle porte disponibili, gli altri al lavoro con i piedi e a rotazione.':'Portieri inclusi negli appoggi e nelle attività con i piedi.'):'Senza portieri: usa porticine o bersagli.';
@@ -47,7 +48,7 @@ export function generate(raw,old=[],seed=0,favorites=[]){
  const blocks=phases.map((phase,i)=>{
    let prior=old[i];let available=choices(c,phase,used,favorites);
    let d=prior?.pinned&&available.find(x=>x.id===prior.id);
-   if(!d){const preferred=available.filter(x=>x.focus===c.focus);const pool=preferred.length?preferred:available;if(!pool.length)return null;d=pool[(seed+i)%Math.min(pool.length,5)];}
+   if(!d){const preferred=available.filter(x=>x.focus===c.focus);const candidates=preferred.length?preferred:available;const simultaneous=candidates.filter(x=>!allocate(x,c).rotation);const pool=simultaneous.length?simultaneous:candidates;if(!pool.length)return null;d=pool[((seed+i)%pool.length+pool.length)%pool.length];}
    used.push(d.id);return {id:d.id,minutes:mins[i],pinned:Boolean(prior?.pinned&&prior.id===d.id),...(prior?.pinned&&prior.id===d.id&&prior.custom?{custom:prior.custom}:{})};
  }).filter(Boolean);
  if(blocks.length!==5){return {c,blocks:[],pause,error:'Spazio insufficiente per una seduta completa. Aumenta le dimensioni o scegli una fascia diversa.'};}
