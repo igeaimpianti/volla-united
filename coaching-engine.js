@@ -8,7 +8,7 @@ function pack(n,x,y,L,W){const options=[];for(const [a,b] of [[x,y],[y,x]])for(l
 export function allocate(d,c){
  let n=c.players;
  // Paired groups may use one rotating trio; numbers are never silently dropped.
- const minimum=d.shape==='jolly'||d.title.startsWith('Tre contro due')?5:d.title.includes('2 contro 2')||d.title.includes('a coppie')&&d.shape==='numeric'?4:['rondo','numeric','game','gamegates','zones','hurdlesprint'].includes(d.shape)?3:2;
+ const minimum=d.shape==='square'?4:d.shape==='triangle'?3:d.shape==='jolly'||d.title.startsWith('Tre contro due')?5:d.title.includes('2 contro 2')||d.title.includes('a coppie')&&d.shape==='numeric'?4:['rondo','numeric','game','gamegates','zones','hurdlesprint'].includes(d.shape)?3:2;
  let coachGroups=split(n,Math.min(c.coaches,Math.max(1,Math.floor(n/minimum))));
  let counts=coachGroups.flatMap(size=>split(size,Math.min(Math.max(1,Math.ceil(size/d.cap)),Math.max(1,Math.floor(size/minimum)))));
  let k=counts.length;
