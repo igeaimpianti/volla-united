@@ -23,7 +23,8 @@ function matchAllocate(c){
 export function allocate(d,c){
  if(d.id===MATCH.id)return matchAllocate(c);
  let n=c.players;
- const minimum=d.minGroup??(d.shape==='square'?4:d.shape==='triangle'?3:d.shape==='jolly'||d.title.startsWith('Tre contro due')?5:d.title.includes('2 contro 2')||d.title.includes('a coppie')&&d.shape==='numeric'?4:['rondo','numeric','game','gamegates','zones','hurdlesprint'].includes(d.shape)?3:2);
+ const explicitMin={'vu-015':3,'vu-018':3,'vu-033':3,'vu-050':3,'vu-065':3,'vu-084':4,'vu-106':3,'vu-120':3};
+ const minimum=explicitMin[d.id]??d.minGroup??(d.shape==='square'?4:d.shape==='triangle'?3:d.shape==='jolly'||d.title.startsWith('Tre contro due')?5:d.title.includes('2 contro 2')||d.title.includes('a coppie')&&d.shape==='numeric'?4:['rondo','numeric','game','gamegates','zones','hurdlesprint'].includes(d.shape)?3:2);
  let k=Math.min(Math.max(1,Math.ceil(n/d.cap)),Math.max(1,Math.floor(n/minimum)));
  // Prefer balanced station sizes, then distribute actual stations to coaches.
  let counts=split(n,k),[x,y]=d.size.split('×').map(Number),layout=pack(k,x,y,c.length,c.width),cap=k;
