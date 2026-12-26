@@ -1,6 +1,6 @@
 import {AGES,byId,allocate,material,total,MATCH} from './coaching-engine.js?v=4';
 import {SOURCES,PHASE} from './coaching-library.js';
-import {diagram,pitchMap} from './coaching-diagram.js?v=4';
+import {diagram,pitchMap} from './coaching-diagram.js?v=5';
 import {instructions} from './coaching-instructions.js?v=1';
 const clean=s=>String(s??'').replace(/[–—]/g,'-').replace(/×/g,' x ').replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/′/g,"'").replace(/[^\x20-\x7e\xA0-\xFF\n]/g,' ');
 const labelDate=s=>s?s.split('-').reverse().join('/'):'';
