@@ -59,3 +59,26 @@ export function diagram(d,a){
  }
  return '<svg viewBox="0 0 320 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+esc(d.title)+' · schema indicativo prima stazione"><defs><marker id="pass" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#fff"/></marker><marker id="run" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#f4cb64"/></marker></defs><rect width="320" height="180" rx="8" fill="#234e3c"/>'+Array.from({length:8},(_,i)=>i%2===0?'<rect x="'+i*40+'" width="40" height="180" fill="#ffffff05"/>':'').join('')+parts.join('')+'</svg>';
 }
+
+// Full seven-a-side reference pitch, scaled in metres and populated with every active station.
+export function pitchMap(c,a=null){
+ const L=c.length,W=c.width,margin=14,scale=Math.min(292/L,166/W),l=L*scale,w=W*scale,X=(320-l)/2,Y=(192-w)/2;
+ const fmt=v=>Math.round(v*10)/10,px=v=>X+v*scale,py=v=>Y+v*scale;
+ const out=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 206" role="img" aria-label="Campo '+L+' per '+W+' metri con disposizione gruppi"><rect width="320" height="206" rx="8" fill="#143a2c"/>'];
+ for(let i=0;i<10;i++)out.push('<rect x="'+fmt(X+i*l/10)+'" y="'+fmt(Y)+'" width="'+fmt(l/10)+'" height="'+fmt(w)+'" fill="'+(i%2?'#2d6345':'#326d4a')+'"/>');
+ const rect=(x,y,rw,rh,fill='none',stroke='#eff9ed',sw=1)=>'<rect x="'+fmt(x)+'" y="'+fmt(y)+'" width="'+fmt(rw)+'" height="'+fmt(rh)+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+sw+'"/>';
+ out.push(rect(X,Y,l,w),'<path d="M'+fmt(X+l/2)+' '+fmt(Y)+'v'+fmt(w)+'" stroke="#edf9ef" fill="none" stroke-width="1"/><circle cx="'+fmt(X+l/2)+'" cy="'+fmt(Y+w/2)+'" r="'+fmt(Math.min(5*scale,w*.19))+'" stroke="#edf9ef" fill="none"/><circle cx="'+fmt(X+l/2)+'" cy="'+fmt(Y+w/2)+'" r="1.5" fill="#fff"/>');
+ const depth=Math.min(8*scale,l*.17),box=Math.min(22*scale,w*.72),goal=Math.min(5*scale,w*.24);
+ out.push(rect(X,Y+(w-box)/2,depth,box),rect(X+l-depth,Y+(w-box)/2,depth,box),rect(X-3,Y+(w-goal)/2,3,goal,'#d7e8d888'),rect(X+l,Y+(w-goal)/2,3,goal,'#d7e8d888'));
+ if(a?.zones?.length){a.zones.forEach((z,i)=>{
+  const x=px(z.x),y=py(z.y),zw=z.w*scale,zh=z.h*scale,s=a.stations[i],color=['#f5c565','#79d4fa','#f78898','#c7b1ff'][i%4];
+  out.push('<rect x="'+fmt(x)+'" y="'+fmt(y)+'" width="'+fmt(zw)+'" height="'+fmt(zh)+'" rx="2" fill="#0c251d" fill-opacity=".72" stroke="'+color+'" stroke-width="1.4" stroke-dasharray="4 2"/>');
+  if(a.match){const gh=Math.min(zh*.25,18),gw=Math.max(1.5,Math.min(3,zw*.025));out.push(rect(x,y+(zh-gh)/2,gw,gh,'#d7e8d888','#ecf7ee',.8),rect(x+zw-gw,y+(zh-gh)/2,gw,gh,'#d7e8d888','#ecf7ee',.8));out.push('<path d="M'+fmt(x+zw/2)+' '+fmt(y)+'v'+fmt(zh)+'" stroke="#bddec7" stroke-width=".7"/>');const r=Math.min(3.2,zw/19,zh/14);
+   for(let j=0;j<s.side;j++){const col=Math.floor(j/3),row=j%3,yp=y+zh*(.30+row*.2),left=x+zw*(.18+col*.105),right=x+zw*(.82-col*.105);out.push('<circle cx="'+fmt(left)+'" cy="'+fmt(yp)+'" r="'+r+'" fill="#e7394f" stroke="#fff" stroke-width=".65"/>','<circle cx="'+fmt(right)+'" cy="'+fmt(yp)+'" r="'+r+'" fill="#368ce9" stroke="#fff" stroke-width=".65"/>');}
+   if(s.jolly)out.push('<circle cx="'+fmt(x+zw/2)+'" cy="'+fmt(y+zh*.49)+'" r="'+r+'" fill="#eecb56" stroke="#fff" stroke-width=".65"/>');}
+  const fs=Math.min(9,Math.max(4.5,zw/9),Math.max(4.5,zh/5));
+  out.push('<text x="'+fmt(x+zw/2)+'" y="'+fmt(y+Math.min(11,zh*.22))+'" text-anchor="middle" fill="'+color+'" font-family="Arial,sans-serif" font-weight="bold" font-size="'+fs+'">G'+(i+1)+' · '+s.players+'</text>');
+  if(zh>=31)out.push('<text x="'+fmt(x+zw/2)+'" y="'+fmt(y+zh-3)+'" text-anchor="middle" font-family="Arial,sans-serif" font-size="'+Math.min(fs,7)+'" fill="#fff">'+(a.match?s.side+'v'+s.side+(s.jolly?' + J':''):'M'+s.coach+' · '+fmt(z.w)+'×'+fmt(z.h))+'</text>');
+ });}
+ out.push('<text x="160" y="201" fill="#fff" font-size="9" font-family="Arial,sans-serif" text-anchor="middle">'+L+' × '+W+' m · '+(a?a.simultaneous+' aree attive':'campo disponibile')+'</text></svg>');return out.join('');
+}
