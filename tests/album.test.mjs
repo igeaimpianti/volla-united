@@ -51,3 +51,10 @@ for(const band of ['ARGENTO','BRONZO',null])assert.equal(get({...tournament,tour
 assert.equal(get({...tournament,tournament_position:2}).length,0);assert.equal(get({...tournament,status:'published'}).length,0);assert.equal(get({...tournament,played_ids:[]}).length,0);assert.equal(get(tournament,{...p,id:'other'}).length,0);
 assert.equal(collect(p,[tournament],[],'2027-01-01','2017').cards.filter(c=>c.victory).length,1);
 });
+
+test('Epifania: a tutti gli attivi dal 6 gennaio, anche iscritti dopo, storico delle altre card invariato',()=>{
+assert.equal(collect(p,[],[],'2027-01-05','2017').cards.filter(c=>c.epiphany).length,0);
+const c=collect(p,[],[],'2027-01-06','2017').cards;assert.equal(c[0].epiphany,true);assert.equal(c.filter(x=>x.christmas).length,1);assert.equal(c.filter(x=>x.newyear).length,1);
+assert.equal(collect({...p,id:'new'},[],[],'2028-01-06','2017').cards.filter(x=>x.epiphany).length,1);
+assert.equal(collect({...p,active:false},[],[],'2027-01-06','2017').cards.filter(x=>x.epiphany).length,0);
+});

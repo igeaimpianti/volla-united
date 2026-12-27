@@ -2,6 +2,7 @@ import {toData} from './mvp-ui.js?v=7';
 import {mvpSvg} from './mvp-card.js?v=20261213-team-album-cutout';
 import {drawChristmas} from './christmas-card.js?v=1';
 import {drawNewYear} from './newyear-card.js?v=20261227';
+import {drawEpiphany} from './epiphany-card.js?v=1';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -22,6 +23,7 @@ export function collect(p,matches,scorers,today,category){
  if(/^\d{1,3}$/.test(shirt)) cards[0].shirtNumber=shirt;
  if(today>='2026-12-25'&&p.active!==false)cards.unshift({title:'Il nostro primo Natale',mark:'VU',group:'Natale',theme:'gold',date:'2026-12-25',eventId:'christmas-2026',christmas:true});
  if(today>='2027-01-01'&&p.active!==false)cards.unshift({title:'Un nuovo anno, un nuovo sogno',mark:'VU',group:'Capodanno',theme:'gold',date:'2027-01-01',eventId:'newyear-2027',newyear:true});
+ if(today>='2027-01-06'&&p.active!==false)cards.unshift({title:'La magia dell’Epifania',mark:'VU',group:'Epifania',theme:'gold',date:'2027-01-06',eventId:'epiphany-2027',epiphany:true});
  if(eligible.length)add('Prima convocazione','01','Traguardi',eligible[0]);
  const goals=new Set(scorers.filter(s=>s.player_id===p.id&&Number(s.goals)>0).map(s=>s.match_id));
  const first=played.find(m=>goals.has(m.id));
@@ -53,7 +55,7 @@ const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.text
 export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,authorized,scoreFor,viewerId}){
  const ok=()=>host.isConnected&&authorized();
  const {cards,played,year}=collect(p,matches,scorers,today,category);
- let group='Tutte',limit=8,assets,caricature,newYearAsset,version=0;
+ let group='Tutte',limit=8,assets,caricature,newYearAsset,epiphanyAsset,version=0;
  const winAssets=new Map();
  const visitKey=viewerId&&p.id?'vu:album:v1:'+viewerId+':'+p.id:'';
  let firstVisit=true;
@@ -169,6 +171,11 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    if(src)try{const art=await img(src);if(!ok()||!canvas.isConnected)return;if(art.naturalWidth>=400&&art.naturalWidth*art.naturalHeight<3000000&&Math.abs(art.naturalHeight/art.naturalWidth-1.25)<.02){canvas.width=width;canvas.height=Math.round(width*1.25);canvas.getContext('2d').drawImage(art,0,0,canvas.width,canvas.height);return;}}catch{}
    // Until the personalized team artwork is generated, keep the earned tournament card.
    if(!ok()||!canvas.isConnected)return;
+  }
+  if(c.epiphany){
+   epiphanyAsset??=(async()=>{try{if(!ok())return '';const {data,error}=await sb.rpc('vu_app_epiphany_2027_card',{p_player:p.id});return ok()&&!error&&webp(data)&&data.length<=900000?data:'';}catch{return '';}})();
+   const personal=await epiphanyAsset;if(!ok()||!canvas.isConnected)return;
+   const [crest,portrait]=personal?['','']:await media();await drawEpiphany(canvas,{firstName:p.first_name,lastName:p.last_name,personal,portrait,crest,width,authorized:ok});return;
   }
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
@@ -329,6 +336,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  function refresh(){
   if(!ok())return;
   if(p.active!==false&&!cards.some(c=>c.newyear)&&Date.now()>=Date.parse('2026-12-31T23:00:00Z'))cards.unshift({title:'Un nuovo anno, un nuovo sogno',mark:'VU',group:'Capodanno',theme:'gold',date:'2027-01-01',eventId:'newyear-2027',newyear:true});
+  if(p.active!==false&&!cards.some(c=>c.epiphany)&&Date.now()>=Date.parse('2027-01-05T23:00:00Z'))cards.unshift({title:'La magia dell’Epifania',mark:'VU',group:'Epifania',theme:'gold',date:'2027-01-06',eventId:'epiphany-2027',epiphany:true});
   host.querySelector('.va-count').textContent=cards.length+' card';
   if(!host.open)return;
   rememberCards();
@@ -340,7 +348,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    b.onclick=()=>{group=g;limit=8;refresh()};filters.append(b);
   }
   const eligible=cards.filter(c=>group==='Tutte'||c.group===group);
-  const festive=c=>c.newyear||c.christmas;
+  const festive=c=>c.epiphany||c.newyear||c.christmas;
   const visible=[...eligible.filter(festive),...eligible.filter(c=>!festive(c)&&isSealed(c)),...eligible.filter(c=>!festive(c)&&!isSealed(c))];
   more.hidden=limit>=visible.length;
   const painters=new Map();
@@ -366,6 +374,8 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  }
  const untilNewYear=Date.parse('2026-12-31T23:00:00Z')-Date.now();
  if(untilNewYear>0&&untilNewYear<2147483000)setTimeout(()=>{if(ok())refresh();},untilNewYear+100);
+ const untilEpiphany=Date.parse('2027-01-05T23:00:00Z')-Date.now();
+ if(untilEpiphany>0&&untilEpiphany<2147483000)setTimeout(()=>{if(ok())refresh();},untilEpiphany+100);
  host.ontoggle=refresh;more.onclick=()=>{limit+=8;refresh()};
  host.addEventListener('album-awards',e=>{
   for(const row of e.detail)cards.push({title:'MVP',mark:'MVP',group:'MVP',theme:'gold',date:row.match_date,eventId:row.match_id,detail:row.opponent||'Volla United',mvp:row});
