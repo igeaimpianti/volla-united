@@ -1,6 +1,7 @@
 import {toData} from './mvp-ui.js?v=7';
 import {mvpSvg} from './mvp-card.js?v=20261213-team-album-cutout';
 import {drawChristmas} from './christmas-card.js?v=1';
+import {drawNewYear} from './newyear-card.js?v=20261227';
 
 export const shutout=m=>m.match_type!=='TORNEO'&&(
  Array.isArray(m.figc_periods)&&m.figc_periods.length
@@ -20,6 +21,7 @@ export function collect(p,matches,scorers,today,category){
  add('Card ufficiale','VU','Profilo',null,[category,p.primary_role].filter(Boolean).join(' · '));
  if(/^\d{1,3}$/.test(shirt)) cards[0].shirtNumber=shirt;
  if(today>='2026-12-25'&&p.active!==false)cards.unshift({title:'Il nostro primo Natale',mark:'VU',group:'Natale',theme:'gold',date:'2026-12-25',eventId:'christmas-2026',christmas:true});
+ if(today>='2027-01-01'&&p.active!==false)cards.unshift({title:'Un nuovo anno, un nuovo sogno',mark:'VU',group:'Capodanno',theme:'gold',date:'2027-01-01',eventId:'newyear-2027',newyear:true});
  if(eligible.length)add('Prima convocazione','01','Traguardi',eligible[0]);
  const goals=new Set(scorers.filter(s=>s.player_id===p.id&&Number(s.goals)>0).map(s=>s.match_id));
  const first=played.find(m=>goals.has(m.id));
@@ -50,7 +52,7 @@ const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.text
 export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,authorized,scoreFor,viewerId}){
  const ok=()=>host.isConnected&&authorized();
  const {cards,played,year}=collect(p,matches,scorers,today,category);
- let group='Tutte',limit=8,assets,caricature,version=0;
+ let group='Tutte',limit=8,assets,caricature,newYearAsset,version=0;
  const visitKey=viewerId&&p.id?'vu:album:v1:'+viewerId+':'+p.id:'';
  let firstVisit=true;
  const seals=new Map(),sessionSeen=new Set();
@@ -154,6 +156,10 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
     teamGroup:true,fullPortrait:true,dateLabel:'PLAYER COLLECTION',
     collection:{title:c.title,group:c.group,season:yearLabel(year),detail:'VOLLA UNITED ACADEMY'}});
    await paint(canvas,svg,width);return;
+  }
+  if(c.newyear){
+   newYearAsset??=(async()=>{try{if(!ok())return '';const {data,error}=await sb.rpc('vu_app_newyear_2027_card',{p_player:p.id});return ok()&&!error&&webp(data)&&data.length<=900000?data:'';}catch{return '';}})();
+   await drawNewYear(canvas,{player:p,personal:await newYearAsset,width,authorized:ok});return;
   }
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
@@ -313,6 +319,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  }
  function refresh(){
   if(!ok())return;
+  if(p.active!==false&&!cards.some(c=>c.newyear)&&Date.now()>=Date.parse('2026-12-31T23:00:00Z'))cards.unshift({title:'Un nuovo anno, un nuovo sogno',mark:'VU',group:'Capodanno',theme:'gold',date:'2027-01-01',eventId:'newyear-2027',newyear:true});
   host.querySelector('.va-count').textContent=cards.length+' card';
   if(!host.open)return;
   rememberCards();
@@ -324,7 +331,8 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    b.onclick=()=>{group=g;limit=8;refresh()};filters.append(b);
   }
   const eligible=cards.filter(c=>group==='Tutte'||c.group===group);
-  const visible=[...eligible.filter(c=>c.christmas),...eligible.filter(c=>!c.christmas&&isSealed(c)),...eligible.filter(c=>!c.christmas&&!isSealed(c))];
+  const festive=c=>c.newyear||c.christmas;
+  const visible=[...eligible.filter(festive),...eligible.filter(c=>!festive(c)&&isSealed(c)),...eligible.filter(c=>!festive(c)&&!isSealed(c))];
   more.hidden=limit>=visible.length;
   const painters=new Map();
   for(const c of visible.slice(0,limit)){
@@ -347,6 +355,8 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
    button.onclick=()=>open(visible,visible.indexOf(c),revealed=>painters.get(revealed)?.());
   }
  }
+ const untilNewYear=Date.parse('2026-12-31T23:00:00Z')-Date.now();
+ if(untilNewYear>0&&untilNewYear<2147483000)setTimeout(()=>{if(ok())refresh();},untilNewYear+100);
  host.ontoggle=refresh;more.onclick=()=>{limit+=8;refresh()};
  host.addEventListener('album-awards',e=>{
   for(const row of e.detail)cards.push({title:'MVP',mark:'MVP',group:'MVP',theme:'gold',date:row.match_date,eventId:row.match_id,detail:row.opponent||'Volla United',mvp:row});

@@ -35,3 +35,11 @@ test('Natale 2026: solo dal 25 dicembre, una card per atleta anche negli anni su
  assert.equal(collect(p,[],[],'2027-01-01','2017').cards.filter(c=>c.christmas).length,1);
  assert.equal(collect({...p,active:false},[],[],'2026-12-25','2017').cards.filter(c=>c.christmas).length,0);
 });
+
+test('Capodanno: una card per atleta dal 1 gennaio e storico per account nuovi',()=>{
+const collectAt=(player,date)=>collect(player,[{...m,goals_against:0}],[{match_id:1,player_id:player.id,goals:1}],date,'2017').cards;
+assert.equal(collectAt(p,'2026-12-31').filter(c=>c.newyear).length,0);
+const after=collectAt(p,'2027-01-01');assert.equal(after[0].newyear,true);assert.equal(after.filter(c=>c.christmas).length,1);assert.ok(after.some(c=>c.title==='Primo gol'));
+assert.equal(collectAt(p,'2028-01-01').filter(c=>c.newyear).length,1);assert.equal(collectAt({...p,active:false},'2027-01-01').filter(c=>c.newyear).length,0);
+assert.equal(collectAt({...p,id:'b'},'2027-01-01').filter(c=>c.newyear).length,1);assert.ok(!collectAt({...p,id:'b'},'2027-01-01').some(c=>c.title==='Primo gol'));
+});
