@@ -43,3 +43,11 @@ const after=collectAt(p,'2027-01-01');assert.equal(after[0].newyear,true);assert
 assert.equal(collectAt(p,'2028-01-01').filter(c=>c.newyear).length,1);assert.equal(collectAt({...p,active:false},'2027-01-01').filter(c=>c.newyear).length,0);
 assert.equal(collectAt({...p,id:'b'},'2027-01-01').filter(c=>c.newyear).length,1);assert.ok(!collectAt({...p,id:'b'},'2027-01-01').some(c=>c.title==='Primo gol'));
 });
+
+test('Card campioni solo primo posto Oro/Platino e giocatori partecipanti',()=>{
+const tournament={...m,match_type:'TORNEO',tournament_position:1,tournament_band:'ORO'};const get=(match,player=p)=>collect(player,[match],[],'2026-12-20','2017').cards.filter(c=>c.victory);
+assert.equal(get(tournament).length,1);assert.equal(get({...tournament,tournament_band:'platino'}).length,1);
+for(const band of ['ARGENTO','BRONZO',null])assert.equal(get({...tournament,tournament_band:band}).length,0);
+assert.equal(get({...tournament,tournament_position:2}).length,0);assert.equal(get({...tournament,status:'published'}).length,0);assert.equal(get({...tournament,played_ids:[]}).length,0);assert.equal(get(tournament,{...p,id:'other'}).length,0);
+assert.equal(collect(p,[tournament],[],'2027-01-01','2017').cards.filter(c=>c.victory).length,1);
+});

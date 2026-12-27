@@ -34,6 +34,7 @@ export function collect(p,matches,scorers,today,category){
  for(const m of played.filter(m=>m.match_type==='TORNEO')){
   const won=Number(m.tournament_position)===1,band=m.tournament_band;
   add(won?(band?'Primo posto · '+band:'Torneo vinto'):'Torneo disputato',won?'1°':'VU','Tornei',m,m.tournament_name||m.opponent||'Torneo',won?'gold':'red');
+  if(won&&['ORO','PLATINO'].includes(String(band||'').trim().toUpperCase()))cards.at(-1).victory=true;
  }
  if(/^\d{4}-\d\d-\d\d$/.test(p.birth_date||'')){
   const md=p.birth_date.slice(5),birthday=(year+(md<'09'?1:0))+'-'+md;
@@ -53,6 +54,7 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
  const ok=()=>host.isConnected&&authorized();
  const {cards,played,year}=collect(p,matches,scorers,today,category);
  let group='Tutte',limit=8,assets,caricature,newYearAsset,version=0;
+ const winAssets=new Map();
  const visitKey=viewerId&&p.id?'vu:album:v1:'+viewerId+':'+p.id:'';
  let firstVisit=true;
  const seals=new Map(),sessionSeen=new Set();
@@ -160,6 +162,13 @@ export function mountAlbum(host,{p,matches,scorers,today,category,sb,photo,autho
   if(c.newyear){
    newYearAsset??=(async()=>{try{if(!ok())return '';const {data,error}=await sb.rpc('vu_app_newyear_2027_card',{p_player:p.id});return ok()&&!error&&webp(data)&&data.length<=900000?data:'';}catch{return '';}})();
    await drawNewYear(canvas,{player:p,personal:await newYearAsset,width,authorized:ok});return;
+  }
+  if(c.victory){
+   if(!winAssets.has(c.eventId))winAssets.set(c.eventId,(async()=>{try{if(!ok())return '';const {data,error}=await sb.rpc('vu_app_tournament_win_card',{p_match:c.eventId,p_player:p.id});return ok()&&!error&&webp(data)&&data.length<=900000?data:'';}catch{return '';}})());
+   const src=await winAssets.get(c.eventId);if(!ok()||!canvas.isConnected)return;
+   if(src)try{const art=await img(src);if(!ok()||!canvas.isConnected)return;if(art.naturalWidth>=400&&art.naturalWidth*art.naturalHeight<3000000&&Math.abs(art.naturalHeight/art.naturalWidth-1.25)<.02){canvas.width=width;canvas.height=Math.round(width*1.25);canvas.getContext('2d').drawImage(art,0,0,canvas.width,canvas.height);return;}}catch{}
+   // Until the personalized team artwork is generated, keep the earned tournament card.
+   if(!ok()||!canvas.isConnected)return;
   }
   const [[crest,person],cartoon]=await Promise.all([media(),c.cartoon?cartoonPortrait():null]);
   if(!ok()||!canvas.isConnected)return;
