@@ -21,6 +21,31 @@
     .vu-install p { margin: 12px 0 0; line-height: 1.45; }
   </style>
 <link rel="stylesheet" href="field.css?v=20261220-live-profile">
+<link rel="preload" href="logo.png" as="image">
+<link rel="modulepreload" href="app.js?v=20261229-fluid">
+<style>
+#app>.vu-loading{min-height:100svh;background:radial-gradient(ellipse at 50% 44%,#4a0b1c 0,transparent 58%),#0b0c0e;color:#fff}
+#app>.vu-loading img{height:130px;object-fit:contain}
+#app>.vu-loading p{margin:8px 0;font:650 13px/1.5 system-ui;letter-spacing:.04em;text-align:center;padding:0 20px}
+#app>.vu-loading:after{height:3px;background-image:linear-gradient(90deg,#6e0c22,#ff2647,#ffabb8,#ff2647,#6e0c22)}
+#content h2>.vu-line,.vu-logout>.vu-line{vertical-align:-.2em;margin-right:.24em;flex:none}
+#content h2>.vu-line{color:#ff627a;width:1em;height:1em}
+.vu-dock button[aria-current]{position:relative;background:linear-gradient(#db12362b,#db123608);color:#fff}
+.vu-dock button[aria-current]:before{content:'';position:absolute;top:-4px;width:32px;height:3px;border-radius:4px;background:#ff2546}
+.vu-dock button[aria-current] svg{color:#ff526b}
+.vu-dock button,.vu-account-link,.vu-dash-actions button,.vu-bell{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media(prefers-reduced-motion:no-preference){
+ #app>.vu-loading img{animation:vuBadgeIn .44s cubic-bezier(.2,.8,.25,1)}
+ @keyframes vuBadgeIn{from{opacity:.15;transform:translateY(9px) scale(.9)}to{opacity:1;transform:none}}
+ #content.vu-enter{animation:vuScreenIn .18s ease-out}
+ @keyframes vuScreenIn{from{opacity:.55}to{opacity:1}}
+ .vu-account[open] .vu-account-menu{animation:vuMenuIn .16s ease-out}
+ @keyframes vuMenuIn{from{opacity:.4;translate:0 -5px}to{opacity:1;translate:none}}
+ .vu-dock button,.vu-account-link,.vu-dash-actions button,.vu-bell{transition:scale .12s ease-out,background-color .15s}
+ .vu-dock button:active,.vu-account-link:active,.vu-dash-actions button:active,.vu-bell:active{scale:.96}
+ #content>.vu-dash,#content>.vu-club,.vu-family-next{animation:none}
+}
+</style>
 </head>
 
 <body>
@@ -169,6 +194,6 @@
       if (!navigator.onLine) offerRetry();
     })();
   </script>
-  <script type="module" src="app.js?v=20261227-epifania"></script>
+  <script type="module" src="app.js?v=20261229-fluid"></script>
 </body>
 </html>
