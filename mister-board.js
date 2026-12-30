@@ -441,6 +441,14 @@ function exerciseRoute(action, start, objects) {
               (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t +
               (-a[k] + 3 * b[k] - 3 * c[k] + d[k]) * t * t * t);
       let x=coord('x'),y=coord('y');
+      if(shuffleSpans){
+        // Round the changes between forward and side steps rather than
+        // making the runner change heading at a geometric right angle.
+        const span=dist(b,c),t0=axis(a,c),t1=axis(b,d),m=Math.min(8,span*.52),u=t*t,w=u*t;
+        const h0=2*w-3*u+1,h1=w-2*u+t,h2=-2*w+3*u,h3=w-u;
+        x=h0*b.x+h1*m*t0.x+h2*c.x+h3*m*t1.x;
+        y=h0*b.y+h1*m*t0.y+h2*c.y+h3*m*t1.y;
+      }
       if(slalomAxis&&!backwards){
         // Keep longitudinal motion continuous and use a smooth lateral
         // change whose tangent is straight ahead at every cone. No sharp
@@ -527,16 +535,19 @@ export function backwardSteps(track,q){
 // the zig-zag trajectory. Each sole stays in one pitch spot during support;
 // the other travels only a few centimetres above the grass.
 export function lateralSteps(track,q,facing){
-  const step=5.0,cycle=step*2,stance=cycle*.63,d=q*track.length;
+  const step=5.6,cycle=step*2,stance=cycle*.585,d=q*track.length;
   const phase=(d+stance*.52)/cycle,sideX=Math.sin(facing),sideY=-Math.cos(facing);
-  const out={beat:Math.sin(phase*Math.PI*2),feet:{}};
+  const from=track.at(Math.max(0,q-.016)),to=track.at(Math.min(1,q+.016));
+  const len=dist(from,to)||1,dx=(to.x-from.x)/len,dy=(to.y-from.y)/len;
+  const direction=limit(dx*sideX+dy*sideY,-1,1);
+  const out={beat:Math.sin(phase*Math.PI*2),phase,direction,forward:limit(dx*Math.cos(facing)+dy*Math.sin(facing),-1,1),feet:{}};
   for(const [foot,side,offset] of [['left',1,0],['right',-1,step]]){
     const wrapped=((d+stance*.52+offset)%cycle+cycle)%cycle;
     const swing=limit((wrapped-stance)/(cycle-stance),0,1);
     const anchor=d+stance/2-wrapped+cycle*smoothMotion(swing);
     const u=limit(anchor/track.length,0,1),p=track.at(u);
     // Wide, athletic base; the support foot never crosses the other leg.
-    out.feet[foot]={x:p.x+side*3.1*sideX,y:p.y+side*3.1*sideY,lift:1.24*Math.sin(Math.PI*swing)**2,
+    out.feet[foot]={x:p.x+side*3.4*sideX,y:p.y+side*3.4*sideY,lift:1.42*Math.sin(Math.PI*swing)**2,
       planted:swing===0,stanceId:Math.round((d-wrapped+offset+stance*.52)/cycle)};
   }
   return out;
@@ -818,14 +829,14 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           paths.get(a).ringSteps?920:(paths.get(a).length * 1000) /
-          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:28, carry: 72, pass: 303, shot: 445, slalom: Math.min(43,23+.53*(paths.get(a).slalomSpacing||36)), backwardSlalom: 29, weaveBall: Math.min(36,20+.49*(paths.get(a).slalomSpacing||36)), skip: 43, hops: 67, hurdleShuffle:24 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:28, carry: 72, pass: 303, shot: 445, slalom: Math.min(43,23+.53*(paths.get(a).slalomSpacing||36)), backwardSlalom: 29, weaveBall: Math.min(36,20+.49*(paths.get(a).slalomSpacing||36)), skip: 43, hops: 67, hurdleShuffle:28 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
     );
     const controlTime=Math.max(0,...s.actions.filter(a=>a.controlSide).map(a=>paths.get(a).length/44*1000));
     const ladderTime=Math.max(0,...s.actions.filter(a=>paths.get(a).skipWindow).map(a=>paths.get(a).timing.seconds*1000));
-    const sideTime=Math.max(0,...s.actions.filter(a=>['hurdleShuffle','skipSide'].includes(a.k)&&!paths.get(a).ringSteps).map(a=>paths.get(a).length/(a.k==='hurdleShuffle'?24:28)*1000));
+    const sideTime=Math.max(0,...s.actions.filter(a=>['hurdleShuffle','skipSide'].includes(a.k)&&!paths.get(a).ringSteps).map(a=>paths.get(a).length/28*1000));
     const duration = Math.max(controlTime,ladderTime,sideTime,s.seconds?s.seconds*1000:limit(length,s.actions.some(a=>a.k==='run'&&a.pace>1)?550:850,9000));
     const kicks = new Map();
     let conflict = false;
@@ -2161,7 +2172,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=29');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=30');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';

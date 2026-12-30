@@ -808,21 +808,42 @@ function backwardPose(group,bones,p,w){
  }
  group.updateMatrixWorld(true);
 }
+// Athletic shuffle arms: elbows point down to the ribs and hands stay
+// around waist level. The arm opposite the stepping leg swings naturally,
+// while the outside arm opens for balance during a change of side.
+function lateralAthleticArm(group,bones,leg,beat,direction,w){
+ const side=leg==='left'?1:-1,drive=-side*beat;
+ const shoulder=bones[leg+'_shoulder'],elbow=bones[leg+'_elbow'];
+ const aim=(bone,axis,x,y,z)=>{
+   const q=bone.getWorldQuaternion(new THREE.Quaternion());
+   const target=new THREE.Vector3(x,y,z).normalize().applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion()));
+   const delta=new THREE.Quaternion().setFromUnitVectors(axis.normalize().applyQuaternion(q),target);
+   const local=bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(delta).multiply(q);
+   bone.quaternion.slerp(local,w);
+   bone.updateMatrixWorld(true);
+ };
+ const open=Math.max(0,side*direction),angle=.05+.28*drive-.12*open;
+ aim(shoulder,elbow.position.clone(),side*(.20+.13*open),-Math.cos(angle),Math.sin(angle));
+ // Unlike skipArm the forearms point DOWN and slightly forward. No
+ // two raised hands next to the chest, even when the feet change lead.
+ aim(elbow,new THREE.Vector3(-side*.035,-.095,-1),side*(.08+.07*open),-.58+.13*drive,.68+.13*drive);
+}
 function lateralStepPose(group,bones,p,w){
  const data=p.lateralSteps;if(!data||w<.001)return;
  const beat=data.beat;
  // Keep the head and centre of mass nearly level: this is quick footwork,
  // not a two-legged leap. Low recovery and a planted supporting shoe.
- group.position.y-=w*(.045+.018*beat*beat);
- bones.middle.rotateX(.075*w);
- balanceStride(bones,beat,.58*w);
+ group.position.y-=w*(.065+.013*beat*beat);
+ bones.middle.rotateX(.095*w);
+ balanceStride(bones,beat,.48*w,data.direction*.105);
+
  group.updateMatrixWorld(true);
  for(const leg of ['left','right']){
    const side=leg==='left'?1:-1,f=data.feet[leg],target=point(f.x,f.y);
    target.y=.09+f.lift*UNIT;
    const pole=group.localToWorld(new THREE.Vector3(side*.22,.77,.52));
    plantFoot(bones,leg,target,w,pole);
-   skipArm(group,bones,leg,.08-side*.36*beat,w*.86);
+   lateralAthleticArm(group,bones,leg,beat,data.direction,w*.97);
    recoverBoot(group,bones,leg,(f.planted?0:.10)*w,w);
  }
  group.updateMatrixWorld(true);
@@ -947,9 +968,9 @@ function makeModel(assets,team,number){
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
      const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=p.landing||p.backSteps||p.lateralSteps?0:smooth(.05,p.naturalRun||p.skipBlend<1?1.8:4.35,speed)*(p.skipMode?1-(p.skipBlend??1):1);
+   const speed=p.speed||0,stride=p.landing||p.backSteps?0:p.lateralSteps?.44*smooth(.05,1.3,speed):smooth(.05,p.naturalRun||p.skipBlend<1?1.8:4.35,speed)*(p.skipMode?1-(p.skipBlend??1):1);
    // Both locomotion clips share the same distance clock through a pace change.
-   const phase=((p.cycles??0)+.2)%1;
+   const phase=((p.lateralSteps?.phase??p.cycles??0)+.2)%1;
    const mix=p.tightCarry?.46+.38*smooth(1.8,5.1,speed):p.carry?.66+.34*smooth(1.7,5.25,speed):p.naturalRun?smooth(2.2,5.1,speed):smooth(3.1,6.35,speed);
    drive.enabled=jog.enabled=true;
    drive.time=phase*assets.motion[run].clip.duration;
@@ -1028,7 +1049,7 @@ function makeModel(assets,team,number){
    // Compensate for the difference between stride travel and the planted
    // ankle in the running clip. Fade the correction out before each strike.
    const stance=(phase+.3)%.5;
-   const shift=.054*Math.sin((stance-.29)*4*Math.PI)*stride*(1-overlay)*(p.carry?.25:mix);
+   const shift=p.lateralSteps?0:.054*Math.sin((stance-.29)*4*Math.PI)*stride*(1-overlay)*(p.carry?.25:mix);
    group.position.x+=Math.cos(p.facing)*shift;
    group.position.z+=Math.sin(p.facing)*shift;
    group.updateMatrixWorld(true);

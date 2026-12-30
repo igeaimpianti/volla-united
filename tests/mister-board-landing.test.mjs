@@ -53,12 +53,14 @@ test('lateral footwork keeps one sole down, the feet uncrossed, and the body gro
   const bars=Array.from({length:4},(_,i)=>({kind:'hurdle',id:'h'+i,x:210,y:262+i*26,scale:.54}));
   const items=[player,...bars],a={k:'hurdleShuffle',who:'p',to:bars.at(-1),stations:bars.map(b=>b.id)};
   const [f]=compile({items,steps:[{actions:[a]}]}).frames,track=f.paths.get(a);
-  const anchors=new Map();
+  const anchors=new Map(),directions=[];
   for(let i=0;i<1201;i++){
     const t=i/1200,p=humanPlayer(player,track.at(t),f,t,items),{left,right}=p.lateralSteps.feet;
     assert.equal(p.lift,0);assert.equal(p.landing,null);
+    directions.push(p.lateralSteps.direction);
+    assert.ok(Number.isFinite(p.lateralSteps.phase));
     assert.ok(left.planted||right.planted);
-    assert.ok(left.lift<=1.24&&right.lift<=1.24);
+    assert.ok(left.lift<=1.42&&right.lift<=1.42);
     const sep=(left.x-right.x)*Math.sin(track.shuffleFacing)-(left.y-right.y)*Math.cos(track.shuffleFacing);
     assert.ok(sep>1.0);
     for(const [name,b] of Object.entries(p.lateralSteps.feet))if(b.planted){
@@ -66,7 +68,9 @@ test('lateral footwork keeps one sole down, the feet uncrossed, and the body gro
       if(anchors.has(k))assert.ok(Math.hypot(b.x-anchors.get(k).x,b.y-anchors.get(k).y)<1e-5);
       anchors.set(k,b);
     }
-    assert.ok(p.speed<=2.47);
+    assert.ok(p.speed<=2.88);
   }
   assert.ok(anchors.size>15);
+  assert.ok(directions.some(d=>d>.9)&&directions.some(d=>d<-.9));
+  assert.ok(directions.every((d,i)=>!i||Math.abs(d-directions[i-1])<.15));
 });
