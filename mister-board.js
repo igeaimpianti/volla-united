@@ -1,4 +1,4 @@
-import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,drawDirectorCaption} from './mister-board-director.js?v=5';
+import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,markCircuitFrames,drawDirectorCaption} from './mister-board-director.js?v=6';
 import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=8';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=16';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, planControlTouch, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=14';
@@ -313,7 +313,7 @@ function crossing(track,q){
   return {from,to,phase,blend:Math.min(enter?smoothMotion(phase/.15):1,exit?smoothMotion((1-phase)/.15):1)};
 }
 const travelAt=(t,line)=>line.bars?line.bars.at(t):line.landingFoot
-  ? smoothMotion((t-.15)/.70)
+  ? stride(limit((t-.15)/.70,0,1),.6,.6,.10)
   : line.overFoot?t
   : routeClock(stride(t,line.start,line.end,line.backwards ? .14 : .19),line.timing);
 // The selected final marker sets the lane. Resolve equipment IDs again after dragging it.
@@ -364,7 +364,8 @@ function exerciseRoute(action, start, objects) {
   const backwards=action.k==='backwardSlalom';
   if (action.k === 'hurdleShuffle' && stations.length>1) {
     const first=stations[0],last=stations.at(-1),v=axis(first,last),side={x:-v.y,y:v.x};
-    const clearance=Math.max(22,...stations.map(o=>25*(o.scale||1)+6));
+    const legacyClearance=Math.max(22,...stations.map(o=>25*(o.scale||1)+6));
+    const clearance=Math.max(7.5,...stations.map(o=>5.8*(o.scale||1)+4.4));
     let leg=side.x*(start.x-first.x)+side.y*(start.y-first.y)<0?-1:1;
     const lane=(o,sign)=>shift(o,side,sign*clearance);
     shuffleFacing=Math.atan2(v.y,v.x);shuffleSpans=[];
@@ -375,7 +376,8 @@ function exerciseRoute(action, start, objects) {
       knot(lane(gap,leg)); const from=knots.length-1;
       leg=-leg; knot(lane(gap,leg)); shuffleSpans.push([from,knots.length-1,leg]);
     }
-    knot(lane(shift(last,v,14),leg));
+    knot(lane(shift(last,v,10),leg));
+    knot(shift(shift(last,v,14),side,leg*legacyClearance));
   } else if (action.k === 'hurdleShuffle'){
     return path(start,action.to);
   } else if (action.k === 'skip') {
@@ -672,15 +674,17 @@ function motionAt(o,f,t){
   const overRun=track?.overFoot?overStride(track,t):null;
   if(overRun)stationHop=null;
   if(v?.landingFoot){
-    const flight=track?.landingFoot&&t>.15&&t<.85?Math.sin(Math.PI*(t-.15)/.70):0;
+    const u=limit((t-.15)/.70,0,1);
+    const flight=track?.landingFoot?4*u*(1-u):0;
     const load=track?.landingFoot
       ? .78*smoothMotion(t/.13)*(1-smoothMotion((t-.15)/.16))+.78*smoothMotion((t-.78)/.10)*(1-.68*smoothMotion((t-.88)/.12))
       : .25;
     const support=track?.landingFoot?(t>=.85?v.landingFoot:t<=.15?v.fromFoot:null):v.landingFoot;
-    ringBalance={support,foot:v.landingFoot,from:v.fromFoot,progress:track?.landingFoot?limit((t-.15)/.70,0,1):1,flight,load};
+    const boundSide=track?.landingFoot?limit(((track.b.x-track.a.x)*(-Math.sin(facing))+(track.b.y-track.a.y)*Math.cos(facing))/(track.length||1),-1,1):0;
+    ringBalance={support,foot:v.landingFoot,from:v.fromFoot,progress:track?.landingFoot?u:1,flight,load,boundSide};
     stationHop={lift:flight,load,foot:support};
   }
-  const hop=overRun?.bob??(stationHop?.lift||0)*(shuffle?3.9:ringBalance?4.7:8.5)*scale;
+  const hop=overRun?.bob??(stationHop?.lift||0)*(shuffle?2.85:ringBalance?4.7:8.5)*scale;
   return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle,ringBalance,overRun,jump};
 }
 export function humanPlayer(o,p,f,t,all){
@@ -701,7 +705,7 @@ export function humanPlayer(o,p,f,t,all){
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
-    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),naturalRun:!!a&&(['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='skip'&&!!win)&&!a.controlSide&&!activeSkip,tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
+    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),naturalRun:!!a&&(['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='hurdleShuffle'&&!shuffle||a.k==='skip'&&!!win)&&!a.controlSide&&!activeSkip,tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
 }
 
 export function compile(d) {
@@ -735,7 +739,7 @@ export function compile(d) {
       let line = stationKind[a.k]
         ? exerciseRoute(a, from, before)
         : path(from, lateral || offset || before.get(a.destinationId) || a.to, a.curve);
-      if(!['hops','skip','backwardSlalom','hurdleShuffle','slalom','weaveBall'].includes(a.k))line.timing=curveTiming(line);
+      if(!['hops','skip','backwardSlalom','slalom','weaveBall'].includes(a.k))line.timing=curveTiming(line);
       if(line.skipWindow)line.timing=ladderTiming(line);
       if(['skipSide','skipFront','skip'].includes(a.k))line.skipMode=a.k==='skipSide'||a.lateralSkip?'side':'front';
       // Recognise the lateral out-and-back through a ring before a coach's feed.
@@ -871,6 +875,7 @@ export function compile(d) {
   }
   stitchActors(frames,d.items,d.lines);
   markDuelFrames(frames,d.items);
+  markCircuitFrames(frames,d.items);
   return {
     frames,
     duration: clock,
@@ -1333,7 +1338,11 @@ export function openBoard(host, db, profile, mark) {
  @media(max-width:620px){
    #savedPreview .replay-view button{padding:4px 6px;font-size:12px;flex:1}
    #savedPreviewControls .bar button{font-size:12px;padding:5px 7px}
-   #savedPreview #savedPreviewField{max-height:49dvh}
+   #savedPreview #savedPreviewField{max-height:61dvh;margin:4px auto;display:block;width:100%;height:auto}
+   #savedPreview #savedPreviewPhase{margin:3px 0;line-height:1.25}
+   #savedPreview .replay-view{margin:3px 0;gap:3px}
+   #savedPreview .replay-view button{min-height:30px}
+   #savedPreviewTechnique{font-size:12px;line-height:1.2}
    #savedPreviewPhase{font-size:13px}
  }
  .replay-view{margin:6px 0;gap:4px;flex-wrap:wrap}.replay-view button{white-space:normal}.replay-view button{min-height:33px;padding:4px 10px}.replay-view[hidden]{display:none}
@@ -1489,10 +1498,10 @@ export function openBoard(host, db, profile, mark) {
  <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayPro','Regia 3D')}${B('replayAction','Azione')}${B('replaySide','Bordo campo')}${B('replayDetail','Gesto')}${B('replayZone','Come in modifica')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
  <p class="muted" id="savedPreviewTechnique"></p>
- <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
+ <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}${B('savedLoop','Ripeti')}
  <label>Velocità <select id="savedPreviewSpeed" aria-label="Velocità anteprima"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select></label>${B('savedContact','Ferma al tocco')}${B('savedReview','Rivedi gesto')}</div>
  <label id="skipArmsLabel" hidden>Braccia nello skip <select id="skipArms"><option value="opposite">Braccio opposto</option><option value="same">Stesso lato del ginocchio</option></select></label>
- <input id="savedPreviewTime"  style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
+ <p id="savedPreviewClockText" class="muted" aria-live="off"></p><input id="savedPreviewTime"  style="width:100%" type="range" min="0" step="1" value="0" aria-label="Posizione nell’esercizio">
  <select id="savedPreviewFocus" aria-label="Calciatore da seguire" hidden></select></div>
  <details id="savedPreviewInfo"><summary>Fasi e indicazioni</summary><p class="muted" id="savedPreviewNotes"></p><ol id="savedPreviewSteps"></ol></details>
  <p id="savedPreviewError" class="live" role="status"></p>
@@ -1898,7 +1907,7 @@ export function openBoard(host, db, profile, mark) {
       $('#writtenText').blur();
       time = plan.frames[start]?.start || 0;
       field.scrollIntoView({block:'center', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-      play();
+      startUnifiedReplay(time);
     } catch (e) {
       if(running)pause();
       writtenFailure = D();
@@ -2117,7 +2126,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=27');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=28');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -2902,7 +2911,7 @@ export function openBoard(host, db, profile, mark) {
     time=plan.frames[si].start;
     status('Duello aggiunto. Premi «Salva seduta» per conservarlo.');
     field.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-    play();
+    startUnifiedReplay(time);
   }
   async function exportPdf(whole){
     const indices=whole?doc.drills.map((d,i)=>i):[di];
@@ -3211,6 +3220,14 @@ export function openBoard(host, db, profile, mark) {
       state.view='board';updateReplayView();
     }
     const {source,compiled,time}=state,ctx=savedCanvas.getContext('2d');
+    if(state.view!=='board'&&!humanEngine&&humanState==='loading'){
+      ctx.fillStyle='#13243a';ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+      ctx.fillStyle='#e7efdb';ctx.font='600 25px system-ui';ctx.textAlign='center';
+      ctx.fillText('Caricamento regia 3D…',ctx.canvas.width/2,ctx.canvas.height/2);
+      $('#savedPreviewPhase').textContent='Preparazione del video';
+      $('#savedPreviewTechnique').textContent='Attendi il caricamento del campo e dei calciatori.';
+      return;
+    }
     const frame=compiled.frames.find(f=>f.end>time)||compiled.frames.at(-1);
     const sampleFrame=time>0&&frame&&!frame.conflict?sample(frame,limit((time-frame.start)/frame.duration,0,1)):null;
     const positions=sampleFrame?.pos||compiled.initial, touches=new Map();
@@ -3338,6 +3355,7 @@ export function openBoard(host, db, profile, mark) {
     btn('savedContact').disabled=art?!art.event:!frame||!frame.s.actions.some(a=>isPlayerGesture(frame,a,source.items));
     btn('savedReview').disabled=!art?.event;
     $('#savedPreviewTime').value=String(Math.round(time));
+    $('#savedPreviewClockText').textContent=(time/1000).toFixed(1)+' / '+(compiled.duration/1000).toFixed(1)+' s';
   }
   function updateReplayView(){
     const state=savedExercisePreview;
@@ -3363,18 +3381,22 @@ export function openBoard(host, db, profile, mark) {
     }
     if(state.time>=state.compiled.duration)state.time=0;
     savedPreviewClock=performance.now();savedPreviewStart=state.time;
-    const waitUntil=savedPreviewClock+12000;
+    let last=savedPreviewClock,elapsed=0;
     btn('toggleSavedPreview').textContent='Pausa';
     function tick(now){
       if(!savedPreview.open||savedExercisePreview!==state){pauseSavedPreview();return;}
-      if(humanState==='loading'&&state.view!=='board'&&now<waitUntil){
-        savedPreviewClock=now;savedPreviewRaf=requestAnimationFrame(tick);return;
+      if(humanState==='loading'&&state.view!=='board'){
+        last=now;savedPreviewRaf=requestAnimationFrame(tick);return;
       }
-      const elapsed=Math.max(0,now-savedPreviewClock);
+      // Never skip an essential footfall on a slow frame or when the
+      // phone returns from the background. The same clock drives every entry.
+      elapsed+=limit(now-last,0,85);last=now;
+
       const hold=state.stopAt&&state.closeAt!=null?limit(elapsed-(state.closeAt-savedPreviewStart)/state.speed,0,1200):0;
       state.time=Math.min(state.stopAt||state.compiled.duration,hold>0&&hold<1200?state.closeAt:savedPreviewStart+(elapsed-hold)*state.speed);
       drawSavedPreview();
       if(state.time<(state.stopAt||state.compiled.duration))savedPreviewRaf=requestAnimationFrame(tick);
+      else if(state.loop&&!state.stopAt){state.time=0;savedPreviewClock=now;savedPreviewStart=0;elapsed=0;last=now;savedPreviewRaf=requestAnimationFrame(tick);}
       else pauseSavedPreview();
     }
     savedPreviewRaf=requestAnimationFrame(tick);
@@ -3414,6 +3436,19 @@ export function openBoard(host, db, profile, mark) {
     }
     drawSavedPreview();
   }
+  function startUnifiedReplay(start=0){
+    if(!plan.duration||plan.frames.some(f=>f.conflict))return;
+    if(writtenFailure===D()){
+      resetWritten('Stai rivedendo la sequenza precedente. Il nuovo testo non è stato applicato.');
+      status('Riproduzione della sequenza precedente');
+    }
+    pause();stop();background();draw();controls(true);
+    openSavedPreview(D(),null,status,null,'pro');
+    if(savedExercisePreview?.playable){
+      savedExercisePreview.time=limit(start,0,savedExercisePreview.compiled.duration);
+      drawSavedPreview();playSavedPreview();
+    }
+  }
   function openSavedPreview(source,parent,notify,entry=null,initialView='board'){
     try{
       if(!Array.isArray(source?.items)||!Array.isArray(source?.steps)||source.items.length>90||source.steps.length>100)
@@ -3428,7 +3463,9 @@ export function openBoard(host, db, profile, mark) {
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
-      savedExercisePreview={source:material,director:cameraState(),compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
+      savedExercisePreview={source:material,director:cameraState(),compiled,steps:descriptions,playable:canPlay,time:0,speed:1,loop:false,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
+      $('#savedPreviewSpeed').value='1';
+      $('#skipArms').value='opposite';btn('savedLoop').classList.remove('on');btn('savedLoop').setAttribute('aria-pressed','false');
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone||!parent;
       $('#skipArmsLabel').hidden=!compiled.frames.some(f=>[...f.paths.values()].some(line=>line.skipMode||line.shuffleSpans?.length));
@@ -3891,12 +3928,7 @@ export function openBoard(host, db, profile, mark) {
     if(k==='deleteSavedDrill')return deleteSavedDrill();
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='tryMotion'){$('#demoGesture').value='action';return demoPractice();}
-    if(k==='stage3dDraft'){
-      pause();openSavedPreview(D(),null,status,null,'pro');
-      if(savedExercisePreview){savedExercisePreview.editorBox=draftBox?{...draftBox}:null;savedExercisePreview.editor2D={zoom,ox,oy};savedExercisePreview.stageView=null;drawSavedPreview();}
-      if(savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();
-      return;
-    }
+    if(k==='stage3dDraft')return startUnifiedReplay();
     if(['replayPro','replayAction','replaySide','replayDetail','replayZone','replayFull','replayBoard'].includes(k)&&savedExercisePreview){
       savedExercisePreview.orbit=0;
       savedExercisePreview.explicitView=true;
@@ -3905,6 +3937,7 @@ export function openBoard(host, db, profile, mark) {
       updateReplayView();return drawSavedPreview();
     }
     if(k==='toggleSavedPreview')return playSavedPreview();
+    if(k==='savedLoop'&&savedExercisePreview){savedExercisePreview.loop=!savedExercisePreview.loop;btn('savedLoop').classList.toggle('on',savedExercisePreview.loop);btn('savedLoop').setAttribute('aria-pressed',String(savedExercisePreview.loop));return;}
     if(k==='savedPrevPhase')return jumpSavedPreview(-1);
     if(k==='savedNextPhase')return jumpSavedPreview(1);
     if(k==='savedContact')return jumpSavedPreview('contact');
@@ -3936,7 +3969,7 @@ export function openBoard(host, db, profile, mark) {
       btn(k).classList.toggle('active', stepByStep);
       return;
     }
-    if (k === 'play') return running ? pause() : play();
+    if (k === 'play') return show.open?(running?pause():play()):startUnifiedReplay();
     if (k === 'reset') {
       stop();
       preview = show.open;
@@ -3958,7 +3991,7 @@ export function openBoard(host, db, profile, mark) {
       controls(true);
       return;
     }
-    if (k === 'cinema' && !show.open) return theatre();
+    if (k === 'cinema' && !show.open) return startUnifiedReplay();
     if (k === 'closeShow') return show.close();
     if (k === 'closeArchive') return archive.close();
     if (k === 'library') return library();

@@ -64,7 +64,7 @@ export function runFootContacts(p,v){
 function attachMotion(p,v,t){
  if(!v?.moving||p.landing||p.backSteps||p.ringSteps||p.overRun||p.guard||p.skipMode==='side'||v.a.controlSide)return;
  const {track,a}=v;
- if((['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='skip'&&!p.skipMode)&&track.length>1){
+ if((['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='skip'&&!p.skipMode||a.k==='hurdleShuffle'&&!p.landing)&&track.length>1){
    const feet=runFootContacts(p,v);
    if(feet)p.runningContacts=feet;
  }
@@ -122,6 +122,36 @@ export function markDuelFrames(frames,items){
    else current=null;
  }
 }
+// Independent parallel circuits are a lesson, not a match. Keep a single
+// demonstrator in a consistent oblique side view, including pauses and
+// the return to the queue. A wide tactical view remains available on demand.
+export function markCircuitFrames(frames,items){
+ const coordination=new Set(['hurdleShuffle','backwardSlalom','slalom','hops','skip','skipFront','skipSide']);
+ if(frames.some(f=>f.duelPair||f.s.actions.some(a=>['pass','shot','carry','weaveBall'].includes(a.k))))return;
+ const parallel=frames.find(f=>{
+   const a=f.s.actions.filter(a=>coordination.has(a.k)&&f.visual.get(a.who)?.moving);
+   return a.length>=2&&a.every((b,i)=>a.slice(i+1).every(c=>{
+     const x=f.before.get(b.who),y=f.before.get(c.who);
+     return Math.hypot(x.x-y.x,x.y-y.y)>95;
+   }));
+ });
+ if(!parallel)return;
+ const ids=parallel.s.actions.filter(a=>coordination.has(a.k)&&parallel.visual.get(a.who)?.moving).map(a=>a.who);
+ const cameras=new Map();
+ for(const id of ids){
+   const lane=frames.map(f=>f.visual.get(id)).filter(v=>v?.moving&&coordination.has(v.a.k));
+   const v=lane.find(v=>v.a.k==='backwardSlalom')||lane.reduce((b,c)=>!b||c.track.length>b.track.length?c:b,null);
+   if(!v)continue;
+   const o=items.find(p=>p.id===id),axis=heading(v.track,v.goal);
+   // Place each camera on the outer side of its lane, never between lanes.
+   const nx=-sin(axis),ny=cos(axis),cx=ids.reduce((sum,id)=>sum+items.find(p=>p.id===id).x,0)/ids.length,
+       cy=ids.reduce((sum,id)=>sum+items.find(p=>p.id===id).y,0)/ids.length;
+   const flip=(o.x-cx)*nx+(o.y-cy)*ny<0?PI:0;
+   cameras.set(id,{axis,yaw:axis+flip-.34});
+ }
+ if(cameras.size<2)return;
+ for(const f of frames){f.circuitCameras=cameras;f.circuitFocus=ids[0];}
+}
 export function directReplay(art,frame,t,state,focus=''){
  const mode=views[state.index]||'regia';
  const people=art.people,byId=id=>people.find(p=>p.id===id);
@@ -135,7 +165,7 @@ export function directReplay(art,frame,t,state,focus=''){
  const duel=!!(attacker&&defender);
  const keeper=mode==='regia'&&!chosen&&!duel&&action?.k==='shot'&&ball?people.find(p=>p.team==='keeper'&&p.keeperAttempt):null;
  const keeperFocus=keeper?ease((62-Math.hypot(ball.x-keeper.x,ball.y-keeper.y))/45):0;
- const runner=(duel?attacker:null)||chosen||byId(action?.who)||byId(frame.s.actions.find(a=>frame.visual.get(a.who)?.moving)?.who)
+ const runner=(duel?attacker:null)||chosen||byId(action?.who)||byId(frame.circuitFocus)||byId(frame.s.actions.find(a=>frame.visual.get(a.who)?.moving)?.who)
    ||byId(art.event?.who)||people.find(p=>p.team!=='coach')||people[0];
  const subject=runner||ball||art.balls[0];
  if(!subject)return art;
@@ -190,7 +220,7 @@ export function directReplay(art,frame,t,state,focus=''){
  }else if(mode==='regia'){
    // Keep the defender in view during a duel, or both runners in a pair.
    const others=people.filter(p=>p!==runner&&frame.visual.get(p.id)?.moving);
-   if(!chosen&&v?.moving&&others.length===1){
+   if(!chosen&&!frame.circuitCameras&&v?.moving&&others.length===1&&Math.hypot(x-others[0].x,y-others[0].y)<96){
      const other=others[0],distance=Math.hypot(x-other.x,y-other.y);
      x=(x+other.x)/2;y=(y+other.y)/2;
      span=max(span,1.35*distance+32);height=max(height,span*.7);elevation=.46;
@@ -208,6 +238,13 @@ export function directReplay(art,frame,t,state,focus=''){
    span=mix(span,max(38,spread*.95+23),keeperFocus);
    height=mix(height,max(51,span*.76),keeperFocus);
  }
+ const circuit=frame.circuitCameras?.get(subject.id);
+ if(mode==='regia'&&circuit&&!duel&&!exchange){
+   // Stable camera through forward, backward and lateral work, with a large
+   // player and the next station visible. No phase-to-phase 180° camera flip.
+   yaw=circuit.yaw;elevation=.33;span=43;height=58;
+   x=subject.x+cos(circuit.axis)*2.5;y=subject.y+sin(circuit.axis)*2.5;
+ }
  if(mode==='front'){yaw=base-PI/2;elevation=.24;height=49;span=35}
  if(mode==='side'){yaw=base;elevation=.235;height=57;span=39}
  if(mode==='above'){yaw=base+PI/2;elevation=1.15;height=96;span=72}
@@ -223,7 +260,7 @@ export function directReplay(art,frame,t,state,focus=''){
     slalom:'Slalom tra gli attrezzi',backwardSlalom:'Slalom all’indietro',weaveBall:'Slalom con pallone',carry:'Conduzione palla',run:'Corsa e accelerazione',
     hurdleShuffle:'Spostamenti sugli ostacoli',pass:'Passaggio e ricezione',shot:'Tiro in porta'}[action?.k||v?.a?.k]||'Esecuzione dell’esercizio');
  art.lens={mode:'pro',caption,phase:frame.index+1,who:keeperFocus>.55?keeper.id:subject.id,x,y,yaw:yaw+(state.orbit||0),elevation,
-    span:span*zoom,height:height*zoom,spot:state.trace&&runner?{x:runner.x,y:runner.y}:null,trail,
+    span:span*zoom,height:height*zoom,stationFocus:!!circuit,spot:state.trace&&runner?{x:runner.x,y:runner.y}:null,trail,
     ...(keeperFocus>.45?{keeperFocus:true,frameSubjects:[{x:keeper.x,y:keeper.y,z:0},{x:keeper.x,y:keeper.y,z:22},{x:ball.x,y:ball.y,z:(ball.height||0)+1.4}]}:{}),
     ...(duel?{duel:true,defenseSpot:state.trace?{x:defender.x,y:defender.y}:null,
       frameSubjects:[{x:attacker.x,y:attacker.y,z:0},{x:attacker.x,y:attacker.y,z:23},{x:defender.x,y:defender.y,z:0},{x:defender.x,y:defender.y,z:23},...((ball||art.balls[0])?[{x:(ball||art.balls[0]).x,y:(ball||art.balls[0]).y,z:((ball||art.balls[0]).height||0)+1.4}]:[])]}:{})};

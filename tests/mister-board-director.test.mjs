@@ -170,3 +170,43 @@ test('explicit same-kit duels work and distant unrelated exercises are not paire
  distant.steps[0].cue='Due stazioni';distant.steps[0].actions[1].to={x:540,y:510};
  assert.equal(play(distant).at(0,.5).lens.duel,undefined);
 });
+
+test('two distant coordination lanes keep one demonstrator large, through holds and return',()=>{
+ const items=[{...player,x:187,y:250},{...player,id:'b',kind:'blue',num:1,x:453,y:250}];
+ for(const [lane,x] of [['a',210],['b',430]])for(let i=0;i<4;i++)items.push({id:lane+'p'+i,kind:'pole',x,y:405+i*32,scale:.58});
+ const move=(k,who,to,extra={})=>({k,who,to,...extra});
+ const steps=[
+  {actions:[move('run','a',{x:210,y:377}),move('run','b',{x:430,y:377})]},
+  {actions:['a','b'].map((who,i)=>move('backwardSlalom',who,{x:210+220*i,y:549},{stations:Array.from({length:4},(_,j)=>who+'p'+j)}))},
+  {seconds:.55,actions:[]},
+  {actions:['a','b'].map((who,i)=>move('run',who,{x:210+220*i,y:250}))}
+ ];
+ const d={items,steps},copy=structuredClone(d),{at,plan}=play(d);
+ for(const id of ['a','b']){
+  let yaw;
+  for(const f of plan.frames)for(const t of [0,.25,.5,.75,1]){
+    const art=at(f.index,t,cameraState(),id==='b'?'b':'');
+    const chosen=art.people.find(p=>p.id===id);
+    assert.equal(art.lens.who,id);
+    assert.ok(art.lens.span<=43&&art.lens.height<=58);
+    assert.ok(Math.hypot(art.lens.x-chosen.x,art.lens.y-chosen.y)<4);
+    if(yaw===undefined)yaw=art.lens.yaw;
+    else near(art.lens.yaw,yaw);
+  }
+ }
+ assert.deepEqual(d,copy);
+});
+
+test('lateral hurdle circuit uses short real clearance while keeping its established exit',()=>{
+ const a={...player,x:187,y:250};
+ const bars=Array.from({length:4},(_,i)=>({id:'h'+i,kind:'hurdle',x:210,y:262+i*26,scale:.54}));
+ const action={k:'hurdleShuffle',who:'a',stations:bars.map(b=>b.id),to:bars.at(-1)};
+ const {plan}=play({items:[a,...bars],steps:[{actions:[action]}]});
+ const line=plan.frames[0].paths.get(action);
+ for(const [start,end] of line.shuffleSpans){
+  const first=line.at(start),last=line.at(end);
+  assert.ok(Math.hypot(first.x-last.x,first.y-last.y)<17,'not a 44-unit lateral jump');
+  assert.ok(Math.abs((first.x+last.x)/2-210)<.01);
+ }
+ near(line.b.x,232);near(line.b.y,354);
+});

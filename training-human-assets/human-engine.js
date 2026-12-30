@@ -812,6 +812,15 @@ function landingPose(group,bones,l,w){
  if(w<.001)return;
  const load=l.load||0,air=l.flight||0;
  group.position.y-=w*(.025+.14*load);
+ // Directional trunk balance and separate arm swings for single-foot
+ // bounds, instead of a symmetrical pose repeated in every circle.
+ if(l.lateral){
+   bones.middle.rotateZ(-l.lateral*.085*air*w);
+   bones.middle.rotateX(.095*load*w);
+ }else{
+   bones.middle.rotateZ((l.boundSide||0)*.10*air*w);
+   bones.middle.rotateX((.07+.10*load)*w);
+ }
  group.updateMatrixWorld(true);
  for(const leg of ['left','right']){
    const side=leg==='left'?1:-1, supporting=l.support===leg;
@@ -831,7 +840,10 @@ function landingPose(group,bones,l,w){
    if(supporting){local.x=group.position.x;local.y=.09;local.z=group.position.z;}
    const pole=group.localToWorld(new THREE.Vector3(side*.14,.83,.68));
    plantFoot(bones,leg,local,w,pole);
-   skipArm(group,bones,leg,air*.78+.32*load,w);
+   const leadSide=l.foot==='left'?1:-1;
+   const arm=l.lateral?air*.65+side*l.lateral*.18*air+.23*load
+      :air*.42-side*leadSide*.54*air+.24*load;
+   skipArm(group,bones,leg,arm,w);
  }
  group.updateMatrixWorld(true);
 }
