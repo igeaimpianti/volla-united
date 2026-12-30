@@ -35,9 +35,39 @@ function stridePlan(line,kind){
  const result={contacts,targets};
  anchors.set(line,result);return result;
 }
+// Imported running/dribbling clips contain distinct natural knee and arm
+// timing. Use the actual distance clock to keep the support foot in place,
+// rather than replacing these clips with the high-knee coordination pose.
+export function runFootContacts(p,v){
+ const track=v?.track,cycles=v?.cycles,progress=track?.cycleProgress;
+ if(!track||!cycles||!progress||cycles.length!==progress.length||cycles.length<2)return null;
+ const cycle=p.cycles+.2;
+ if(!Number.isFinite(cycle))return null;
+ const feet={};
+ for(const [name,sign,offset] of [['left',1,0],['right',-1,.5]]){
+   const centre=Math.round(cycle-offset)+offset;
+   const delta=cycle-centre;
+   if(abs(delta)>=.15)continue;
+   const target=centre-.2;
+   if(target<cycles[0]||target>cycles.at(-1))continue;
+   let lo=0,hi=cycles.length-1;
+   while(hi-lo>1){const m=(lo+hi)>>1;if(cycles[m]<target)lo=m;else hi=m;}
+   const q=mix(progress[lo],progress[hi],clamp((target-cycles[lo])/Math.max(1e-8,cycles[hi]-cycles[lo])));
+   const step=track.at(q),u=track.at(max(0,q-2.6/track.length)),w=track.at(min(1,q+2.6/track.length));
+   const dx=w.x-u.x,dy=w.y-u.y,len=Math.hypot(dx,dy)||1;
+   const width=v.a.k==='slalom'||v.a.k==='weaveBall'?1.32:1.05;
+   feet[name]={x:step.x+sign*width*dy/len,y:step.y-sign*width*dx/len,
+     weight:1-ease((abs(delta)-.075)/.075),contactCycle:target};
+ }
+ return Object.keys(feet).length?feet:null;
+}
 function attachMotion(p,v,t){
  if(!v?.moving||p.landing||p.backSteps||p.ringSteps||p.overRun||p.guard||p.skipMode==='side'||v.a.controlSide)return;
  const {track,a}=v;
+ if(['run','slalom','carry','weaveBall'].includes(a.k)&&track.length>1){
+   const feet=runFootContacts(p,v);
+   if(feet)p.runningContacts=feet;
+ }
  if(!['run','slalom','hops','skip','skipFront'].includes(a.k)||track.length<1||track.bars&&!p.jump)return;
  const q=clamp((p.distance-v.phase)/track.length);
  const {contacts,targets}=stridePlan(track,a.k);
@@ -94,9 +124,9 @@ export function markDuelFrames(frames,items){
 }
 export function directReplay(art,frame,t,state,focus=''){
  const mode=views[state.index]||'regia';
- if(mode==='zone')return art;
  const people=art.people,byId=id=>people.find(p=>p.id===id);
  for(const p of people)attachMotion(p,frame.visual.get(p.id),t);
+ if(mode==='zone')return art;
  const kicked=[...frame.kicks.entries()].find(([,a])=>a.k==='pass'||a.k==='shot')||[...frame.kicks.entries()][0];
  const action=kicked?.[1],ball=art.balls.find(b=>b.id===kicked?.[0]);
  const chosen=byId(focus);

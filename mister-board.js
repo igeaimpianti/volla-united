@@ -1,4 +1,4 @@
-import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,drawDirectorCaption} from './mister-board-director.js?v=3';
+import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,drawDirectorCaption} from './mister-board-director.js?v=4';
 import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=7';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=15';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=13';
@@ -520,6 +520,9 @@ function keeperArea(p, items, layout){
 function stepCycles(track,action,duration,initial){
   const phases=[initial];
   if(!track)return phases;
+  // Record the matching path distance, so a stance can be locked to a
+  // footballer's actual footfall without replacing the natural running clip.
+  track.cycleProgress=[0];
   let prev=0;
   for(let i=1;i<=32;i++){
     const at=travelAt(i/32,track),metres=(at-prev)*track.length*.083;
@@ -527,8 +530,9 @@ function stepCycles(track,action,duration,initial){
     const stride=track.backwards?1.55:track.skipMode?1.43:action.k==='weaveBall'&&track.slalomStep
       ? 2*track.slalomStep*.083
       :dribbles(action.k)?1.65+1.05*smoothMotion((pace-2)/4):action.k==='slalom'&&track.slalomStep
-      ?2*track.slalomStep*.083:2.25+1.03*smoothMotion((pace-3)/4);
+      ?2*track.slalomStep*.083:action.k==='run'?1.5+1.55*smoothMotion((pace-1.6)/5.2):2.25+1.03*smoothMotion((pace-3)/4);
     phases.push(phases[i-1]+metres/stride);
+    track.cycleProgress.push(at);
     prev=at;
   }
   return phases;
@@ -679,7 +683,7 @@ export function humanPlayer(o,p,f,t,all){
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
-    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
+    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),naturalRun:!!a&&['run','slalom','carry','weaveBall'].includes(a.k)&&!a.controlSide&&!track?.skipMode,tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
 }
 
 export function compile(d) {
@@ -2092,7 +2096,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=25');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=26');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';

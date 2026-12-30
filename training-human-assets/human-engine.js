@@ -913,10 +913,10 @@ function makeModel(assets,team,number){
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
      const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=p.skipMode||p.landing||p.backSteps?0:smooth(.05,4.35,speed);
+   const speed=p.speed||0,stride=p.skipMode||p.landing||p.backSteps?0:smooth(.05,p.naturalRun?1.8:4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
    const phase=((p.cycles??0)+.2)%1;
-   const mix=p.tightCarry?.46+.38*smooth(1.8,5.1,speed):p.carry?.66+.34*smooth(1.7,5.25,speed):smooth(3.1,6.35,speed);
+   const mix=p.tightCarry?.46+.38*smooth(1.8,5.1,speed):p.carry?.66+.34*smooth(1.7,5.25,speed):p.naturalRun?smooth(2.2,5.1,speed):smooth(3.1,6.35,speed);
    drive.enabled=jog.enabled=true;
    drive.time=phase*assets.motion[run].clip.duration;
    jog.time=phase*assets.motion.jog.clip.duration;
@@ -1020,7 +1020,23 @@ function makeModel(assets,team,number){
      head.quaternion.copy(head.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
      head.updateMatrixWorld(true);
    }
-   if(p.stride3D)baseHip=applyStride(bones,p);
+   // Natural running and short directional steps use the sampled football
+   // locomotion pose. The former full-body procedural solution raised knees
+   // like a coordination skip. Constrain only the low, planted shoe.
+   if(p.runningContacts&&stride>0){
+     for(const side of ['left','right']){
+       const contact=p.runningContacts[side];if(!contact)continue;
+       const ankle=anchor(side);
+       const weight=contact.weight*(1-overlay)*stride*(1-smooth(.11,.19,ankle.y));
+       if(weight<.001)continue;
+       const target=point(contact.x,contact.y,1.1);
+       const horizontal=target.clone().sub(ankle);horizontal.y=0;
+       horizontal.clampLength(0,.27);
+       target.copy(ankle).add(horizontal);target.y=.092;
+       plantFoot(bones,side,target,weight);
+     }
+   }
+   if(p.stride3D&&['skip','skipFront','hops'].includes(p.stride3D.kind))baseHip=applyStride(bones,p);
    return {bones,group};
  }
  return {group,pose,bones,dispose(){mixer.stopAllAction();for(const m of owned)m.dispose();}};
