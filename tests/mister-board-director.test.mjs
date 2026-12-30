@@ -128,3 +128,44 @@ for(const type of ['action','ground','volley','bounce','header']){
     assert.deepEqual(d,initial);
   });
 }
+
+
+test('duel camera retains both players through dribble, stationary chase and shot',()=>{
+ const defender={id:'d',kind:'blue',num:6,x:285,y:575},ball={id:'b',kind:'ball',x:210,y:629};
+ const d={items:[player,defender,ball],steps:[
+  {seconds:2,actions:[{k:'carry',who:'a',ballId:'b',to:{x:235,y:580}},{k:'run',who:'d',to:{x:270,y:581}}]},
+  {seconds:2,actions:[{k:'carry',who:'a',ballId:'b',to:{x:210,y:485}}]},
+  {seconds:1,actions:[{k:'shot',who:'a',ballId:'b',to:{x:220,y:426}}]}
+ ]}; const original=structuredClone(d),{at,plan}=play(d);
+ for(const f of plan.frames)for(const t of [0,.17,.5,.83,1]){
+  const art=at(f.index,t),lens=art.lens;
+  assert.equal(lens.duel,true);assert.equal(lens.who,'a');
+  const defender=art.people.find(p=>p.id==='d');
+  near(lens.defenseSpot.x,defender.x);near(lens.defenseSpot.y,defender.y);
+  assert.equal(lens.frameSubjects.length,5);
+  assert.ok(lens.frameSubjects.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z)));
+  assert.deepEqual(at(f.index,t,{...cameraState(),trace:false}).lens.defenseSpot,null);
+  assert.deepEqual(art.balls,at(f.index,t,{...cameraState(),index:4}).balls);
+ }
+ assert.deepEqual(original,d);
+});
+
+test('a defensive stop keeps both opponents and does not affect the other exercises',()=>{
+ const defender={id:'d',kind:'blue',num:6,x:290,y:580},ball={id:'b',kind:'ball',x:210,y:629};
+ const d={items:[player,defender,ball],steps:[
+   {seconds:2,actions:[{k:'carry',who:'a',ballId:'b',to:{x:230,y:580}},{k:'run',who:'d',to:{x:265,y:580}}]},
+   {seconds:.55,actions:[{k:'pass',duelStop:true,who:'a',target:'d',ballId:'b',to:{x:265,y:580}}]},
+   {seconds:1,actions:[{k:'run',who:'d',to:{x:340,y:500}}]}
+ ]};
+ const {at}=play(d);
+ assert.ok(at(1,.5).lens.duel);assert.equal(at(2,.5).lens.duel,undefined);
+});
+
+test('explicit same-kit duels work and distant unrelated exercises are not paired',()=>{
+ const defender={id:'d',kind:'red',num:6,x:285,y:575},ball={id:'b',kind:'ball',x:210,y:629};
+ const d={items:[player,defender,ball],steps:[{cue:'uno contro uno: chiude in pressione',seconds:2,actions:[{k:'carry',who:'a',ballId:'b',to:{x:235,y:580}},{k:'run',who:'d',to:{x:270,y:581}}]}]};
+ assert.ok(play(d).at(0,.5).lens.duel);
+ const distant=structuredClone(d);distant.items[1].kind='blue';distant.items[1].x=540;
+ distant.steps[0].cue='Due stazioni';distant.steps[0].actions[1].to={x:540,y:510};
+ assert.equal(play(distant).at(0,.5).lens.duel,undefined);
+});

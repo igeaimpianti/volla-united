@@ -54,6 +54,44 @@ function attachMotion(p,v,t){
  if(weight<.001)return;
  p.stride3D={q,step,contacts,targets,track,weight,kind:a.k};
 }
+// Identify the attacking and defending actor from the compiled phases, not from
+// their shirt numbers or their screen position. This is derived render state;
+// a saved exercise, including an older generated 1v1, stays untouched.
+export function markDuelFrames(frames,items){
+ const roles=new Map(items.map(p=>[p.id,p.kind]));
+ const outfield=id=>['red','blue','green','yellow','white','purple','orange'].includes(roles.get(id));
+ let current=null;
+ for(const f of frames){
+   const actions=f.s.actions||[];
+   const stop=actions.find(a=>a.duelStop&&a.target&&a.who!==a.target);
+   const carrier=actions.find(a=>['carry','weaveBall'].includes(a.k));
+   let pair=null;
+   if(stop&&outfield(stop.who)&&outfield(stop.target))pair={attacker:stop.who,defender:stop.target};
+   else if(carrier){
+     const cue=String(f.s.cue||'');
+     const explicit=/duello|pressione|supera|1\s*(?:vs?|contro)\s*1/i.test(cue);
+     const opponents=actions.filter(a=>a.k==='run'&&a.who!==carrier.who&&outfield(a.who)&&(explicit||roles.get(a.who)!==roles.get(carrier.who)));
+     if(opponents.length===1){
+       const other=opponents[0],a=f.paths.get(carrier),d=f.paths.get(other);
+       const near=a&&d&&Array.from({length:11},(_,i)=>i/10).some(t=>{
+         const p=a.at(t),q=d.at(t);return Math.hypot(p.x-q.x,p.y-q.y)<72;
+       });
+       if(near||explicit)
+         pair={attacker:carrier.who,defender:other.who};
+     }
+     else if(current?.attacker===carrier.who&&opponents.length===0)pair=current;
+   }else if(current&&actions.some(a=>a.k==='shot'&&a.who===current.attacker)){
+     pair=current;
+   }
+   if(pair){
+     const prior=current?.attacker===pair.attacker&&current?.defender===pair.defender?current:null;
+     const a=f.before.get(pair.attacker),d=f.before.get(pair.defender);
+     pair={...pair,axis:prior?.axis??(a&&d?angle(a,d):0)};
+     f.duelPair=pair;current=stop||actions.some(a=>a.k==='shot')?null:pair;
+   }
+   else current=null;
+ }
+}
 export function directReplay(art,frame,t,state,focus=''){
  const mode=views[state.index]||'regia';
  if(mode==='zone')return art;
@@ -62,7 +100,10 @@ export function directReplay(art,frame,t,state,focus=''){
  const kicked=[...frame.kicks.entries()].find(([,a])=>a.k==='pass'||a.k==='shot')||[...frame.kicks.entries()][0];
  const action=kicked?.[1],ball=art.balls.find(b=>b.id===kicked?.[0]);
  const chosen=byId(focus);
- const runner=chosen||byId(action?.who)||byId(frame.s.actions.find(a=>frame.visual.get(a.who)?.moving)?.who)
+ const pair=mode==='regia'&&frame.duelPair;
+ const attacker=pair&&byId(pair.attacker),defender=pair&&byId(pair.defender);
+ const duel=!!(attacker&&defender);
+ const runner=(duel?attacker:null)||chosen||byId(action?.who)||byId(frame.s.actions.find(a=>frame.visual.get(a.who)?.moving)?.who)
    ||byId(art.event?.who)||people.find(p=>p.team!=='coach')||people[0];
  const subject=runner||ball||art.balls[0];
  if(!subject)return art;
@@ -73,14 +114,32 @@ export function directReplay(art,frame,t,state,focus=''){
  let yaw=base-PI/2-.88+.26*ease(t),elevation=.33,height=53,span=32;
  if(v?.a?.k==='skip'||v?.a?.k==='hops'){
    yaw=base-PI/2-(v.a.k==='skip'?.83:1.75)+.24*ease(t);
-   elevation=v.a.k==='hops'&&!line.bars?.5:.355;height=58;span=38;
+   elevation=v.a.k==='hops'&&!line.bars?.5:v.a.k==='skip'?.43:.355;height=58;span=38;
  }else if(v?.a?.k==='slalom'||v?.a?.k==='weaveBall'){
    // Move the lens along the centre of the lane instead of swivelling at every marker.
    const q=clamp((subject.distance-v.phase)/line.length);
    const p=line.at(max(0,q-.08)),r=line.at(min(1,q+.08));
-   x=.62*x+.19*(p.x+r.x);y=.62*y+.19*(p.y+r.y);elevation=.41;height=63;span=45;
+   x=.62*x+.19*(p.x+r.x);y=.62*y+.19*(p.y+r.y);elevation=v.a.k==='weaveBall'?.34:.41;height=63;span=45;
  }
- if(exchange&&mode==='regia'){
+ if(duel){
+   // A duel is a two-player shot, even when the defender is stationary,
+   // possession changes or the attacker finishes. Shoot diagonally across
+   // the play and frame both bodies and the live ball at every time.
+   const gap=Math.hypot(attacker.x-defender.x,attacker.y-defender.y);
+   const b=ball||art.balls[0];
+   const xs=[attacker.x,defender.x],ys=[attacker.y,defender.y];
+   if(b){xs.push(b.x);ys.push(b.y);}
+   x=(min(...xs)+max(...xs))/2;y=(min(...ys)+max(...ys))/2;
+   const axis=pair.axis??angle(attacker,defender);
+   const liveAxis=angle(attacker,defender);
+   const swing=.5*atan2(sin(2*(liveAxis-axis)),cos(2*(liveAxis-axis)));
+   // Stay on the same side of the duel; a gentle orbit avoids hiding a
+   // defender behind the attacker without a sudden 180-degree reversal.
+   yaw=axis+Math.sin(2*swing)*.24-.12;
+   elevation=.34+.14*abs(sin(liveAxis-yaw))+.08*ease((gap-30)/90);
+   span=max(38,gap*.78+21,Math.hypot(max(...xs)-min(...xs),max(...ys)-min(...ys))*.8+23);
+   height=max(49,span*.72);
+ }else if(exchange&&mode==='regia'){
    // Stay close through contact, widen during flight and settle on reception.
    // Follow the measured ball, including a curved pass or an airborne service.
    const dest=byId(action.target)||line?.b||ball;
@@ -117,7 +176,37 @@ export function directReplay(art,frame,t,state,focus=''){
    const n=min(38,Math.ceil((stop-u)*line.length/3));
    for(let j=0;j<n;j++)trail.push([line.at(mix(u,stop,j/n)),line.at(mix(u,stop,(j+.72)/n))]);
  }
- art.lens={mode:'pro',who:subject.id,x,y,yaw:yaw+(state.orbit||0),elevation,
-    span:span*zoom,height:height*zoom,spot:state.trace&&runner?{x:runner.x,y:runner.y}:null,trail};
+ const caption=duel?(action?.duelStop?'Recupero del pallone':action?.k==='shot'?'Conclusione dopo il duello':'Duello · Attaccante e difensore'):
+   ({skip:'Scaletta coordinativa',skipFront:'Skip frontale',skipSide:'Skip laterale',hops:line?.bars?'Salto degli ostacoli':'Cerchi coordinativi',
+    slalom:'Slalom tra gli attrezzi',backwardSlalom:'Slalom all’indietro',weaveBall:'Slalom con pallone',carry:'Conduzione palla',run:'Corsa e accelerazione',
+    hurdleShuffle:'Spostamenti sugli ostacoli',pass:'Passaggio e ricezione',shot:'Tiro in porta'}[action?.k||v?.a?.k]||'Esecuzione dell’esercizio');
+ art.lens={mode:'pro',caption,phase:frame.index+1,who:subject.id,x,y,yaw:yaw+(state.orbit||0),elevation,
+    span:span*zoom,height:height*zoom,spot:state.trace&&runner?{x:runner.x,y:runner.y}:null,trail,
+    ...(duel?{duel:true,defenseSpot:state.trace?{x:defender.x,y:defender.y}:null,
+      frameSubjects:[{x:attacker.x,y:attacker.y,z:0},{x:attacker.x,y:attacker.y,z:23},{x:defender.x,y:defender.y,z:0},{x:defender.x,y:defender.y,z:23},...((ball||art.balls[0])?[{x:(ball||art.balls[0]).x,y:(ball||art.balls[0]).y,z:((ball||art.balls[0]).height||0)+1.4}]:[])]}:{})};
  return art;
+}
+
+
+// A small, readable phase marker; it belongs to the replay, not the editor.
+export function drawDirectorCaption(ctx,lens){
+ if(lens?.mode!=='pro'||!lens.caption)return;
+ const canvas=ctx.canvas,w=canvas.width,h=canvas.height;
+ const d=Math.max(1,Math.min(3,w/420)),pad=12*d;
+ ctx.save();
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.textAlign='left';ctx.textBaseline='middle';
+ ctx.font='800 '+(10*d)+'px system-ui, sans-serif';
+ const phase='FASE '+lens.phase+'  •  REGIA 3D';
+ const phaseWidth=ctx.measureText(phase).width;
+ ctx.font='700 '+(14*d)+'px system-ui, sans-serif';
+ const width=Math.min(w-pad*2,Math.max(phaseWidth,ctx.measureText(lens.caption).width)+pad*2);
+ const height=47*d;
+ ctx.fillStyle='rgba(12,21,17,.86)';
+ ctx.beginPath();ctx.roundRect(pad,pad,width,height,7*d);ctx.fill();
+ ctx.fillStyle='#ffda65';ctx.font='800 '+(10*d)+'px system-ui, sans-serif';
+ ctx.fillText(phase,pad*1.65,pad+12*d,width-pad);
+ ctx.fillStyle='#fff';ctx.font='700 '+(14*d)+'px system-ui, sans-serif';
+ ctx.fillText(lens.caption,pad*1.65,pad+31*d,width-pad);
+ ctx.restore();
 }

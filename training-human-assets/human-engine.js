@@ -1,6 +1,6 @@
 // Body adaptation, atlas and stride helpers adapted from andrewRowlinson/soccerviewer (MIT).
 import * as THREE from './three-local.js?v=169';
-import {createVenue} from './venue.js?v=1';
+import {createVenue} from './venue.js?v=2';
 import {jersey,relaxHands} from './kit.js?v=1';
 import {applyStride} from './stride.js?v=1';
 const { GLTFLoader, clone } = THREE;
@@ -523,7 +523,23 @@ function cameraFor(box,w,h,lens=null){
  const camera=lens?new THREE.PerspectiveCamera(fov,aspect,.1,800):new THREE.OrthographicCamera(-x,x,y,-y,.01,800);
  const direction=new THREE.Vector3(-Math.sin(yaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(yaw)*Math.cos(elevation));
  camera.position.copy(focus).addScaledVector(direction,distance);camera.lookAt(focus);camera.updateMatrixWorld();
- camera.userData={midX,midY,yaw,units,aspect};
+ // Fit the measured participants and ball in projected screen space, including
+ // their feet and heads, not just the centre of one athlete. Works on tall phones.
+ let fittedUnits=units;
+ if(lens?.duel&&lens.frameSubjects?.length){
+   for(let i=0;i<9;i++){
+     let edge=0;
+     for(const p of lens.frameSubjects){
+       const q=point(p.x,p.y,p.z).project(camera);
+       edge=Math.max(edge,Math.abs(q.x)/.79,Math.abs(q.y)/.76,q.z>=1?1.8:0);
+     }
+     if(edge<=1)break;
+     const factor=Math.min(1.7,Math.max(1.08,edge*1.04));
+     fittedUnits*=factor;
+     camera.position.copy(focus).addScaledVector(direction,distance*fittedUnits/units);camera.lookAt(focus);camera.updateMatrixWorld();
+   }
+ }
+ camera.userData={midX,midY,yaw,units:fittedUnits,aspect};
  return camera;
 }
 function visible(p,camera,pad=35){
@@ -860,6 +876,8 @@ function makeModel(assets,team,number){
      o.geometry=matchFit(o.geometry);
      const m=o.material.clone();m.color.set('#ffffff');m.map=kitTexture(colors[team]||colors.red,keeperColor(team,colors),team==='keeper'?'#43a861':'#181d29','#af836e',number,null,team==='red',team!=='coach');
      m.roughness=.86;owned.push(m);o.material=m;
+   }else if(name==='skin'||name==='face'){
+     const m=o.material.clone();m.roughness=.91;m.metalness=0;owned.push(m);o.material=m;
    }else if(name==='glove')o.visible=team==='keeper';
    else if(/hair|brows|lashes/.test(name)){
      const m=o.material.clone();m.alphaTest=name==='hair'?.25:.47;m.transparent=false;m.depthWrite=true;m.side=THREE.DoubleSide;owned.push(m);o.material=m;
@@ -898,7 +916,7 @@ function makeModel(assets,team,number){
    const speed=p.speed||0,stride=p.skipMode||p.landing||p.backSteps?0:smooth(.05,4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
    const phase=((p.cycles??0)+.2)%1;
-   const mix=p.carry?1:smooth(3.1,6.35,speed);
+   const mix=p.carry?.66+.34*smooth(1.7,5.25,speed):smooth(3.1,6.35,speed);
    drive.enabled=jog.enabled=true;
    drive.time=phase*assets.motion[run].clip.duration;
    jog.time=phase*assets.motion.jog.clip.duration;
@@ -920,11 +938,16 @@ function makeModel(assets,team,number){
    // Use local rotations relative to each sampled pose, never accumulate on seek.
    const rest=(1-stride)*(1-overlay);
    // Subtle shoulder follow-through on runs, keeping the sampled leg motion.
-   const runWeight=stride*(1-overlay)*(p.carry?.4:1);
+   const runWeight=stride*(1-overlay)*(p.carry?.58:1);
    if(runWeight){
      const split=bones.left_thigh.rotation.x-bones.right_thigh.rotation.x;
      bones.middle.rotateY(.042*Math.tanh(split)*runWeight);
-     bones.middle.rotateX(.036*runWeight);
+     bones.middle.rotateX((p.carry?.065:.036)*runWeight);
+     if(p.carry){
+       // Small protective posture on the turn; keep the arms coupled with
+       // the original running clip, rather than a rigid sprint silhouette.
+       for(const side of ['left','right'])bones[side+'_shoulder'].rotateY((side==='left'?1:-1)*.07*runWeight);
+     }
    }
    const breath=Math.sin((p.clock||0)*2.65+number*2.7);
    bones.middle.rotateX(rest*(.049+.012*breath));
@@ -991,7 +1014,7 @@ function makeModel(assets,team,number){
      const head=bones.head,world=head.getWorldQuaternion(new THREE.Quaternion());
      const up=new THREE.Vector3(0,1,0);
      const level=new THREE.Quaternion().setFromAxisAngle(up,group.rotation.y)
-       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.34));
+       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.34+(p.carry?.095:0)));
      world.slerp(level,(p.backSteps?.85:p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
      world.premultiply(new THREE.Quaternion().setFromAxisAngle(up,-gaze));
      head.quaternion.copy(head.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
@@ -1202,3 +1225,4 @@ export async function createHumanEngine(base,{gzip=false}={}){
  }
  return {draw,project,pick,impact,dispose};
 }
+

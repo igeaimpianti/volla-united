@@ -1,4 +1,4 @@
-import {cameraNames,cameraState,nextCamera,directReplay} from './mister-board-director.js?v=1';
+import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,drawDirectorCaption} from './mister-board-director.js?v=2';
 import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=6';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=15';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=13';
@@ -815,6 +815,7 @@ export function compile(d) {
     clock = f.end;
   }
   stitchActors(frames,d.items,d.lines);
+  markDuelFrames(frames,d.items);
   return {
     frames,
     duration: clock,
@@ -2047,7 +2048,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=23');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=24');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
@@ -2127,7 +2128,7 @@ export function openBoard(host, db, profile, mark) {
     try{
       ctx.clearRect(0,0,surface.width,surface.height);
       humanEngine.draw({width:surface.width,height:surface.height,box,layout:source.lines,gear,...play},ctx);
-      if(play.lens?.mode==='pro')return play;
+      if(play.lens?.mode==='pro'){drawDirectorCaption(ctx,play.lens);return play;}
       const dpr=surface.width/(surface.clientWidth||surface.width);
       if(grid&&!playing&&!saved){
         ctx.fillStyle='#ffffff6b';
@@ -3188,6 +3189,7 @@ export function openBoard(host, db, profile, mark) {
       try{
         humanEngine.draw({width:ctx.canvas.width,height:ctx.canvas.height,box:state.box,layout:source.lines,gear,...art},ctx);
         if(view==='action'||view==='zone')practiceLabels(ctx,source,models,art.balls);
+        if(view==='pro')drawDirectorCaption(ctx,art.lens);
       }catch{humanEngine.dispose();humanEngine=null;humanState='fallback';return drawSavedPreview();}
     }else{
     const landscape=view!=='zone'||wide,rotation=landscape?Math.PI/2:0;

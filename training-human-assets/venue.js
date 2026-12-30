@@ -141,6 +141,9 @@ export function createVenue(world){
    const arc=new T.Mesh(new T.RingGeometry(.526,.556,56,1,i*PI+.17,PI-.34).rotateX(-PI/2),ink);
    ring.add(arc);
  }
+ const opponentRing=new T.Group();guide.add(opponentRing);
+ const defenseInk=new T.MeshBasicMaterial({color:'#86d9ff',toneMapped:false});
+ for(let i=0;i<2;i++)opponentRing.add(new T.Mesh(new T.RingGeometry(.526,.556,56,1,i*PI+.17,PI-.34).rotateX(-PI/2),defenseInk));
  const trail=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-PI/2),ink,38);
  trail.frustumCulled=false;guide.add(trail);
  function update(lens){
@@ -148,6 +151,8 @@ export function createVenue(world){
    if(!group.visible)return;
    ring.visible=!!lens.spot;
    if(lens.spot)ring.position.set(lens.spot.x*unit,.026,lens.spot.y*unit);
+   opponentRing.visible=!!lens.defenseSpot;
+   if(lens.defenseSpot)opponentRing.position.set(lens.defenseSpot.x*unit,.026,lens.defenseSpot.y*unit);
    const m=new T.Matrix4(),q=new T.Quaternion(),up=V(0,1,0),pos=V(),scale=V();
    trail.count=lens.trail.length;
    lens.trail.forEach(([a,b],i)=>{
@@ -166,3 +171,4 @@ export function createVenue(world){
  }
  return {update,dispose};
 }
+
