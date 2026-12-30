@@ -2,7 +2,7 @@
 import * as THREE from './three-local.js?v=169';
 import {createVenue} from './venue.js?v=2';
 import {jersey,relaxHands} from './kit.js?v=1';
-import {applyStride} from './stride.js?v=1';
+import {applyStride} from './stride.js?v=2';
 const { GLTFLoader, clone } = THREE;
 export function adoptBody(clipsGlb, sculptGlb, dlog) {
   sculptGlb.scene.updateMatrixWorld(true);
@@ -916,7 +916,7 @@ function makeModel(assets,team,number){
    const speed=p.speed||0,stride=p.skipMode||p.landing||p.backSteps?0:smooth(.05,4.35,speed);
    // Both locomotion clips share the same distance clock through a pace change.
    const phase=((p.cycles??0)+.2)%1;
-   const mix=p.carry?.66+.34*smooth(1.7,5.25,speed):smooth(3.1,6.35,speed);
+   const mix=p.tightCarry?.46+.38*smooth(1.8,5.1,speed):p.carry?.66+.34*smooth(1.7,5.25,speed):smooth(3.1,6.35,speed);
    drive.enabled=jog.enabled=true;
    drive.time=phase*assets.motion[run].clip.duration;
    jog.time=phase*assets.motion.jog.clip.duration;

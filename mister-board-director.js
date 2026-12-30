@@ -24,7 +24,7 @@ function stridePlan(line,kind){
  // Plant in the actual cells (also for rotated/scaled ladders). Long
  // approaches get intermediate steps instead of stretching a leg.
  const knots=ladder||rings?[...new Set(line.beats||[0,1])]:[0,1];
- const stride=ladder?10:rings?13:kind==='skipFront'?7.3:kind==='run'?18.8:15;
+ const stride=ladder?10:rings?13:kind==='skipFront'?7.3:kind==='run'?18.8:kind==='slalom'?(line.slalomStep||10):15;
  const contacts=[0],targets=new Set();
  for(let i=1;i<knots.length;i++){
    const a=knots[i-1],b=knots[i],span=(b-a)*line.length;

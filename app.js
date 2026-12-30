@@ -1033,7 +1033,7 @@ if(page==='gestioneallenamento'&&vuIgeaBoard()){
 }
 if(page==='lavagna'&&vuIgeaBoard()){
  c.textContent='Apertura campo…';
- import('./mister-board.js?v=65').then(({openBoard})=>{
+ import('./mister-board.js?v=66').then(({openBoard})=>{
   if(c.isConnected&&page==='lavagna'&&vuIgeaBoard())openBoard(c,sb,me,value=>{if(c.isConnected)vuFormDirty=value});
  }).catch(()=>{if(c.isConnected)c.textContent='Impossibile aprire il campo. Ricarica la pagina.'});
 }

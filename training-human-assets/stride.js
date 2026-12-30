@@ -67,17 +67,17 @@ function gaitFoot(n,s,plan,burst,short){
 
 function gait(p){
  const plan=p.stride3D,n=plan.step,sprint=step(3,6.65,p.speed);
- const ladder=p.skipMode?1:0,circles=plan.kind==='hops'?1:0;
+ const ladder=p.skipMode?1:0,circles=plan.kind==='hops'?1:0,tight=plan.kind==='slalom'?1:0;
  const yaw=PI/2-p.facing,turn=p.bank/.22,amp=cos(PI*n),wave=cos(PI*(n+.415));
- const feet=[1,-1].map(s=>gaitFoot(n,s,plan,sprint,ladder));
- const hip=V(p.x*unit,.941-.028*cos(2*PI*(n-.018))-.055*turn**2+.009*sprint,p.y*unit);
+ const feet=[1,-1].map(s=>gaitFoot(n,s,plan,sprint*(1-.45*tight),Math.max(ladder,tight*.8)));
+ const hip=V(p.x*unit,.941-.028*cos(2*PI*(n-.018))-.055*turn**2+.009*sprint-.025*tight,p.y*unit);
  hip.addScaledVector(side(yaw),amp*(.025-.016*sprint));
  const bank=p.bank;
- const lean=.157+.094*sprint+.061*turn**2+.018*cos(PI*n*2+.36);
+ const lean=.157+.094*sprint+.061*turn**2+.018*cos(PI*n*2+.36)+.045*tight;
  const arms=[1,-1].map(s=>{
    const swing=wave*s*(ladder&&p.oppositeArms===false?-1:1);
    return {angle:.17+(.56+.29*sprint)*swing,fold:1.34+.196*sprint-.138*swing,
-     spread:.183+.12*abs(turn)+.046*swing,inside:.14-.068*swing};
+     spread:.183+.12*abs(turn)+.046*swing+.07*tight,inside:.14-.068*swing};
  });
  return {feet,hip,yaw,bank,lean,arms,gaze:yaw-.42*bank-.2*(p.look||0),down:.232+.148*ladder+.151*circles-.083*sprint,
   twist:.135*wave,roll:.034*amp,waist:-.077*wave};
@@ -172,3 +172,4 @@ export function applyStride(bones,player){
  bones.body.updateMatrixWorld(true);
  return base;
 }
+

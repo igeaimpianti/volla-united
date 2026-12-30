@@ -1,5 +1,5 @@
-import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,drawDirectorCaption} from './mister-board-director.js?v=2';
-import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=6';
+import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,drawDirectorCaption} from './mister-board-director.js?v=3';
+import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=7';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=15';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=13';
 import { stageBox } from './mister-board-stage3d.js?v=1';
@@ -345,7 +345,7 @@ function exerciseRoute(action, start, objects) {
     return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
   };
   const shift = (o, v, n) => ({ x: o.x + v.x * n, y: o.y + v.y * n });
-  let slalomAxis, shuffleFacing, shuffleSpans,clearBars=false;
+  let slalomAxis,slalomSpacing,slalomStep, shuffleFacing, shuffleSpans,clearBars=false;
   const landingFoot=action.k==='hops'&&stations.length===1&&stations[0].kind==='ring'&&
     ['left','right'].includes(action.landingFoot)?action.landingFoot:null;
   const backwards=action.k==='backwardSlalom';
@@ -384,16 +384,27 @@ function exerciseRoute(action, start, objects) {
       knot(beyond);clearBars=true;
     }
   } else {
-    const v = axis(backwards&&stations.length>1?stations[0]:start, stations.at(-1)),
+    const v = axis(stations.length>1?stations[0]:start, stations.at(-1)),
       side = { x: -v.y, y: v.x };
     slalomAxis=v;
+    slalomSpacing=stations.length>1?Math.min(...stations.slice(1).map((o,i)=>dist(o,stations[i]))):32;
+    // The runner's centre passes roughly 0.55–0.9 m from a normal cone.
+    // The old fixed 44 board units meant a 3.65 m detour at every cone.
+    // Adapt clearance and the step length to the actual selected lane.
+    slalomStep=limit(slalomSpacing*.30,7.5,11.0);
     const direction=action.startSide==='left'?-1:1;
     stations.forEach((o, i) => {
-      // Keep the runner within about one metre of each pole, in their own lane.
-      const offset=backwards?limit(10+4*(o.scale||1),11,18):28+16*(o.scale||1);
+      const scale=limit(o.scale||1,.4,2.6);
+      const gap=Math.min(i?dist(o,stations[i-1]):Infinity,i+1<stations.length?dist(o,stations[i+1]):Infinity);
+      const marker=o.kind==='cone'?2.3:o.kind==='disc'?1.5:1.2;
+      const clearance=limit(5.8+marker*scale,6.6,12.6);
+      const offset=backwards?limit(10+4*(o.scale||1),11,18):Math.max(6.6,marker*scale+4,Math.min(clearance,gap*.43));
       knot(shift(o,side,direction*(i%2?-1:1)*offset),true);
     });
-    knot(shift(stations.at(-1), v, 48));
+    // Preserve the established exit position so following saved phases
+    // receive exactly the same endpoint after this movement upgrade.
+    const exitAxis=backwards?v:axis(start,stations.at(-1));
+    knot(shift(stations.at(-1), exitAxis, 48));
   }
   const pts = [start],
     lengths = [0],
@@ -414,6 +425,18 @@ function exerciseRoute(action, start, objects) {
               (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t +
               (-a[k] + 3 * b[k] - 3 * c[k] + d[k]) * t * t * t);
       let x=coord('x'),y=coord('y');
+      if(slalomAxis&&!backwards){
+        // Keep longitudinal motion continuous and use a smooth lateral
+        // change whose tangent is straight ahead at every cone. No sharp
+        // corner or spline overshoot, even with uneven cone spacing.
+        const lateral={x:-slalomAxis.y,y:slalomAxis.x};
+        const delta={x:c.x-b.x,y:c.y-b.y};
+        const ahead=delta.x*slalomAxis.x+delta.y*slalomAxis.y;
+        const across=delta.x*lateral.x+delta.y*lateral.y;
+        const smooth=.5-.5*Math.cos(Math.PI*t);
+        x=b.x+slalomAxis.x*ahead*t+lateral.x*across*smooth;
+        y=b.y+slalomAxis.y*ahead*t+lateral.y*across*smooth;
+      }
       if(slalomAxis){
         // Keep the side-to-side curve, but don't let spline overshoot send
         // players backwards around the final cone before finishing the lane.
@@ -433,7 +456,7 @@ function exerciseRoute(action, start, objects) {
     a: start,
     b: pts.at(-1),
     length,
-    beats,shuffleFacing,backwards,landingFoot,
+    beats,slalomSpacing,slalomStep,shuffleFacing,backwards,landingFoot,
     bars:clearBars?hurdleSchedule(beats,length):null,
     backAxis:backwards&&slalomAxis?Math.atan2(slalomAxis.y,slalomAxis.x)+Math.PI:null,
     shuffleSpans:shuffleSpans?.map(([a,b,side])=>[atKnot[a]/length,atKnot[b]/length,side]),
@@ -461,7 +484,8 @@ function pickBall(balls, action, origin, used) {
 }
 function trackFacing(track,t,fallback=-Math.PI/2){
   if(!track||track.length<1e-4)return fallback;
-  const a=track.at(Math.max(0,t-.04)),b=track.at(Math.min(1,t+.04));
+  const span=track.slalomStep&&!track.backwards?Math.min(.04,3.8/track.length):.04;
+  const a=track.at(Math.max(0,t-span)),b=track.at(Math.min(1,t+span));
   return dist(a,b)>1e-4?Math.atan2(b.y-a.y,b.x-a.x):fallback;
 }
 // Step placements are fixed in field coordinates until the next recovery.
@@ -500,7 +524,10 @@ function stepCycles(track,action,duration,initial){
   for(let i=1;i<=32;i++){
     const at=travelAt(i/32,track),metres=(at-prev)*track.length*.083;
     const pace=metres*32000/duration;
-    const stride=track.backwards?1.55:track.skipMode?1.43:dribbles(action.k)?3.24:2.25+1.03*smoothMotion((pace-3)/4);
+    const stride=track.backwards?1.55:track.skipMode?1.43:action.k==='weaveBall'&&track.slalomStep
+      ? 2*track.slalomStep*.083
+      :dribbles(action.k)?1.65+1.05*smoothMotion((pace-2)/4):action.k==='slalom'&&track.slalomStep
+      ?2*track.slalomStep*.083:2.25+1.03*smoothMotion((pace-3)/4);
     phases.push(phases[i-1]+metres/stride);
     prev=at;
   }
@@ -605,8 +632,9 @@ function motionAt(o,f,t){
     facing=track.shuffleFacing??(trackFacing(track,q,entry)+(track.skipTurn||0));
     if(track.backwards)facing=turnBetween(track.backAxis??facing+Math.PI,facing+Math.PI,.48);
     if(track.landingFoot)facing=exit;
-    if(t<.27)facing=turnBetween(entry,facing,t/.27);
-    if(t>.79)facing=turnBetween(facing,exit,(t-.79)/.21);
+    const tight=track.slalomStep&&!track.backwards,enter=tight?.11:.27,leave=tight?.89:.79;
+    if(t<enter)facing=turnBetween(entry,facing,t/enter);
+    if(t>leave)facing=turnBetween(facing,exit,(t-leave)/(1-leave));
   }else if(track&&moment?.release>0){
     facing=turnBetween(entry,goal,t/moment.release);
   }else{
@@ -640,8 +668,9 @@ export function humanPlayer(o,p,f,t,all){
   const {v,a,hop,facing,speed,distance,track,moving,q,shuffle,ringBalance,stationHop,overRun,jump}=motionAt(o,f,t);
   const phases=v?.cycles||[0],u=t*(phases.length-1),i=Math.floor(u);
   const cycles=lerp(phases[i],phases[i+1]??phases[i],u-i);
-  const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
-  const bank=limit(curve*.45,-.22,.22)*smoothMotion(speed/52);
+  const look=track?.slalomStep&&!track.backwards?Math.min(.065,7/track.length):.065;
+  const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+look),facing)-trackFacing(track,Math.max(0,q-look),facing)):0;
+  const bank=limit(curve*(track?.slalomStep&&!track.backwards?.51:.45),-.25,.25)*smoothMotion(speed/52);
   const stop=track?.ringStop;
   const x=p.x+(stop?stop.x*q:0),y=p.y+(stop?stop.y*q:0);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x,y,lift:hop,
@@ -650,7 +679,7 @@ export function humanPlayer(o,p,f,t,all){
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
-    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),clock:(f?f.start+t*f.duration:0)/1000};
+    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
 }
 
 export function compile(d) {
@@ -684,7 +713,7 @@ export function compile(d) {
       let line = stationKind[a.k]
         ? exerciseRoute(a, from, before)
         : path(from, lateral || offset || before.get(a.destinationId) || a.to, a.curve);
-      if(!['hops','skip','backwardSlalom','hurdleShuffle'].includes(a.k))line.timing=curveTiming(line);
+      if(!['hops','skip','backwardSlalom','hurdleShuffle','slalom','weaveBall'].includes(a.k))line.timing=curveTiming(line);
       if(['skipSide','skipFront','skip'].includes(a.k))line.skipMode=a.k==='skipSide'||a.lateralSkip?'side':'front';
       // Recognise the lateral out-and-back through a ring before a coach's feed.
       // Keep other runs, including the approach and the exit, unchanged.
@@ -728,7 +757,7 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           paths.get(a).ringSteps?920:(paths.get(a).length * 1000) /
-          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: 72, backwardSlalom: 29, weaveBall: 67, skip: 58, hops: 67, hurdleShuffle:42 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: Math.min(43,23+.53*(paths.get(a).slalomSpacing||36)), backwardSlalom: 29, weaveBall: Math.min(36,20+.49*(paths.get(a).slalomSpacing||36)), skip: 58, hops: 67, hurdleShuffle:42 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
@@ -798,7 +827,8 @@ export function compile(d) {
         if(next&&(next.controlSide||next.k==='pass'||next.k==='shot'))f.receptions.set(owner,{action:next,ballId:b.id,immediate:!!(next.controlSide||feed)});
       }else if(action&&dribbles(action.k)){
         const line=paths.get(action),tail=line.at(.97),len=dist(tail,line.b);
-        if(len>.01)heading={x:(line.b.x-tail.x)*11/len,y:(line.b.y-tail.y)*11/len};
+        const lead=action.k==='weaveBall'?5.7:11;
+        if(len>.01)heading={x:(line.b.x-tail.x)*lead/len,y:(line.b.y-tail.y)*lead/len};
       }
       endOffsets.set(b.id,heading);
     }
@@ -862,8 +892,22 @@ export function sample(f, t) {
     }
     const center=pos.get(a.who),progress=travelAt(t,route);
     const past=route.at(Math.max(0,progress-.015)),ahead=route.at(Math.min(1,progress+.015));
-    const length=dist(past,ahead)||1, cadence=progress*route.length/RUN_STEP*Math.PI;
+    const length=dist(past,ahead)||1, cadence=progress*route.length/(route.slalomStep||RUN_STEP)*Math.PI;
     const turn=Math.abs(Math.sin(trackFacing(route,Math.max(0,progress-.055))-trackFacing(route,Math.min(1,progress+.055))));
+    if(a.k==='weaveBall'&&route.slalomStep){
+      // Keep short touches directly on the same curved progression as the
+      // athlete instead of tugging the ball along an extended tangent.
+      const lead=5.7+1.1*Math.sin(cadence*2),lateral=-.95*Math.sin(cadence);
+      const q=progress+lead/route.length,at=route.at(Math.min(1,q));
+      const extra=Math.max(0,q-1)*route.length;
+      const ux=(ahead.x-past.x)/length,uy=(ahead.y-past.y)/length;
+      const dx=at.x-center.x+extra*ux-lateral*uy;
+      const dy=at.y-center.y+extra*uy+lateral*ux;
+      const edge=Math.min(.14,250/f.duration);
+      const pickup=mix(limit(t/edge,0,1)),settle=mix(limit((t-1+edge)/edge,0,1));
+      return {id:b.id,x:center.x+lerp(start.x-origin.x,lerp(dx,end.x,settle),pickup),
+        y:center.y+lerp(start.y-origin.y,lerp(dy,end.y,settle),pickup),height:startHeight*(1-pickup),spin:progress*route.length*.72};
+    }
     const lead=10.5+(1.6-.7*turn)*Math.sin(cadence*2), side=-1.85*Math.sin(cadence);
     const settle=mix(limit((t-.75)*4,0,1)),pickup=mix(limit(t*(a.controlSide?13:7),0,1));
     return {id:b.id,x:center.x+lerp(start.x-origin.x,lerp((lead*(ahead.x-past.x)-side*(ahead.y-past.y))/length,end.x,settle),pickup),
@@ -2048,7 +2092,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=24');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=25');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';

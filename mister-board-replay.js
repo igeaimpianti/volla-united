@@ -165,9 +165,17 @@ export function placeBall(row,b,t,pos){
   else if(e?.flight)p=e.flight(ms);
   else if(a&&!a.duelStop){
     const here=pos.get(a.who);
-    const guided={x:here.x+(b.x-here.x)*.535,y:here.y+(b.y-here.y)*.535,height:0};
-    p=mix(mix(e?.point||start,guided,ramp(t,0,.18)),end,ramp(t,.82,1));
-    p.spin=(b.spin||0)*.35;
+    if(a.k==='weaveBall'&&f.paths.get(a)?.slalomStep){
+      // The compiled ball now follows the precise slalom curve, already
+      // within a short touch of the foot. Respect it in the 3D replay.
+      const edge=Math.min(.14,250/f.duration);
+      p=mix(mix(start,b,ramp(t,0,edge)),end,ramp(t,1-edge,1));
+      p.spin=b.spin||0;
+    }else{
+      const guided={x:here.x+(b.x-here.x)*.535,y:here.y+(b.y-here.y)*.535,height:0};
+      p=mix(mix(e?.point||start,guided,ramp(t,0,.18)),end,ramp(t,.82,1));
+      p.spin=(b.spin||0)*.35;
+    }
   }else if(!a&&b.owner){
     const here=pos.get(b.owner),was=f.before.get(b.owner);
     p={x:start.x+here.x-was.x,y:start.y+here.y-was.y,height:start.height*(1-ramp(t,0,.43))};
@@ -335,3 +343,4 @@ export function practiceExample(type='action',foot='right',surface=''){
   }
   return {title:match?'Passaggio, inserimento e tiro':'Gesto tecnico',lines:'full',items,steps};
 }
+
