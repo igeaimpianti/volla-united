@@ -410,8 +410,8 @@ function gearGroup(scene,item){
  else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'||item.kind==='hurdleHigh'){
    const ang=(item.angle||0)*Math.PI/180,cs=Math.cos(ang),sn=Math.sin(ang),s=item.scale||1,q=(u,v,z=.3)=>[item.x+(cs*u-sn*v)*s,item.y+(sn*u+cs*v)*s,z*s];
    if(item.kind==='ladder'){
-     for(const u of [-12,12])lane(scene,q(u,-54),q(u,54),'#181f2c');
-     for(let v=-54;v<=54;v+=18)lane(scene,q(-12,v),q(12,v),'#f8b82f');
+     for(const u of [-3.5,3.5])lane(scene,q(u,-21,.12),q(u,21,.12),'#181f2c',.015);
+     for(let v=-21;v<=21;v+=7)lane(scene,q(-3.5,v,.14),q(3.5,v,.14),'#f8b82f',.018);
    }else if(item.kind==='groundPole')lane(scene,q(-56,0),q(56,0),'#f8b82f',.055);
    else {
      const high=item.kind==='hurdleHigh',unit=UNIT*s,top=(high?.30:.15)-.018;
@@ -526,7 +526,7 @@ function cameraFor(box,w,h,lens=null){
  // Fit the measured participants and ball in projected screen space, including
  // their feet and heads, not just the centre of one athlete. Works on tall phones.
  let fittedUnits=units;
- if(lens?.duel&&lens.frameSubjects?.length){
+ if(lens?.frameSubjects?.length){
    for(let i=0;i<9;i++){
      let edge=0;
      for(const p of lens.frameSubjects){
@@ -616,8 +616,11 @@ function matchFit(source){
 // Two-link leg solve in world space. Keep the bend plane of the sampled
 // knee and the boot's orientation. Clamp reach without stretching bones.
 function passPose(e){
- return e && (specificVolley(e)||(['pass','passLeft','movingPass','movingPassLeft'].includes(e.key)&&
+ return e && (specificVolley(e)||specificInsideShot(e)||(['pass','passLeft','movingPass','movingPassLeft'].includes(e.key)&&
    (e.surface==='inside'||e.surface==='instep')));
+}
+function specificInsideShot(e){
+ return e.surface==='inside'&&['shot','shotLeft','movingShot','movingShotLeft'].includes(e.key);
 }
 function specificVolley(e){
  return e.contact==='volley' && (e.key==='air'||e.key==='airLeft') &&
@@ -625,7 +628,7 @@ function specificVolley(e){
 }
 // Rig axes: local -Y points along the boot, +Z through the laces.
 function strikePose(group,bones,e){
- const high=specificVolley(e),t=e.since,w=smooth(high?-.295:-.23,-.055,t)*(1-smooth(.06,high?.325:.26,t));
+ const high=specificVolley(e),lowBounce=e.contact==='bounce',insideShot=specificInsideShot(e),t=e.since,w=smooth(high?-.295:-.23,-.055,t)*(1-smooth(.06,high?.325:insideShot?.32:.26,t));
  if(w<.001)return;
  const inside=e.surface==='inside',side=e.foot==='left'?1:-1;
  // Open the supporting arm during preparation and release it after contact.
@@ -639,7 +642,7 @@ function strikePose(group,bones,e){
  const swing=Math.tanh(t*8);
  const ankle=high?(inside?local(.29-.086*swing,.525+.09*swing,.515+.24*swing)
                          :local(.18-.045*swing,.585+.13*swing,.566+.255*swing))
-                 :local(inside?.215-.084*swing:.158,.125+.08*swing*swing,.225+.30*swing);
+                 :local(inside?.215-.084*swing:.158,(lowBounce?.225:.125)+.08*swing*swing,.225+(insideShot?.37:.30)*swing);
  const pole=inside?local(.48,high?1.03:.69,.55):local(.17,high?1.12:.8,.58);
  plantFoot(bones,e.foot,ankle,w,pole);
  const shoe=bones[e.foot+'_ankle'];
@@ -913,7 +916,7 @@ function makeModel(assets,team,number){
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
      const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=p.skipMode||p.landing||p.backSteps?0:smooth(.05,p.naturalRun?1.8:4.35,speed);
+   const speed=p.speed||0,stride=p.landing||p.backSteps?0:smooth(.05,p.naturalRun||p.skipBlend<1?1.8:4.35,speed)*(p.skipMode?1-(p.skipBlend??1):1);
    // Both locomotion clips share the same distance clock through a pace change.
    const phase=((p.cycles??0)+.2)%1;
    const mix=p.tightCarry?.46+.38*smooth(1.8,5.1,speed):p.carry?.66+.34*smooth(1.7,5.25,speed):p.naturalRun?smooth(2.2,5.1,speed):smooth(3.1,6.35,speed);
@@ -968,14 +971,27 @@ function makeModel(assets,team,number){
      }
    }
    if(p.guard){
-     const u=p.guard*(1-overlay),reach=p.save||0;
-     group.position.y-=u*(.058+.049*Math.abs(reach));
-     group.rotation.z=reach*.43;
+     const u=p.guard*(1-overlay),reach=p.save||0,attempt=p.keeperAttempt;
+     const progress=attempt?.progress||0,power=attempt?.strength||0;
+     const launch=smooth(.08,.27,progress),air=Math.sin(Math.PI*THREE.MathUtils.clamp((progress-.18)/.59,0,1));
+     const land=smooth(.69,.94,progress),bend=attempt?power*launch:0;
+     const roll=attempt?attempt.side*bend*(1.03+.13*land):reach*.30;
+     group.position.y-=u*(.058+.033*Math.abs(reach));
+     // Roll about the supporting leg during push-off, reach, then descend.
+     // This is an attempt at a save; trajectory/result stay unchanged.
+     if(attempt)group.position.y+=bend*(.22+.22*air-.22*land);
+     group.rotation.z=roll;
      for(const side of ['left','right']){
-       const sign=side==='left'?1:-1;
-       bones[side+'_shoulder'].rotateY(sign*u*(.37+.7*Math.abs(reach)));
-       bones[side+'_thigh'].rotateX(-u*.26);
-       bones[side+'_knee'].rotateX(u*.48);
+       const sign=side==='left'?1:-1,near=attempt&&sign===attempt.side;
+       bones[side+'_shoulder'].rotateY(sign*u*(.37+.57*Math.abs(reach)));
+       bones[side+'_thigh'].rotateX(-u*(.26+.26*land));
+       bones[side+'_knee'].rotateX(u*(.48+.38*land));
+       if(attempt){
+         bones[side+'_shoulder'].rotateZ(sign*bend*(near?.72:.48));
+         bones[side+'_shoulder'].rotateX(-bend*(near?.57:.42));
+         bones[side+'_elbow'].rotateX(-bend*(near?.65:.47));
+         bones[side+'_thigh'].rotateY(sign*.10*bend);
+       }
      }
    }else group.rotation.z=(p.bank||0)*(1-overlay);
    // Compensate for the difference between stride travel and the planted
@@ -1002,7 +1018,7 @@ function makeModel(assets,team,number){
    if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
    if(p.ringSteps)ringPose(group,bones,p);
    else if(p.frontSkip)frontSkipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
-   else if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
+   else if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay)*(p.skipBlend??1));
    if(passPose(intent))strikePose(group,bones,intent);
    if(intent&&(key==='pass'||key==='passLeft')){
      const dt=intent.since,side=intent.foot==='left'?'right':'left';

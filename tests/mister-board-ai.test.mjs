@@ -29,7 +29,9 @@ test('anonymous objects only and explicit numbered associations survive translat
   assert.doesNotMatch(JSON.stringify(example), /private-|fullName|Not part/);
   const c=planToCommands(plan,example), steps=buildWrittenExercise(c,layout);
   assert.deepEqual(steps.map(s=>s.actions[0].k),['slalom','run','pass','carry','shot']);
-  assert.ok(steps.at(-2).actions[0].controlOffset.x<0);
+  const control=steps.at(-2).actions[0],origin=steps.at(-3).actions[0].to,coach=layout[1];
+  assert.equal(control.controlSide,'left');
+  assert.ok((coach.x-origin.x)*(control.to.y-origin.y)-(coach.y-origin.y)*(control.to.x-origin.x)<0);
   assert.equal(steps.at(-1).actions[0].ballId,'private-ball');
 });
 
@@ -84,3 +86,4 @@ test('server never returns a ready plan with a fabricated reference',async()=>{
   const result=await handler(req({action:'interpret',...example}));
   assert.equal(result.status,422);
 });
+

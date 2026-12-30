@@ -1,4 +1,4 @@
-import { textTechnique, lateralControl, techniqueWords } from './mister-board-technique.js?v=12';
+import { textTechnique, planControlTouch, controlTouchClear, techniqueWords } from './mister-board-technique.js?v=14';
 /* Compile plain Italian instructions into existing editable board phases. No remote service. */
 const actorKinds = {
   viola:'purple',arancione:'orange',arancioni:'orange',rosso:'red', rossa:'red', rossi:'red', blu:'blue', verde:'green', verdi:'green',
@@ -218,14 +218,14 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         if(!incoming)err('Prima fai arrivare la palla con un passaggio al giocatore.');
         const right=side==='destra'||side==='dx';
         const from=steps.at(-1)?.actions.find(a=>a.k==='pass'&&a.target===current.id);
-        const controlSide=right?'right':'left',to=lateralControl(origin,pos.get(from?.who),controlSide);
-        if(distance(origin,to)<12)err(`Non c’è spazio ${right?'a destra':'a sinistra'} per il controllo: fai ricevere più all’interno del campo.`);
-        const a={k:'carry',who:current.id,target:null,to,controlSide,controlFrom:from?.who,ballId:incoming.id};
+        const controlSide=right?'right':'left',touch=planControlTouch(origin,pos.get(from?.who),controlSide,items);
+        if(!touch)err(`Non c’è spazio ${right?'a destra':'a sinistra'} per il controllo: fai ricevere più all’interno del campo.`);
+        const a={k:'carry',who:current.id,target:null,...touch,controlSide,controlFrom:from?.who,ballId:incoming.id};
         const tech=textTechnique(action);
         if(tech)a.tech=tech;
         pos.set(current.id,a.to);
         Object.assign(incoming,a.to);
-        phase(a,`${display(current)} controlla verso ${right?'destra':'sinistra'}`,0.65);continue;
+        phase(a,`${display(current)} controlla verso ${right?'destra':'sinistra'}`,Math.max(.65,touch.controlDistance/36));continue;
       }
       if(/^(?:(?:fa|fai|gioca)\s+(?:(?:un|l)\s+)?)?uno-due\s+con\b/.test(action)){
         const ref=actorReference(action);
@@ -310,7 +310,8 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
         const lastHoop=receivedHoop.get(current.id);
         const trail=latestEquipment.get(current.id)||[];
         const relevant=new Set([...trail.map(o=>o.id),lastHoop?.id]);
-        const touching=allGear.filter(o=>distanceFromGear(origin,o)<=0 || (relevant.has(o.id)&&distanceFromGear(origin,o)<33));
+        const directed=steps.at(-1)?.actions.some(a=>a.who===current.id&&a.controlSide);
+        const touching=directed&&controlTouchClear(origin,allGear)?[]:allGear.filter(o=>distanceFromGear(origin,o)<=0 || (relevant.has(o.id)&&distanceFromGear(origin,o)<33));
         if(touching.length){
           // Leave enough room for both athlete and ball before striking, including rotated gear.
           const aim=Math.atan2(goal.y-origin.y,goal.x-origin.x);
@@ -413,4 +414,5 @@ export function buildWrittenExercise(input,items,{positions,balls,stationEnd}={}
   if(steps.length>36)err('L’esercizio generato è troppo lungo: dividi le istruzioni in due esercizi.');
   return steps;
 }
+
 

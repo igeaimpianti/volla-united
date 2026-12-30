@@ -64,11 +64,11 @@ export function runFootContacts(p,v){
 function attachMotion(p,v,t){
  if(!v?.moving||p.landing||p.backSteps||p.ringSteps||p.overRun||p.guard||p.skipMode==='side'||v.a.controlSide)return;
  const {track,a}=v;
- if(['run','slalom','carry','weaveBall'].includes(a.k)&&track.length>1){
+ if((['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='skip'&&!p.skipMode)&&track.length>1){
    const feet=runFootContacts(p,v);
    if(feet)p.runningContacts=feet;
  }
- if(!['run','slalom','hops','skip','skipFront'].includes(a.k)||track.length<1||track.bars&&!p.jump)return;
+ if(!['run','slalom','hops','skip','skipFront'].includes(a.k)||track.length<1||track.bars&&!p.jump||a.k==='skip'&&!p.skipMode)return;
  const q=clamp((p.distance-v.phase)/track.length);
  const {contacts,targets}=stridePlan(track,a.k);
  const pathIndex=points=>{
@@ -80,7 +80,7 @@ function attachMotion(p,v,t){
  // timeline. Never fade a jump simply because its phase is ending.
  const edge=p.jump?Math.min(p.jump.from===0?ease(p.jump.phase/.15):1,p.jump.to===1?ease((1-p.jump.phase)/.15):1)
    :Math.min(v.previousTrack?1:ease(t/.14),v.followingTrack?1:ease((1-t)/.14));
- const weight=edge*(p.jump?.blend??1)*(p.intent?ease((abs(p.intent.since)-.37)/.21):1);
+ const weight=edge*(p.jump?.blend??1)*(a.k==='skip'?(p.skipBlend??1):1)*(p.intent?ease((abs(p.intent.since)-.37)/.21):1);
  if(weight<.001)return;
  p.stride3D={q,step,contacts,targets,track,weight,kind:a.k};
 }
@@ -133,6 +133,8 @@ export function directReplay(art,frame,t,state,focus=''){
  const pair=mode==='regia'&&frame.duelPair;
  const attacker=pair&&byId(pair.attacker),defender=pair&&byId(pair.defender);
  const duel=!!(attacker&&defender);
+ const keeper=mode==='regia'&&!chosen&&!duel&&action?.k==='shot'&&ball?people.find(p=>p.team==='keeper'&&p.keeperAttempt):null;
+ const keeperFocus=keeper?ease((62-Math.hypot(ball.x-keeper.x,ball.y-keeper.y))/45):0;
  const runner=(duel?attacker:null)||chosen||byId(action?.who)||byId(frame.s.actions.find(a=>frame.visual.get(a.who)?.moving)?.who)
    ||byId(art.event?.who)||people.find(p=>p.team!=='coach')||people[0];
  const subject=runner||ball||art.balls[0];
@@ -196,6 +198,16 @@ export function directReplay(art,frame,t,state,focus=''){
      x+=cos(base)*2.2;y+=sin(base)*2.2;
    }
  }
+ // The shot camera follows the ball from the kick to the attempted save.
+ // An explicit player selection and an actual 1v1 keep their own framing.
+ if(keeperFocus>0){
+   const mx=(ball.x+keeper.x)/2,my=(ball.y+keeper.y)/2;
+   x=mix(x,mx,keeperFocus);y=mix(y,my,keeperFocus);
+   elevation=mix(elevation,.29,keeperFocus);
+   const spread=Math.hypot(ball.x-keeper.x,ball.y-keeper.y);
+   span=mix(span,max(38,spread*.95+23),keeperFocus);
+   height=mix(height,max(51,span*.76),keeperFocus);
+ }
  if(mode==='front'){yaw=base-PI/2;elevation=.24;height=49;span=35}
  if(mode==='side'){yaw=base;elevation=.235;height=57;span=39}
  if(mode==='above'){yaw=base+PI/2;elevation=1.15;height=96;span=72}
@@ -206,12 +218,13 @@ export function directReplay(art,frame,t,state,focus=''){
    const n=min(38,Math.ceil((stop-u)*line.length/3));
    for(let j=0;j<n;j++)trail.push([line.at(mix(u,stop,j/n)),line.at(mix(u,stop,(j+.72)/n))]);
  }
- const caption=duel?(action?.duelStop?'Recupero del pallone':action?.k==='shot'?'Conclusione dopo il duello':'Duello · Attaccante e difensore'):
+ const caption=keeperFocus>.4?'Intervento del portiere':duel?(action?.duelStop?'Recupero del pallone':action?.k==='shot'?'Conclusione dopo il duello':'Duello · Attaccante e difensore'):
    ({skip:'Scaletta coordinativa',skipFront:'Skip frontale',skipSide:'Skip laterale',hops:line?.bars?'Salto degli ostacoli':'Cerchi coordinativi',
     slalom:'Slalom tra gli attrezzi',backwardSlalom:'Slalom all’indietro',weaveBall:'Slalom con pallone',carry:'Conduzione palla',run:'Corsa e accelerazione',
     hurdleShuffle:'Spostamenti sugli ostacoli',pass:'Passaggio e ricezione',shot:'Tiro in porta'}[action?.k||v?.a?.k]||'Esecuzione dell’esercizio');
- art.lens={mode:'pro',caption,phase:frame.index+1,who:subject.id,x,y,yaw:yaw+(state.orbit||0),elevation,
+ art.lens={mode:'pro',caption,phase:frame.index+1,who:keeperFocus>.55?keeper.id:subject.id,x,y,yaw:yaw+(state.orbit||0),elevation,
     span:span*zoom,height:height*zoom,spot:state.trace&&runner?{x:runner.x,y:runner.y}:null,trail,
+    ...(keeperFocus>.45?{keeperFocus:true,frameSubjects:[{x:keeper.x,y:keeper.y,z:0},{x:keeper.x,y:keeper.y,z:22},{x:ball.x,y:ball.y,z:(ball.height||0)+1.4}]}:{}),
     ...(duel?{duel:true,defenseSpot:state.trace?{x:defender.x,y:defender.y}:null,
       frameSubjects:[{x:attacker.x,y:attacker.y,z:0},{x:attacker.x,y:attacker.y,z:23},{x:defender.x,y:defender.y,z:0},{x:defender.x,y:defender.y,z:23},...((ball||art.balls[0])?[{x:(ball||art.balls[0]).x,y:(ball||art.balls[0]).y,z:((ball||art.balls[0]).height||0)+1.4}]:[])]}:{})};
  return art;

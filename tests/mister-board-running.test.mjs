@@ -35,12 +35,15 @@ for(const kind of ['run','slalom','carry','weaveBall']){
   assert.deepEqual(data,copy);
  });
 }
-test('skip retains its separate coordinated gesture and does not use a running contact',()=>{
- const {at}=make('skip');
- for(const t of [.2,.4,.6,.8]){
-  const p=at(t);
-  assert.equal(p.runningContacts,undefined);
-  assert.equal(p.skipMode,'front');
-  assert.equal(p.stride3D.kind,'skip');
- }
+test('ladder uses coordination only within the real equipment, with natural run before and after',()=>{
+ const {at,f}=make('skip');
+ const line=[...f.paths.values()][0];
+ assert.ok(line.skipWindow.to>line.skipWindow.from);
+ const samples=Array.from({length:201},(_,i)=>at(i/200));
+ const skip=samples.filter(p=>p.skipMode==='front');
+ const run=samples.filter(p=>p.naturalRun);
+ assert.ok(skip.length>10&&run.length>10);
+ for(const p of skip){assert.equal(p.runningContacts,undefined);assert.equal(p.stride3D?.kind,'skip');}
+ assert.ok(run.some(p=>p.runningContacts));
+ assert.equal(samples[10].skipMode,undefined);assert.equal(samples[190].skipMode,undefined);
 });

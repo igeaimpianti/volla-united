@@ -152,8 +152,8 @@ export function paintTrainingStage(ctx, stage, scene) {
       const a=(gear.angle||0)*Math.PI/180,s=Math.sin(a),c=Math.cos(a);
       const p=(u,v,z=0)=>[x+(u*c-v*s)*scale,y+(u*s+v*c)*scale,z*scale];
       if(kind==='ladder'){
-        for(const u of [-12,12])line3(ctx,cam,p(u,-42),p(u,42),'#f5cb66',2);
-        for(let v=-42;v<=42;v+=14)line3(ctx,cam,p(-12,v),p(12,v),'#f5cb66',2);
+        for(const u of [-3.5,3.5])line3(ctx,cam,p(u,-21),p(u,21),'#f5cb66',1.3);
+        for(let v=-21;v<=21;v+=7)line3(ctx,cam,p(-3.5,v),p(3.5,v),'#f5cb66',1.3);
       }else if(kind==='groundPole')line3(ctx,cam,p(-33,0),p(33,0),'#ffc165',2.4);
       else tube(p(-13,0,6),p(13,0,6),.85,.85,'#ffb979');
       continue;
@@ -194,3 +194,4 @@ export function paintTrainingStage(ctx, stage, scene) {
   faces.sort((a,b)=>b.z-a.z);
   for(const f of faces)if(f.paint)f.paint();else poly(ctx,f.points,f.color);
 }
+

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {buildWrittenExercise as build} from '../mister-board-instructions.js';
+import {controlTouchClear} from '../mister-board-technique.js';
 
 const item=(kind,num,x,y)=>({id:kind+num,kind,num,x,y});
 const board=()=>[
@@ -10,6 +11,13 @@ const board=()=>[
 ];
 const story='il calciatore parte fa slalom sta coni, skif su scaletta riceve palla dal misterne calcia in porta';
 const actions=phases=>phases.map(p=>p.actions[0]);
+function oriented(control,origin,server,side,items){
+ assert.equal(control.controlSide,side);
+ const vx=server.x-origin.x,vy=server.y-origin.y,dx=control.to.x-origin.x,dy=control.to.y-origin.y;
+ assert.ok((vx*dy-vy*dx)*(side==='right'?1:-1)>0,'right/left is relative to the facing player, not the page');
+ assert.ok(Math.hypot(dx,dy)<=control.controlDistance+.001&&control.controlDistance<=62);
+ assert.ok(controlTouchClear(control.to,items),'first touch ends in clear space');
+}
 
 test('the exact dictated example adds clearance at the end of the ladder',()=>{
   const items=board(), pristine=structuredClone(items);
@@ -86,8 +94,8 @@ test('dictated screenshot: 4 discs, numbered sprints, 3 actual rings, receive, c
   assert.deepEqual(a[5].stations,['ring4','ring2','ring1']);
   assert.deepEqual([a[6].who,a[6].target],['coach1','red1']);
   assert.deepEqual(a.slice(6).map(s=>s.ballId),['ball1','ball1','ball1']);
-  assert.deepEqual(a[7].controlOffset,{x:56,y:0});
-  assert.equal(a[7].to.x,a[6].to.x+56);
+  oriented(a[7],a[6].to,items.find(o=>o.kind==='coach'),'right',items);
+  assert.ok(a[7].controlDistance<=40);
   assert.deepEqual(a[8].to,{x:320,y:18});
 });
 
@@ -103,8 +111,8 @@ test('control can carry a numbered ball left and does not change the supplied la
   const items=longerBoard(), before=structuredClone(items);
   const a=actions(build('Rosso 1 riceve palla 2 dal mister, controllo orientato a sinistra e tiro',items));
   assert.deepEqual(a.map(s=>s.ballId),['ball2','ball2','ball2']);
-  assert.deepEqual(a[1].controlOffset,{x:-56,y:0});
-  assert.equal(a[1].to.x,a[0].to.x-56);
+  oriented(a[1],a[0].to,items.find(o=>o.kind==='coach'),'left',items);
+  assert.ok(a[1].controlDistance<=26);
   assert.deepEqual(items,before);
 });
 
@@ -133,7 +141,8 @@ test('a completed oriented touch already outside the hoop does not add another e
   const items=board().concat(item('ring',4,340,220));
   const a=actions(build('Riceve palla nel cerchio, controllo orientato a destra e tiro',items));
   assert.deepEqual(a.map(s=>s.k),['run','pass','carry','shot']);
-  assert.ok(a[2].controlOffset.x>0);
+  oriented(a[2],a[1].to,items.find(o=>o.kind==='coach'),'right',items);
+  assert.ok(a[2].controlDistance<=32);
 });
 
 test('natural phrasing and an unambiguous layout, no formal labels needed',()=>{
@@ -207,3 +216,4 @@ test('numbers before shirt colours bind the correct player',()=>{
  const a=actions(build('1 rosso passa a 3 blu',items));
  assert.equal(a[0].who,'red1');assert.equal(a[0].target,'blue3');
 });
+

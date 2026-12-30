@@ -1,6 +1,6 @@
 // Timing and placement for the skinned players. No rendering state is saved
 // into the drill, so dragging the playhead backwards gives the same pose.
-import {passTechnique, releaseAt, serviceFor, turnBetween, smoothMotion} from './mister-board-technique.js?v=12';
+import {passTechnique, releaseAt, serviceFor, turnBetween, smoothMotion, BOUNCE_POINT, endpointHeight} from './mister-board-technique.js?v=14';
 const limit=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const mix=(p,q,t)=>({x:lerp(p.x,q.x,t),y:lerp(p.y,q.y,t),height:lerp(p.height||0,q.height||0,t)});
@@ -74,7 +74,7 @@ export function prepareReplay(plan,items,engine){
       const offset=engine.impact(e);
       const cs=Math.cos(facing),sn=Math.sin(facing);
       e.point={x:origin.x+cs*offset.forward-sn*offset.side,y:origin.y+sn*offset.forward+cs*offset.side,height:offset.height};
-      if(contact==='bounce'&&prev)e.bounce=lerp(prev.at,at,.84);
+      if(contact==='bounce'&&prev)e.bounce=lerp(prev.at,at,BOUNCE_POINT);
       row.kicks.set(ball,e);events.push(e);
       if(!byPlayer.has(who))byPlayer.set(who,[]);
       byPlayer.get(who).push(e);
@@ -93,7 +93,7 @@ export function prepareReplay(plan,items,engine){
         const target=e.line.b;
         const yaw=angle(target,e.point);
         end=a.target?{x:target.x+Math.cos(yaw)*4.5,y:target.y+Math.sin(yaw)*4.5,height:0}:ground(target);
-        if(e.delivery)end.height=({header:21,volley:8,bounce:2.5})[e.delivery];
+        if(e.delivery)end.height=endpointHeight(e.delivery);
         if(next&&next.who===a.target&&next.at===f.end)end=next.point;
         const mid=f.directPasses.get(b.id)?.route.at(.5)||e.line.at(.5);
         const dx=a.curve?mid.x-(end.x+e.point.x)*.5:0,dy=a.curve?mid.y-(end.y+e.point.y)*.5:0;
@@ -104,8 +104,8 @@ export function prepareReplay(plan,items,engine){
           p.x+=4*v*(1-v)*dx;p.y+=4*v*(1-v)*dy;
           const h=limit(length*.111,9,29);
           if(e.delivery==='bounce'){
-            const q=u/.84,r=(u-.84)/.16;
-            p.height=u<=.84?e.point.height*(1-q)+4*h*q*(1-q):end.height*r*(1.54-.54*r);
+            const q=u/BOUNCE_POINT,r=(u-BOUNCE_POINT)/(1-BOUNCE_POINT);
+            p.height=u<=BOUNCE_POINT?e.point.height*(1-q)+4*h*q*(1-q):end.height*r*(1.54-.54*r);
           }else if(e.delivery){
             p.height+=4*u*(1-u)*Math.max(h,e.delivery==='header'?10:6);
           }else if(e.point.height){
@@ -252,6 +252,15 @@ export function animatePractice(replay,frame,t,people,balls,pos,view='zone',focu
           const u=ramp(ms,shot.at+85,frame.end);
           shift=lerp(shift,limit(side,-11,11),u);
           p.save=limit(side/11,-1,1)*u;
+          // Central balls: goalkeeper stays balanced. A reachable lateral
+          // shot gets a push-off, reach and descent toward the ball.
+          // No invented possession or changed goal/ball trajectory.
+          if(Math.abs(side)>7&&Math.abs(side)<49&&ms>=shot.at){
+            const progress=limit((ms-shot.at)/(Math.max(1,frame.end-shot.at)));
+            const strength=limit((Math.abs(side)-7)/23);
+            p.keeperAttempt={side:Math.sign(side),strength,progress};
+            shift=lerp(shift,limit(side,-22,22),ramp(progress,.08,.75)*strength);
+          }
         }
         p.guard=guard;p.x-=Math.sin(base)*shift;p.y+=Math.cos(base)*shift;
       }

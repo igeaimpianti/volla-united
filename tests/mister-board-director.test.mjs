@@ -40,10 +40,11 @@ test('rotated and scaled ladder uses the six actual cell centers in travel order
     const ladder={id:'l',kind:'ladder',x,y,angle,scale};
     const items=[{...player,x:x-65*u,y:y-65*v},ladder];
     const {at}=play({items,steps:[{actions:[{k:'skip',who:'a',stations:['l'],to:ladder}]}]});
-    const {contacts,targets,track}=at(0,.5).people[0].stride3D;
+    const inside=Array.from({length:101},(_,i)=>at(0,i/100).people[0]).find(p=>p.stride3D?.kind==='skip');
+    const {contacts,targets,track}=inside.stride3D;
     assert.equal(targets.size,6);
     [...targets].forEach((index,i)=>{
-      const p=track.at(contacts[index]),distance=(-45+18*i)*scale;
+      const p=track.at(contacts[index]),distance=(-17.5+7*i)*scale;
       near(p.x,x+u*distance);near(p.y,y+v*distance);
     });
   }

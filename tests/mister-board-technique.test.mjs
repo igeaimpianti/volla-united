@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ballHeight,contactPose,drawAthlete,approachTouch,turnBetween,limbJoint,MODEL_HEIGHT,PITCH_GOAL,PITCH_ATHLETE_SCALE,gaitFoot,RUN_STEP,curveTiming,routeClock,stationJump} from '../mister-board-technique.js';
+import {ballHeight,BOUNCE_POINT,endpointHeight,releaseAt,contactPose,drawAthlete,approachTouch,turnBetween,limbJoint,MODEL_HEIGHT,PITCH_GOAL,PITCH_ATHLETE_SCALE,gaitFoot,RUN_STEP,curveTiming,routeClock,stationJump} from '../mister-board-technique.js';
 
 test('volleys stay airborne and a half volley has one turf contact before the strike',()=>{
   assert.ok(ballHeight('volley',.78)>15);
   assert.ok(ballHeight('header',1)>ballHeight('volley',1));
-  assert.equal(ballHeight('bounce',.78),0);
-  assert.ok(ballHeight('bounce',.75)>0 && ballHeight('bounce',.81)>0);
-  assert.equal(ballHeight('bounce',1),11);
+  assert.equal(ballHeight('bounce',BOUNCE_POINT),0);
+  assert.ok(ballHeight('bounce',BOUNCE_POINT-.03)>0 && ballHeight('bounce',BOUNCE_POINT+.03)>0);
+  assert.equal(ballHeight('bounce',1),endpointHeight('bounce'));
+  assert.ok(endpointHeight('bounce')<endpointHeight('volley')&&endpointHeight('volley')<endpointHeight('header'));
+  assert.equal(releaseAt('shot',endpointHeight('bounce')),0);
+  assert.ok(releaseAt('shot',0)>0);
 });
 
 test('header builds through the knees, jumps through contact, and lands',()=>{
@@ -101,3 +104,4 @@ test('hoop landings occur on the stations, not at arbitrary points between them'
   assert.ok(stationJump(.44,beats).lift>.96);
   assert.ok(stationJump(.62,beats).load>.55);
 });
+

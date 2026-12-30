@@ -30,26 +30,59 @@ export function serviceFor(next) {
   const contact = passTechnique(next).contact;
   return ['volley','bounce','header'].includes(contact) ? contact : '';
 }
-export function lateralControl(from, server, side, distance = 62) {
+export function lateralControl(from, server, side, distance = 62, bias = 0) {
   const dx = (server?.x ?? from.x) - from.x, dy = (server?.y ?? from.y - 100) - from.y;
-  const length = Math.hypot(dx, dy) || 1, sign = side === 'right' ? -1 : 1;
-  return {x: clamp(from.x + sign * dy / length * distance, 24, 616),
-    y: clamp(from.y - sign * dx / length * distance, 24, 896)};
+  const sign = side === 'right' ? -1 : 1;
+  const x=sign*dy+bias*dx,y=-sign*dx+bias*dy,length=Math.hypot(x,y)||1;
+  return {x: clamp(from.x+x/length*distance,24,616),y:clamp(from.y+y/length*distance,24,896)};
 }
-export const endpointHeight = kind => kind === 'header' ? 34 : kind === 'volley' ? 23 : kind === 'bounce' ? 11 : 0;
+// Actual equipment footprints in the 3D pitch units (1 unit ≈ 8.3 cm).
+// These are smaller than the selectable editor icons.
+const touchGear={cone:[2.4],disc:[2],pole:[1.6],ring:[6],target:[6],ladder:[4,21],
+  gate:[31,5],hurdle:[8,5],hurdleHigh:[8,5],groundPole:[57,4],mannequin:[7,7],
+  rebound:[26,7],mat:[28,19],bench:[30,8]};
+function physicalGap(p,o){
+ const shape=touchGear[o.kind];if(!shape)return Infinity;
+ const scale=clamp(Number(o.scale)||1,.4,2.6);
+ const x=p.x-o.x,y=p.y-o.y;
+ if(shape.length===1)return Math.hypot(x,y)-shape[0]*scale;
+ const a=(Number(o.angle)||0)*Math.PI/180,cs=Math.cos(a),sn=Math.sin(a);
+ const dx=Math.abs(x*cs+y*sn)-shape[0]*scale,dy=Math.abs(y*cs-x*sn)-shape[1]*scale;
+ return Math.hypot(Math.max(0,dx),Math.max(0,dy))+Math.min(0,Math.max(dx,dy));
+}
+export function controlTouchClear(p,items,margin=4.5){
+ return items.every(o=>physicalGap(p,o)>=margin);
+}
+export function planControlTouch(from,server,side,items=[]){
+ // Preserve left/right in the player's facing frame, but choose the
+ // shortest safe first touch, not a five-metre sidestep through equipment.
+ for(const controlDistance of [20,26,32,40,48,56,62]){
+  for(const controlBias of [0,.45,-.45,.85,-.85]){
+   const to=lateralControl(from,server,side,controlDistance,controlBias);
+   if(Math.hypot(to.x-from.x,to.y-from.y)<12||!controlTouchClear(to,items))continue;
+   const safe=items.every(o=>physicalGap(from,o)<4.5||Array.from({length:8},(_,i)=>(i+1)/8)
+       .every(t=>physicalGap({x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t},o)>=3.8));
+   if(safe)return {to,controlDistance,controlBias};
+  }
+ }
+ return null;
+}
+export const BOUNCE_POINT=.84;
+// Height of the bottom of the ball at impact, calibrated against the actual 3D rig.
+export const endpointHeight = kind => kind === 'header' ? 21.1 : kind === 'volley' ? 5.4 : kind === 'bounce' ? 1.4 : 0;
 export function ballHeight(kind, t, start = 0, distance = 140) {
   t = clamp(t, 0, 1);
   const arc = Math.min(42, Math.max(19, distance * .12));
   if (kind === 'volley'||kind==='header') return start * (1 - t) + endpointHeight(kind) * t + arc * 4 * t * (1 - t);
   if (kind === 'bounce') {
     // At 84% of the flight the ball touches the turf, immediately before the receiver.
-    if (t <= .84) { const u = t / .84; return start * (1 - u) + arc * 4 * u * (1 - u); }
-    const u=(t-.84)/.16;return 11*u*(1.54-.54*u);
+    if (t <= BOUNCE_POINT) { const u = t / BOUNCE_POINT; return start * (1 - u) + arc * 4 * u * (1 - u); }
+    const u=(t-BOUNCE_POINT)/(1-BOUNCE_POINT);return endpointHeight('bounce')*u*(1.54-.54*u);
   }
   return start * (1 - t) ** 2;
 }
 // Share the contact instant between the drawing and the match-ball timeline.
-export const releaseAt = (kind, height) => height > 2 ? 0 : kind === 'shot' ? .31 : .29;
+export const releaseAt = (kind, height) => height > .2 ? 0 : kind === 'shot' ? .31 : .29;
 const ease = x => { x = clamp(x,0,1); return x*x*(3-2*x); };
 export const smoothMotion = ease;
 export function turnBetween(a, b, amount) {
@@ -306,3 +339,4 @@ export function drawAthlete(ctx, p, color, number, facing, gait, tech, impact, s
   const touch=tech?.serving?arms.reduce((a,b)=>a.hand.y<b.hand.y?a:b).hand:headed?{x:face.x+fx*2,y:face.y-2.3}:boot;
   return {touch,support,boot};
 }
+
