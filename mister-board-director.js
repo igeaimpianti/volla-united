@@ -62,7 +62,7 @@ export function runFootContacts(p,v){
  return Object.keys(feet).length?feet:null;
 }
 function attachMotion(p,v,t){
- if(!v?.moving||p.landing||p.backSteps||p.ringSteps||p.overRun||p.guard||p.skipMode==='side'||v.a.controlSide)return;
+ if(!v?.moving||p.landing||p.backSteps||p.lateralSteps||p.ringSteps||p.overRun||p.guard||p.skipMode==='side'||v.a.controlSide)return;
  const {track,a}=v;
  if((['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='skip'&&!p.skipMode||a.k==='hurdleShuffle'&&!p.landing)&&track.length>1){
    const feet=runFootContacts(p,v);

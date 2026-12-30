@@ -808,6 +808,25 @@ function backwardPose(group,bones,p,w){
  }
  group.updateMatrixWorld(true);
 }
+function lateralStepPose(group,bones,p,w){
+ const data=p.lateralSteps;if(!data||w<.001)return;
+ const beat=data.beat;
+ // Keep the head and centre of mass nearly level: this is quick footwork,
+ // not a two-legged leap. Low recovery and a planted supporting shoe.
+ group.position.y-=w*(.045+.018*beat*beat);
+ bones.middle.rotateX(.075*w);
+ balanceStride(bones,beat,.58*w);
+ group.updateMatrixWorld(true);
+ for(const leg of ['left','right']){
+   const side=leg==='left'?1:-1,f=data.feet[leg],target=point(f.x,f.y);
+   target.y=.09+f.lift*UNIT;
+   const pole=group.localToWorld(new THREE.Vector3(side*.22,.77,.52));
+   plantFoot(bones,leg,target,w,pole);
+   skipArm(group,bones,leg,.08-side*.36*beat,w*.86);
+   recoverBoot(group,bones,leg,(f.planted?0:.10)*w,w);
+ }
+ group.updateMatrixWorld(true);
+}
 function landingPose(group,bones,l,w){
  if(w<.001)return;
  const load=l.load||0,air=l.flight||0;
@@ -825,19 +844,19 @@ function landingPose(group,bones,l,w){
  for(const leg of ['left','right']){
    const side=leg==='left'?1:-1, supporting=l.support===leg;
    const stance=foot=>foot===leg?new THREE.Vector3(0,.09,0)
-     :foot?new THREE.Vector3(side*.19,.37,-.20):new THREE.Vector3(side*.14,.09,0);
+     :foot?new THREE.Vector3(side*.19,l.continuous?.23:.37,l.continuous?-.09:-.20):new THREE.Vector3(side*.14,.09,0);
    let local;
    if(l.lateral){
      local=new THREE.Vector3(side*.16+l.lateral*.04*air,.09+.12*air,.012);
    }else{
      const u=l.progress??1;
-     const middle=new THREE.Vector3(side*.14,.09+(l.foot===leg?.08:.22),l.foot===leg?.10:-.10);
+     const middle=new THREE.Vector3(side*.14,.09+(l.foot===leg?.07:l.continuous?.12:.22),l.foot===leg?.10:-.10);
      local=u<.5?stance(l.from).lerp(middle,smooth(0,.5,u))
        :middle.lerp(stance(l.foot),smooth(.5,1,u));
    }
    group.localToWorld(local);
    // On contact, place the standing foot at the centre of the circle on the turf.
-   if(supporting){local.x=group.position.x;local.y=.09;local.z=group.position.z;}
+   if(supporting){local.x=l.anchor?l.anchor.x*UNIT:group.position.x;local.y=.09;local.z=l.anchor?l.anchor.y*UNIT:group.position.z;}
    const pole=group.localToWorld(new THREE.Vector3(side*.14,.83,.68));
    plantFoot(bones,leg,local,w,pole);
    const leadSide=l.foot==='left'?1:-1;
@@ -928,7 +947,7 @@ function makeModel(assets,team,number){
      overlay=smooth(0,Math.min(.135,a.instant),time)*(1-smooth(Math.max(a.instant,length-.17),length,time));
      const action=get(key);action.enabled=true;action.time=time;action.setEffectiveWeight(overlay);
    }
-   const speed=p.speed||0,stride=p.landing||p.backSteps?0:smooth(.05,p.naturalRun||p.skipBlend<1?1.8:4.35,speed)*(p.skipMode?1-(p.skipBlend??1):1);
+   const speed=p.speed||0,stride=p.landing||p.backSteps||p.lateralSteps?0:smooth(.05,p.naturalRun||p.skipBlend<1?1.8:4.35,speed)*(p.skipMode?1-(p.skipBlend??1):1);
    // Both locomotion clips share the same distance clock through a pace change.
    const phase=((p.cycles??0)+.2)%1;
    const mix=p.tightCarry?.46+.38*smooth(1.8,5.1,speed):p.carry?.66+.34*smooth(1.7,5.25,speed):p.naturalRun?smooth(2.2,5.1,speed):smooth(3.1,6.35,speed);
@@ -1027,10 +1046,11 @@ function makeModel(assets,team,number){
      }
    }
    if(p.backSteps)backwardPose(group,bones,p,1-overlay);
+   if(p.lateralSteps)lateralStepPose(group,bones,p,1-overlay);
    if(p.landing)landingPose(group,bones,p.landing,(1-overlay)*(p.landing.lateral?.9:1));
    if(p.ringSteps)ringPose(group,bones,p);
    else if(p.frontSkip)frontSkipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay));
-   else if(p.skipMode)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay)*(p.skipBlend??1));
+   else if(p.skipMode&&!p.lateralSteps)skipPose(group,bones,p,smooth(.1,1.3,speed)*(1-overlay)*(p.skipBlend??1));
    if(passPose(intent))strikePose(group,bones,intent);
    if(intent&&(key==='pass'||key==='passLeft')){
      const dt=intent.since,side=intent.foot==='left'?'right':'left';
@@ -1038,12 +1058,12 @@ function makeModel(assets,team,number){
      const target=new THREE.Vector3(side==='left'?.186:-.186,.089,.107);
      plantFoot(bones,side,group.localToWorld(target),w);
    }
-   if(gaze||stride||p.skipMode||p.backSteps){
+   if(gaze||stride||p.skipMode||p.backSteps||p.lateralSteps){
      const head=bones.head,world=head.getWorldQuaternion(new THREE.Quaternion());
      const up=new THREE.Vector3(0,1,0);
      const level=new THREE.Quaternion().setFromAxisAngle(up,group.rotation.y)
        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-1.34+(p.carry?.095:0)));
-     world.slerp(level,(p.backSteps?.85:p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
+     world.slerp(level,(p.backSteps||p.lateralSteps?.85:p.skipMode?smooth(.1,1.3,speed):stride)*.72*(1-overlay));
      world.premultiply(new THREE.Quaternion().setFromAxisAngle(up,-gaze));
      head.quaternion.copy(head.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
      head.updateMatrixWorld(true);

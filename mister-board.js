@@ -1,4 +1,4 @@
-import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,markCircuitFrames,drawDirectorCaption} from './mister-board-director.js?v=6';
+import {cameraNames,cameraState,nextCamera,directReplay,markDuelFrames,markCircuitFrames,drawDirectorCaption} from './mister-board-director.js?v=7';
 import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=8';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=16';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, planControlTouch, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=14';
@@ -313,7 +313,8 @@ function crossing(track,q){
   return {from,to,phase,blend:Math.min(enter?smoothMotion(phase/.15):1,exit?smoothMotion((1-phase)/.15):1)};
 }
 const travelAt=(t,line)=>line.bars?line.bars.at(t):line.landingFoot
-  ? stride(limit((t-.15)/.70,0,1),.6,.6,.10)
+  ? line.ringFlow?stride(t,line.ringFlow.enter?.78:.45,line.ringFlow.exit?.78:.55,.12)
+    :stride(limit((t-.15)/.70,0,1),.6,.6,.10)
   : line.overFoot?t
   : routeClock(stride(t,line.start,line.end,line.backwards ? .14 : .19),line.timing);
 // The selected final marker sets the lane. Resolve equipment IDs again after dragging it.
@@ -522,6 +523,24 @@ export function backwardSteps(track,q){
   }
   return plan;
 }
+// Continuous low side steps. The body's orientation is independent of
+// the zig-zag trajectory. Each sole stays in one pitch spot during support;
+// the other travels only a few centimetres above the grass.
+export function lateralSteps(track,q,facing){
+  const step=5.0,cycle=step*2,stance=cycle*.63,d=q*track.length;
+  const phase=(d+stance*.52)/cycle,sideX=Math.sin(facing),sideY=-Math.cos(facing);
+  const out={beat:Math.sin(phase*Math.PI*2),feet:{}};
+  for(const [foot,side,offset] of [['left',1,0],['right',-1,step]]){
+    const wrapped=((d+stance*.52+offset)%cycle+cycle)%cycle;
+    const swing=limit((wrapped-stance)/(cycle-stance),0,1);
+    const anchor=d+stance/2-wrapped+cycle*smoothMotion(swing);
+    const u=limit(anchor/track.length,0,1),p=track.at(u);
+    // Wide, athletic base; the support foot never crosses the other leg.
+    out.feet[foot]={x:p.x+side*3.1*sideX,y:p.y+side*3.1*sideY,lift:1.24*Math.sin(Math.PI*swing)**2,
+      planted:swing===0,stanceId:Math.round((d-wrapped+offset+stance*.52)/cycle)};
+  }
+  return out;
+}
 function keeperArea(p, items, layout){
   if(!p)return 0;
   let closest=Infinity;
@@ -563,7 +582,17 @@ function stitchActors(frames,items,layout){
     ringFacing.set(action.who,{start:axis?.start||path.a,end:path.b});
   }
   for(const [index,f] of frames.entries()){
-    const next=frames[index+1];
+    const next=frames[index+1],previousFrame=frames[index-1];
+    // Adjacent ring bounds are one continuous rhythm; an explicit separate
+    // balance hold still stays a hold. The exercise can mark flow directly.
+    for(const [a,track] of f.paths){
+      if(!track.landingFoot)continue;
+      const beforeAction=previousFrame?.s.actions.find(x=>x.who===a.who),
+            nextAction=next?.s.actions.find(x=>x.who===a.who);
+      const enter=!!previousFrame?.paths.get(beforeAction)?.landingFoot,
+            exit=!!next?.paths.get(nextAction)?.landingFoot;
+      if(enter||exit||a.continuousRing)track.ringFlow={enter,exit};
+    }
     f.visual=new Map();
     for(const o of people){
       const a=f.s.actions.find(a=>a.who===o.id), track=f.paths.get(a);
@@ -667,24 +696,27 @@ function motionAt(o,f,t){
   const distance=phase+(moving?q*track.length:0);
   const shuffle=track?.shuffleSpans?.find(([start,end])=>q>=start&&q<end);
   const jump=track?.bars?crossing(track,q):null;
-  let stationHop=shuffle?stationJump(q,shuffle.slice(0,2))
+  let stationHop=track?.shuffleSpans?null
     :track?.bars?(jump?stationJump(jump.phase,[0,1]):null)
     :a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
   let ringBalance=null;
   const overRun=track?.overFoot?overStride(track,t):null;
   if(overRun)stationHop=null;
   if(v?.landingFoot){
-    const u=limit((t-.15)/.70,0,1);
+    const flow=track?.ringFlow,launch=flow?(flow.enter?.075:.10):.15,land=flow?(flow.exit?.91:.88):.85;
+    const u=limit((t-launch)/(land-launch),0,1);
     const flight=track?.landingFoot?4*u*(1-u):0;
     const load=track?.landingFoot
-      ? .78*smoothMotion(t/.13)*(1-smoothMotion((t-.15)/.16))+.78*smoothMotion((t-.78)/.10)*(1-.68*smoothMotion((t-.88)/.12))
+      ? flow ? .42*(1-smoothMotion(t/(launch+.07)))+.48*smoothMotion((t-land+.06)/.10)
+        : .78*smoothMotion(t/.13)*(1-smoothMotion((t-.15)/.16))+.78*smoothMotion((t-.78)/.10)*(1-.68*smoothMotion((t-.88)/.12))
       : .25;
-    const support=track?.landingFoot?(t>=.85?v.landingFoot:t<=.15?v.fromFoot:null):v.landingFoot;
+    const support=track?.landingFoot?(t>=land?v.landingFoot:t<=launch?v.fromFoot:null):v.landingFoot;
     const boundSide=track?.landingFoot?limit(((track.b.x-track.a.x)*(-Math.sin(facing))+(track.b.y-track.a.y)*Math.cos(facing))/(track.length||1),-1,1):0;
-    ringBalance={support,foot:v.landingFoot,from:v.fromFoot,progress:track?.landingFoot?u:1,flight,load,boundSide};
+    ringBalance={support,foot:v.landingFoot,from:v.fromFoot,progress:track?.landingFoot?u:1,flight,load,boundSide,
+      continuous:!!flow,anchor:flow&&support?(t>=land?track.b:track.a):null};
     stationHop={lift:flight,load,foot:support};
   }
-  const hop=overRun?.bob??(stationHop?.lift||0)*(shuffle?2.85:ringBalance?4.7:8.5)*scale;
+  const hop=overRun?.bob??(stationHop?.lift||0)*(ringBalance?.continuous?limit(2.1+(track?.length||0)*.05,2.4,3.8):ringBalance?4.7:8.5)*scale;
   return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle,ringBalance,overRun,jump};
 }
 export function humanPlayer(o,p,f,t,all){
@@ -699,13 +731,15 @@ export function humanPlayer(o,p,f,t,all){
   const skipBlend=win?smoothMotion((q-win.from)*track.length/3.5)*smoothMotion((win.to-q)*track.length/3.5):1;
   const activeSkip=track?.skipMode&&(!win||skipBlend>.001)?track.skipMode:undefined;
   const x=p.x+(stop?stop.x*q:0),y=p.y+(stop?stop.y*q:0);
+  const lateral=moving&&(!!track?.shuffleSpans||activeSkip==='side'&&!track.ringSteps);
+  const lateralPlan=lateral?lateralSteps(track,q,track.shuffleFacing??trackFacing(track,q,facing)+(track.skipTurn||0)):null;
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x,y,lift:hop,
     ringSteps:track?.ringSteps,ringTime:t,overRun,jump,
     frontSkip:a?.k==='skipFront'&&track?.skipMode==='front',shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:activeSkip,skipBlend,
-    backSteps:track?.backwards?backwardSteps(track,q):null,
-    landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
+    backSteps:track?.backwards?backwardSteps(track,q):null,lateralSteps:lateralPlan,
+    landing:ringBalance,
     skipTurn:shuffle?shuffle[2]*Math.PI/2:track?.skipTurn,facing,
-    cycles:shuffle?(q-shuffle[0])/(shuffle[1]-shuffle[0]||1):cycles,bank:shuffle?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),naturalRun:!!a&&(['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='hurdleShuffle'&&!shuffle||a.k==='skip'&&!!win)&&!a.controlSide&&!activeSkip,tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
+    cycles,bank:lateral?0:bank,speed:speed*.083,distance,carry:!!a&&dribbles(a.k),naturalRun:!!a&&(['run','slalom','carry','weaveBall'].includes(a.k)||a.k==='skip'&&!!win)&&!a.controlSide&&!activeSkip,tightCarry:a?.k==='weaveBall'&&!!track?.slalomStep,clock:(f?f.start+t*f.duration:0)/1000};
 }
 
 export function compile(d) {
@@ -739,7 +773,7 @@ export function compile(d) {
       let line = stationKind[a.k]
         ? exerciseRoute(a, from, before)
         : path(from, lateral || offset || before.get(a.destinationId) || a.to, a.curve);
-      if(!['hops','skip','backwardSlalom','slalom','weaveBall'].includes(a.k))line.timing=curveTiming(line);
+      if(!['hops','skip','backwardSlalom','hurdleShuffle','skipSide','slalom','weaveBall'].includes(a.k))line.timing=curveTiming(line);
       if(line.skipWindow)line.timing=ladderTiming(line);
       if(['skipSide','skipFront','skip'].includes(a.k))line.skipMode=a.k==='skipSide'||a.lateralSkip?'side':'front';
       // Recognise the lateral out-and-back through a ring before a coach's feed.
@@ -784,14 +818,15 @@ export function compile(d) {
       ...s.actions.map(
         (a) =>
           paths.get(a).ringSteps?920:(paths.get(a).length * 1000) /
-          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:32, carry: 72, pass: 303, shot: 445, slalom: Math.min(43,23+.53*(paths.get(a).slalomSpacing||36)), backwardSlalom: 29, weaveBall: Math.min(36,20+.49*(paths.get(a).slalomSpacing||36)), skip: 43, hops: 67, hurdleShuffle:42 }[
+          (paths.get(a).skipCoach?32:{ run: 69, skipFront:36,skipSide:28, carry: 72, pass: 303, shot: 445, slalom: Math.min(43,23+.53*(paths.get(a).slalomSpacing||36)), backwardSlalom: 29, weaveBall: Math.min(36,20+.49*(paths.get(a).slalomSpacing||36)), skip: 43, hops: 67, hurdleShuffle:24 }[
             a.k
           ] * (a.k === 'run' && Number.isFinite(a.pace) ? limit(a.pace, 1, 1.8) : 1)),
       ),
     );
     const controlTime=Math.max(0,...s.actions.filter(a=>a.controlSide).map(a=>paths.get(a).length/44*1000));
     const ladderTime=Math.max(0,...s.actions.filter(a=>paths.get(a).skipWindow).map(a=>paths.get(a).timing.seconds*1000));
-    const duration = Math.max(controlTime,ladderTime,s.seconds?s.seconds*1000:limit(length,s.actions.some(a=>a.k==='run'&&a.pace>1)?550:850,9000));
+    const sideTime=Math.max(0,...s.actions.filter(a=>['hurdleShuffle','skipSide'].includes(a.k)&&!paths.get(a).ringSteps).map(a=>paths.get(a).length/(a.k==='hurdleShuffle'?24:28)*1000));
+    const duration = Math.max(controlTime,ladderTime,sideTime,s.seconds?s.seconds*1000:limit(length,s.actions.some(a=>a.k==='run'&&a.pace>1)?550:850,9000));
     const kicks = new Map();
     let conflict = false;
     for (const action of s.actions.filter((a) => withBall(a.k))) {
@@ -2126,7 +2161,7 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=28');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=29');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
