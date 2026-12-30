@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compile, sample, humanPlayer} from '../mister-board.js';
+import {animatePractice, prepareReplay, practiceExample} from '../mister-board-replay.js';
+import {cameraState, nextCamera, directReplay} from '../mister-board-director.js';
+
+const engine={impact:e=>({forward:3,side:e.foot==='left'?-1:1,height:e.serve?21:({header:21,volley:8,bounce:1.3}[e.contact]||0)})};
+function play(drill){
+  const plan=compile(drill),replay=prepareReplay(plan,drill.items,engine);
+  function at(i,t,camera=cameraState(),focus=''){
+    const f=plan.frames[i],{pos,balls}=sample(f,t);
+    const people=drill.items.filter(p=>f.visual.has(p.id)).map(p=>humanPlayer(p,pos.get(p.id),f,t,drill.items));
+    const art=animatePractice(replay,f,t,people,balls,pos,'zone');
+    return directReplay(art,f,t,camera,focus);
+  }
+  return {plan,at};
+}
+const player={id:'a',kind:'red',num:7,x:210,y:640};
+const run={k:'run',who:'a',to:{x:190,y:510},curve:{x:250,y:610}};
+const near=(a,b)=>assert.ok(Math.abs(a-b)<.00001,`${a} vs ${b}`);
+
+test('a drawn path sets the camera, feet and trail even on backwards seeks',()=>{
+  const d={items:[player],steps:[{seconds:4,actions:[run]}]},initial=structuredClone(d);
+  const {plan,at}=play(d);
+  const shot=at(0,.37);
+  assert.equal(shot.lens.mode,'pro');
+  assert.equal(plan.duration,4000);
+  const p=sample(plan.frames[0],.37).pos.get('a');
+  near(shot.lens.spot.x,p.x);near(shot.lens.spot.y,p.y);
+  near(shot.lens.trail[0][0].x,p.x);near(shot.lens.trail[0][0].y,p.y);
+  assert.equal(shot.people[0].stride3D.kind,'run');
+  assert.notDeepEqual(at(0,.98).lens,shot.lens);
+  assert.deepEqual(at(0,.37).lens,shot.lens);
+  assert.deepEqual(initial,d);
+});
+
+test('rotated and scaled ladder uses the six actual cell centers in travel order',()=>{
+  for(const angle of [0,90,135,180,270]){
+    const scale=.62,x=315,y=490,u=Math.sin(angle*Math.PI/180),v=-Math.cos(angle*Math.PI/180);
+    const ladder={id:'l',kind:'ladder',x,y,angle,scale};
+    const items=[{...player,x:x-65*u,y:y-65*v},ladder];
+    const {at}=play({items,steps:[{actions:[{k:'skip',who:'a',stations:['l'],to:ladder}]}]});
+    const {contacts,targets,track}=at(0,.5).people[0].stride3D;
+    assert.equal(targets.size,6);
+    [...targets].forEach((index,i)=>{
+      const p=track.at(contacts[index]),distance=(-45+18*i)*scale;
+      near(p.x,x+u*distance);near(p.y,y+v*distance);
+    });
+  }
+});
+
+test('a long approach stays grounded and each jump peaks on the actual bar',()=>{
+  const bars=[570,552,514].map((y,i)=>({kind:i?'hurdle':'hurdleHigh',id:'h'+i,x:210,y}));
+  const items=[player,...bars];
+  const action={k:'hops',who:'a',stations:bars.map(h=>h.id),to:bars.at(-1)};
+  const {at,plan}=play({items,steps:[{seconds:6,actions:[action]}]});
+  assert.equal(plan.duration,6000);
+  assert.equal(at(0,.12).people[0].jump,null);
+  for(const bar of bars){
+    let lo=0,hi=1;
+    for(let i=0;i<36;i++){
+      const t=(lo+hi)/2;
+      if(sample(plan.frames[0],t).pos.get('a').y>bar.y)lo=t;else hi=t;
+    }
+    const p=at(0,hi).people[0];
+    near(p.jump.phase,.5);
+    near(p.stride3D.weight,1);
+  }
+  const end=at(0,1).people[0];
+  assert.ok(end.y<bars.at(-1).y);
+  near(end.lift,0);
+});
+
+test('explicit landing, backpedalling and lateral footwork retain their own animation',()=>{
+  const r={kind:'ring',id:'r',x:210,y:626},pole={kind:'pole',id:'m',x:210,y:518};
+  for(const settings of [{k:'hops',stations:['r'],landingFoot:'left'},{k:'skipSide'},{k:'backwardSlalom',stations:['m']}]){
+    const action={who:'a',to:r,...settings};
+    const {at}=play({items:[player,r,pole],steps:[{actions:[action]}]});
+    const p=at(0,.55).people[0];
+    assert.equal(p.stride3D,undefined);
+    assert.ok(p.landing||p.backSteps||p.skipMode==='side');
+  }
+});
+
+test('automatic framing keeps both runners, while a chosen player can be followed alone',()=>{
+  const other={...player,id:'b',kind:'blue',num:4,x:280};
+  const items=[player,other],actions=[run,{k:'run',who:'b',to:{x:295,y:510}}];
+  const {at}=play({items,steps:[{actions}]});
+  const {people:[a,b],lens}=at(0,.5);
+  near(lens.x,(a.x+b.x)/2);near(lens.y,(a.y+b.y)/2);
+  assert.ok(lens.span>Math.hypot(a.x-b.x,a.y-b.y));
+  const alone=at(0,.5,cameraState(),'b');
+  assert.equal(alone.lens.who,'b');assert.ok(alone.lens.span<lens.span);
+});
+
+test('trace, orbit, zoom and wide view change only the replay, never the setup',()=>{
+  const camera=cameraState(),{at}=play({items:[player],steps:[{actions:[run]}]});
+  const first=at(0,.4,camera);
+  Object.assign(camera,{orbit:.4,zoom:.8,trace:false});
+  const next=at(0,.4,camera);
+  near(next.lens.yaw-first.lens.yaw,.4);
+  near(next.lens.height,first.lens.height*.8);
+  assert.equal(next.lens.trail.length,0);assert.equal(next.lens.spot,null);
+  for(let i=1;i<=4;i++){
+    nextCamera(camera);
+    assert.equal(camera.index,i);assert.equal(camera.zoom,1);assert.equal(camera.orbit,0);
+    const shot=at(0,.4,camera);
+    assert.equal(shot.lens?.mode,i<4?'pro':undefined);
+    assert.deepEqual(shot.balls,first.balls);
+  }
+  nextCamera(camera);assert.equal(camera.index,0);
+});
+
+for(const type of ['action','ground','volley','bounce','header']){
+  test('real ball and touch timing survive camera changes for '+type,()=>{
+    const d=practiceExample(type,'left'),initial=structuredClone(d),{at,plan}=play(d);
+    for(const f of plan.frames)for(const t of [0,.2,.53,.85,1]){
+      const {people,lens,balls}=at(f.index,t);
+      assert.equal(lens.mode,'pro');
+      assert.ok([lens.yaw,lens.x,lens.y,lens.height,lens.span].every(Number.isFinite));
+      assert.deepEqual(balls,at(f.index,t,{...cameraState(),index:4}).balls);
+      for(const p of people)if(p.intent&&Math.abs(p.intent.since)<.37)assert.equal(p.stride3D,undefined);
+      if(f.kicks.size&&[...f.kicks.values()].some(k=>['shot','pass'].includes(k.k))){
+        const ball=balls.find(b=>f.kicks.has(b.id));
+        assert.ok(Math.hypot(ball.x-lens.x,ball.y-lens.y)<lens.span/2);
+      }
+    }
+    assert.deepEqual(d,initial);
+  });
+}

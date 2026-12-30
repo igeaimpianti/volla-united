@@ -1,5 +1,8 @@
 // Body adaptation, atlas and stride helpers adapted from andrewRowlinson/soccerviewer (MIT).
 import * as THREE from './three-local.js?v=169';
+import {createVenue} from './venue.js?v=1';
+import {jersey,relaxHands} from './kit.js?v=1';
+import {applyStride} from './stride.js?v=1';
 const { GLTFLoader, clone } = THREE;
 export function adoptBody(clipsGlb, sculptGlb, dlog) {
   sculptGlb.scene.updateMatrixWorld(true);
@@ -210,6 +213,9 @@ export function kitTexture(shirt, shorts, sock, hands, number, ink = null, clubK
   ink = ink || '#ffffff';
   const key = `${shirt}|${shorts}|${sock}|${hands}|${number ?? ''}|${ink}|${clubKit}|${badge}`;
   if (kitTexCache.has(key)) return kitTexCache.get(key);
+  if(clubKit&&badge&&kitCrest&&number!=null){
+    const map=jersey(kitCrest,number);kitTexCache.set(key,map);return map;
+  }
   const W = 512, H = 512;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
@@ -303,6 +309,8 @@ async function loadAssets(base,gzip){
  const [animated,body,crest]=await Promise.all([asset(loader,base,'clips',gzip),asset(loader,base,'player',gzip),
    new Promise(resolve=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>resolve(null);img.src=new URL('../logo.png',base).href;})]);
  kitCrest=crest;
+ // The sculpt is still in its native bind space at this point.
+ body.scene.traverse(o=>{if(o.isSkinnedMesh&&o.material.name==='skin')relaxHands(o)});
  adoptBody(animated,body);
  stripRootMotion(animated.animations);
  const motion={};
@@ -388,11 +396,21 @@ function gearGroup(scene,item){
    }
    return;
  }
- if(item.kind==='ring'){mesh=new THREE.Mesh(geometries.ring,material('#00e6d8'));mesh.rotation.x=-Math.PI/2;pos.y=.04;}
+ if(item.kind==='cone'){
+   const scale=item.scale||1,r=t=>(.145-.115*t)*scale;
+   let a=0;
+   for(const b of [.33,.48,.73,.84,1]){
+     const m=new THREE.Mesh(new THREE.CylinderGeometry(r(b),r(a),(b-a)*.42*scale,16),material(b===.48||b===.84?'#fffcf6':'#1558bf'));
+     m.position.copy(pos);m.position.y=(.028+.21*(a+b))*scale;scene.add(m);a=b;
+   }
+   const foot=new THREE.Mesh(new THREE.CylinderGeometry(.179*scale,.18*scale,.031*scale,8),material('#1558bf'));
+   foot.position.copy(pos);foot.position.y=.016*scale;scene.add(foot);return;
+ }
+ if(item.kind==='ring'){mesh=new THREE.Mesh(geometries.ring,material('#1453c6'));mesh.rotation.x=-Math.PI/2;pos.y=.04;}
  else if(item.kind==='ladder'||item.kind==='groundPole'||item.kind==='hurdle'||item.kind==='hurdleHigh'){
    const ang=(item.angle||0)*Math.PI/180,cs=Math.cos(ang),sn=Math.sin(ang),s=item.scale||1,q=(u,v,z=.3)=>[item.x+(cs*u-sn*v)*s,item.y+(sn*u+cs*v)*s,z*s];
    if(item.kind==='ladder'){
-     for(const u of [-12,12])lane(scene,q(u,-54),q(u,54),'#f8b82f');
+     for(const u of [-12,12])lane(scene,q(u,-54),q(u,54),'#181f2c');
      for(let v=-54;v<=54;v+=18)lane(scene,q(-12,v),q(12,v),'#f8b82f');
    }else if(item.kind==='groundPole')lane(scene,q(-56,0),q(56,0),'#f8b82f',.055);
    else {
@@ -439,9 +457,10 @@ function makeGoal(scene,x,y,w,h,ang=0,side=1){
 }
 // Static pitch, mown in the direction of play. A single texture keeps the
 // number of draw calls independent of the number of markings.
-function turf(lines){
+function turf(lines,markings=false){
  const c=document.createElement('canvas');c.width=1536;c.height=2208;
  const g=c.getContext('2d');g.scale(2.4,2.4);
+ if(!markings){
  g.fillStyle='#387335';g.fillRect(0,0,640,920);
  for(let i=0;i<20;i++){
    g.fillStyle=i%2?'#327340':'#408344';g.fillRect(i*32,0,32,920);
@@ -462,6 +481,7 @@ function turf(lines){
  const fade=g.createRadialGradient(320,460,95,320,460,580);
  fade.addColorStop(0,'#e1ffbd09');fade.addColorStop(1,'#09291033');
  g.fillStyle=fade;g.fillRect(0,0,640,920);
+ }
  g.strokeStyle='#f6fff1';g.fillStyle='#f6fff1';g.lineWidth=1.04;
  g.strokeRect(22,28,596,864);
  function arc(x,y,r,from=0,to=Math.PI*2,fill=false){
@@ -478,7 +498,7 @@ function turf(lines){
    }
  }
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
- return new THREE.MeshBasicMaterial({map:tex,toneMapped:false});
+ return new THREE.MeshBasicMaterial({map:tex,toneMapped:false,transparent:markings,depthWrite:!markings});
 }
 function groundGroup(scene,layout,grass){
  const floor=new THREE.Mesh(new THREE.PlaneGeometry(640*UNIT,920*UNIT),grass);
@@ -489,7 +509,7 @@ function groundGroup(scene,layout,grass){
 }
 function cameraFor(box,w,h,lens=null){
  const detail=lens?.mode==='detail',yaw=lens?.yaw||0;
- const elevation=lens?.mode==='side'?.275:lens?.hoop?.46:detail?.225:lens?.station?.49:.64,aspect=w/h;
+ const elevation=lens?.mode==='pro'?lens.elevation:lens?.mode==='side'?.275:lens?.hoop?.46:detail?.225:lens?.station?.49:.64,aspect=w/h;
  const midX=lens?.x??(box.minX+box.maxX)/2;
  const midY=lens?.mode==='action'&&!lens.station?THREE.MathUtils.clamp(lens.y,Math.min(100,70/aspect),920-Math.min(113,64/aspect)):lens?.y??(box.minY+box.maxY)/2;
  const close=detail?lens.close||0:0;
@@ -498,7 +518,7 @@ function cameraFor(box,w,h,lens=null){
  const units=detail?Math.max(31,(lens.span||35)/aspect)*(1-close)+Math.max(13,15/aspect)*close:lens?Math.max(lens.height||94,(lens.span||103)/aspect):fullH;
  const y=units*UNIT*.5,x=y*aspect;
  // Render the replay with depth. The plan view retains its exact editing scale.
- const fov=lens?.mode==='side'?29:detail?13:17;
+ const fov=lens?.mode==='pro'?37:lens?.mode==='side'?29:detail?13:17;
  const distance=lens?y/Math.tan(fov*Math.PI/360):215;
  const camera=lens?new THREE.PerspectiveCamera(fov,aspect,.1,800):new THREE.OrthographicCamera(-x,x,y,-y,.01,800);
  const direction=new THREE.Vector3(-Math.sin(yaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(yaw)*Math.cos(elevation));
@@ -830,11 +850,11 @@ function makeModel(assets,team,number){
  model.traverse(o=>{
    if(o.isBone)bones[o.name]=o;
    if(!o.isMesh||!o.material)return;
-   o.frustumCulled=false;
+   o.frustumCulled=false;o.castShadow=true;
    const name=o.material.name;
    if(name==='boot'){
      const boot=o.material.clone();boot.roughness=.63;
-     boot.color.set(team==='coach'?'#252937':team==='keeper'?'#ffb347':['#f4f3e7','#87d5cc','#f59d68'][number%3]||'#f4f3e7');
+     boot.color.set(team==='coach'?'#252937':team==='keeper'?'#ffb347':team==='red'?'#fffdfa':['#f4f3e7','#87d5cc','#f59d68'][number%3]||'#f4f3e7');
      owned.push(boot);o.material=boot;
    }else if(name==='kit'){
      o.geometry=matchFit(o.geometry);
@@ -855,9 +875,11 @@ function makeModel(assets,team,number){
  // The animation mixer skips unchanged tracks. Restore the unmodified
  // pose first so repeated frames and paused scrubbing never compound twists.
  const raw=Object.values(bones).map(b=>[b,b.quaternion.clone()]);
+ let baseHip=null;
  function pose(p){
+   if(baseHip){bones.body.position.copy(baseHip);baseHip=null;}
    for(const [bone,q] of raw)bone.quaternion.copy(q);
-   group.position.copy(point(p.x,p.y,Math.max(0,p.lift||0)));
+   group.position.copy(point(p.x,p.y,p.stride3D?0:Math.max(0,p.lift||0)));
    group.scale.setScalar(p.displayScale||1);
    // GameplayFootball's rig faces +Z; pitch positions are X/Z.
    group.rotation.y=Math.PI/2-p.facing;
@@ -975,6 +997,7 @@ function makeModel(assets,team,number){
      head.quaternion.copy(head.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
      head.updateMatrixWorld(true);
    }
+   if(p.stride3D)baseHip=applyStride(bones,p);
    return {bones,group};
  }
  return {group,pose,bones,dispose(){mixer.stopAllAction();for(const m of owned)m.dispose();}};
@@ -1039,6 +1062,26 @@ export async function createHumanEngine(base,{gzip=false}={}){
  const models=new Map(),grass=new Map(),world=new THREE.Scene();
  const hemi=new THREE.HemisphereLight('#e7efff','#ad946b',1.52),sun=new THREE.DirectionalLight('#fff4e6',2.85),bounce=new THREE.DirectionalLight('#e4f0ff',.78);
  sun.position.set(-20,36,23);bounce.position.set(13,10,-19);world.add(hemi,sun,bounce);
+ let venue=null;
+ const daylight=new THREE.DirectionalLight('#fff0d6',2.45);
+ daylight.castShadow=true;daylight.visible=false;daylight.shadow.mapSize.set(1024,1024);
+ daylight.shadow.bias=-.00015;daylight.shadow.normalBias=.018;
+ Object.assign(daylight.shadow.camera,{near:.5,far:115});
+ world.add(daylight,daylight.target);
+ function setLight(lens){
+   const pro=lens?.mode==='pro';
+   if(pro&&!venue)venue=createVenue(world);
+   venue?.update(lens);
+   gl.shadowMap.enabled=daylight.visible=pro;
+   sun.visible=!pro;
+   if(!pro)return;
+   const radius=THREE.MathUtils.clamp(camera.userData.units*UNIT*1.6,8,50);
+   const texel=2*radius/1024;
+   const x=Math.round(lens.x*UNIT/texel)*texel,z=Math.round(lens.y*UNIT/texel)*texel;
+   daylight.position.set(x+31,30,z+7);daylight.target.position.set(x,0,z);
+   Object.assign(daylight.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius});
+   daylight.shadow.camera.updateProjectionMatrix();
+ }
  let floor=null,lastLayout='',equipment=null,lastGear='',camera=null,w=0,h=0;
  const ballGroup=new THREE.Group(),shadows=[],ballShadows=[];world.add(ballGroup);
  const ballMat=new THREE.MeshStandardMaterial({map:ballTexture,roughness:.72});
@@ -1071,6 +1114,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
      lastGear=gearKey;clear(equipment);equipment=new THREE.Group();world.add(equipment);
      for(const g of gear)gearGroup(equipment,g);
      batchBars(equipment);
+     for(const m of equipment.children)m.castShadow=true;
    }
    const steps=lens?.mode==='detail'&&people.find(p=>p.id===lens.who)?.ringSteps;
    if(steps){
@@ -1079,12 +1123,18 @@ export async function createHumanEngine(base,{gzip=false}={}){
      lens={...lens,x:ring.x,y:ring.y,span:39,yaw:yaw+(lens.orbit||0),hoop:true};
    }
    camera=cameraFor(box,w,h,lens);
+   const pro=lens?.mode==='pro';
+   setLight(lens);
+   const surface=pro?'paint:'+layout:layout;
+   if(!grass.has(surface))grass.set(surface,turf(layout,true));
+   floor.children[0].material=grass.get(surface);
    // No figures, nets or equipment between the athlete and the technique camera.
    const detail=lens?.mode==='detail';
    equipment.visible=!detail||!!steps;
    for(const g of floor.children)g.visible=!detail||g.geometry.type==='PlaneGeometry';
    for(const a of models.values())a.group.visible=false;
    for(const sh of shadows)sh.mesh.visible=false;
+   floor.children[1].visible=!pro;
    let count=0;
    for(const p of people){
      if(detail?p.id!==lens.who:!visible(p,camera))continue;
@@ -1099,6 +1149,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
        model.group.scale.y*=stature;
        model.group.updateMatrixWorld(true);
      }
+     if(pro)continue;
      if(!shadows[count]){const sh=createShadow();shadows.push(sh);world.add(sh.mesh);}
      const shadow=shadows[count++];shadow.mesh.visible=true;shadow.update(model,p);
    }
@@ -1141,6 +1192,7 @@ export async function createHumanEngine(base,{gzip=false}={}){
    return p?{x:p.x/UNIT,y:p.z/UNIT}:null;
  }
  function dispose(){
+   venue?.dispose();daylight.shadow.dispose();
    surround.geometry.dispose();surround.material.dispose();
    clear(equipment);clear(floor);
    for(const model of models.values())model.dispose();

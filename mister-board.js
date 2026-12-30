@@ -1,3 +1,4 @@
+import {cameraNames,cameraState,nextCamera,directReplay} from './mister-board-director.js?v=1';
 import {prepareReplay,animatePractice,practiceExample,eventAt,eventStage,describeEvent} from './mister-board-replay.js?v=6';
 import { buildWrittenExercise } from './mister-board-instructions.js?v=15';
 import { passTechnique, techniqueWords, serviceFor, lateralControl, endpointHeight, ballHeight, drawAthlete, releaseAt, contactPose, smoothMotion, turnBetween, approachTouch, PITCH_GOAL, PITCH_ATHLETE_SCALE, gaitFoot, RUN_STEP, curveTiming, routeClock, stationJump } from './mister-board-technique.js?v=13';
@@ -61,7 +62,7 @@ const names = {
   backwardSlalom: 'Slalom all’indietro',
   weaveBall: 'Slalom con palla',
   skip: 'Skip scaletta',skipFront:'Skip frontale',skipSide:'Skip laterale',
-  hops: 'Salti nei cerchi',
+  hops: 'Salti · cerchi e over',
   hurdleShuffle: 'Saltelli laterali tra gli over',
   run: 'Corsa',
   carry: 'Conduzione',
@@ -261,7 +262,44 @@ function stride(t, start, end, w=0.19) {
   const edge = (x, s) => s * x + ((v - s) * x * x) / (2 * w);
   return t < w ? edge(t, start) : t > 1 - w ? 1 - edge(1 - t, end) : (w * (start + v)) / 2 + (t - w) * v;
 }
-const travelAt=(t,line)=>line.landingFoot
+// Give the run-up its own time. Every apex stays on the selected bar, even
+// if the first one is farther away than the spacing between successive bars.
+function hurdleSchedule(beats,length){
+  const centers=[...new Set(beats.slice(1,-1))];
+  const windows=[],timing=[[0,0]];
+  let seconds=0,last=0;
+  for(let i=0;i<centers.length;i++){
+    const apex=centers[i],half=10/length;
+    const from=Math.max(apex-half,i?(centers[i-1]+apex)/2:0);
+    const to=Math.min(apex+half,i+1<centers.length?(apex+centers[i+1])/2:1);
+    if(from>last){
+      seconds+=(from-last)*length/48;
+      timing.push([seconds,from]);
+    }
+    if(apex>from)timing.push([seconds+=.345,apex]);
+    if(to>apex)timing.push([seconds+=.345,to]);
+    windows.push({from,apex,to});
+    last=to;
+  }
+  if(last<1)timing.push([seconds+=(1-last)*length/48,1]);
+  return {windows,seconds,at(t){
+    const at=t*seconds;
+    let i=1;
+    while(i<timing.length-1&&timing[i][0]<at)i++;
+    const [a,x]=timing[i-1],[b,y]=timing[i];
+    return lerp(x,y,limit((at-a)/(b-a||1),0,1));
+  }};
+}
+function crossing(track,q){
+  const list=track.bars.windows;
+  const i=list.findIndex(b=>q>=b.from&&q<=b.to);
+  if(i<0)return null;
+  const {from,apex,to}=list[i];
+  const phase=q<apex?.5*(q-from)/(apex-from):.5+.5*(q-apex)/(to-apex||1);
+  const enter=from>0&&list[i-1]?.to!==from,exit=to<1&&list[i+1]?.from!==to;
+  return {from,to,phase,blend:Math.min(enter?smoothMotion(phase/.15):1,exit?smoothMotion((1-phase)/.15):1)};
+}
+const travelAt=(t,line)=>line.bars?line.bars.at(t):line.landingFoot
   ? smoothMotion((t-.15)/.70)
   : line.overFoot?t
   : routeClock(stride(t,line.start,line.end,line.backwards ? .14 : .19),line.timing);
@@ -283,7 +321,7 @@ function stationTargets(items, kind, start, last) {
     dy = last.y - start.y,
     length = Math.hypot(dx, dy) || 1;
   return items
-    .filter((o) => o.kind === last.kind)
+    .filter(o=>o.kind===last.kind||(kind==='hops'&&['hurdle','hurdleHigh'].includes(last.kind)&&['hurdle','hurdleHigh'].includes(o.kind)))
     .map((o) => {
       const x = o.x - start.x,
         y = o.y - start.y;
@@ -307,7 +345,7 @@ function exerciseRoute(action, start, objects) {
     return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
   };
   const shift = (o, v, n) => ({ x: o.x + v.x * n, y: o.y + v.y * n });
-  let slalomAxis, shuffleFacing, shuffleSpans;
+  let slalomAxis, shuffleFacing, shuffleSpans,clearBars=false;
   const landingFoot=action.k==='hops'&&stations.length===1&&stations[0].kind==='ring'&&
     ['left','right'].includes(action.landingFoot)?action.landingFoot:null;
   const backwards=action.k==='backwardSlalom';
@@ -338,6 +376,13 @@ function exerciseRoute(action, start, objects) {
     knot(shift(o, v, 72 * scale));
   } else if (action.k === 'hops') {
     for (const o of stations) knot(o, true);
+    // A bar is the apex of a jump, not the landing point. Single-foot
+    // overs and designated ring landings have their own timing.
+    if(!action.overStep&&stations.every(o=>['hurdle','hurdleHigh','groundPole'].includes(o.kind))){
+      const last=stations.at(-1),prev=stations.at(-2)||start;
+      const beyond=shift(last,axis(prev,last),limit(dist(prev,last)/2,6,10));
+      knot(beyond);clearBars=true;
+    }
   } else {
     const v = axis(backwards&&stations.length>1?stations[0]:start, stations.at(-1)),
       side = { x: -v.y, y: v.x };
@@ -389,6 +434,7 @@ function exerciseRoute(action, start, objects) {
     b: pts.at(-1),
     length,
     beats,shuffleFacing,backwards,landingFoot,
+    bars:clearBars?hurdleSchedule(beats,length):null,
     backAxis:backwards&&slalomAxis?Math.atan2(slalomAxis.y,slalomAxis.x)+Math.PI:null,
     shuffleSpans:shuffleSpans?.map(([a,b,side])=>[atKnot[a]/length,atKnot[b]/length,side]),
     at(t) {
@@ -571,7 +617,10 @@ function motionAt(o,f,t){
   const speed=moving?track.length*(travelAt(upper,track)-travelAt(lower,track))/((upper-lower)*f.duration/1000):0;
   const distance=phase+(moving?q*track.length:0);
   const shuffle=track?.shuffleSpans?.find(([start,end])=>q>=start&&q<end);
-  let stationHop=shuffle?stationJump(q,shuffle.slice(0,2)):a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
+  const jump=track?.bars?crossing(track,q):null;
+  let stationHop=shuffle?stationJump(q,shuffle.slice(0,2))
+    :track?.bars?(jump?stationJump(jump.phase,[0,1]):null)
+    :a?.k==='hops'&&track?stationJump(q,track.beats||[0,1]):null;
   let ringBalance=null;
   const overRun=track?.overFoot?overStride(track,t):null;
   if(overRun)stationHop=null;
@@ -585,10 +634,10 @@ function motionAt(o,f,t){
     stationHop={lift:flight,load,foot:support};
   }
   const hop=overRun?.bob??(stationHop?.lift||0)*(shuffle?3.9:ringBalance?4.7:8.5)*scale;
-  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle,ringBalance,overRun};
+  return {v,moment,scale,a,track,moving,guard,q,facing,speed,distance,stationHop,hop,shuffle,ringBalance,overRun,jump};
 }
 export function humanPlayer(o,p,f,t,all){
-  const {v,a,hop,facing,speed,distance,track,moving,q,shuffle,ringBalance,stationHop,overRun}=motionAt(o,f,t);
+  const {v,a,hop,facing,speed,distance,track,moving,q,shuffle,ringBalance,stationHop,overRun,jump}=motionAt(o,f,t);
   const phases=v?.cycles||[0],u=t*(phases.length-1),i=Math.floor(u);
   const cycles=lerp(phases[i],phases[i+1]??phases[i],u-i);
   const curve=moving?Math.sin(trackFacing(track,Math.min(1,q+.065),facing)-trackFacing(track,Math.max(0,q-.065),facing)):0;
@@ -596,7 +645,7 @@ export function humanPlayer(o,p,f,t,all){
   const stop=track?.ringStop;
   const x=p.x+(stop?stop.x*q:0),y=p.y+(stop?stop.y*q:0);
   return {id:o.id,team:o.kind,number:displayNumber(o,all),x,y,lift:hop,
-    ringSteps:track?.ringSteps,ringTime:t,overRun,
+    ringSteps:track?.ringSteps,ringTime:t,overRun,jump,
     frontSkip:a?.k==='skipFront'&&track?.skipMode==='front',shuffle:!!shuffle,backwards:!!track?.backwards,skipMode:track?.skipMode,
     backSteps:track?.backwards?backwardSteps(track,q):null,
     landing:ringBalance||(shuffle?{load:stationHop.load,flight:stationHop.lift,lateral:shuffle[2]}:null),
@@ -675,6 +724,7 @@ export function compile(d) {
       paths.set(a, path(before.get(a.who), pos.get(a.target) || pos.get(a.destinationId) || a.to, a.curve));
     const length = Math.max(
       500,
+      ...s.actions.map(a=>(paths.get(a).bars?.seconds||0)*1000),
       ...s.actions.map(
         (a) =>
           paths.get(a).ringSteps?920:(paths.get(a).length * 1000) /
@@ -897,7 +947,16 @@ dialog{background:#101720;color:#fff;border:1px solid #364355;padding:16px;borde
 @media(max-width:380px){.bar button{min-width:30px;font-size:11px;padding:4px 5px}#stageTools .ico{font-size:17px}.brand{flex:1}.brand .cap{font-size:8px}.meta{grid-template-columns:1fr}}
 
 @media(max-width:780px){.work{display:flex;flex-direction:column;gap:0}.side,.stage{width:100%}.card{padding:8px}.field{max-height:55dvh}.stage{display:flex;flex-direction:column}.stage>.field{width:100%;height:auto;max-width:38.26dvh}.tools{grid-template-columns:repeat(4,minmax(0,1fr))}.tools button{font-size:11px}.row button{padding:7px 9px}.brand .cap{letter-spacing:1px;font-size:9px}.side{order:2}.stage{order:1}.meta{grid-template-columns:1fr 115px}.bar{gap:4px}.bar button{font-size:12px;padding:5px 7px}.bar .ico{font-size:19px}}
-@media(orientation:landscape) and (max-height:570px){#show[open]{grid-template-columns:minmax(0,1fr) 215px;grid-template-rows:auto 1fr}#show .field{grid-row:1/3;grid-column:1}#show .bar{flex-wrap:wrap}}
+@media(orientation:landscape) and (max-height:570px){
+ #show[open]{grid-template-columns:minmax(0,1fr) 215px;grid-template-rows:auto minmax(0,1fr)}
+ #show .field{grid-row:1/3;grid-column:1}
+ #show .bar,#show>.row{flex-wrap:wrap}
+ #show>.row>.grow{flex:1 0 100%;max-width:100%}
+ #showSession,#showContext{display:none}
+ #show .deck{max-height:100%;overflow:auto}
+ #show #caption{font-size:16px;min-height:1.75em}
+ #show .deck button,#show>.row button{min-height:34px;padding:5px 9px}
+}
 [hidden]{display:none!important}`;
 function circle(c, x, y, r, fill, stroke, width = 2) {
   c.beginPath();
@@ -1193,6 +1252,12 @@ export function openBoard(host, db, profile, mark) {
  .demoAccess{margin-top:7px}.demoAccess #motionStatus{flex:1}
  #stageTools{flex-wrap:wrap}#stageTools button{padding-inline:7px;min-width:30px}
  #savedPreviewField[data-angle]{touch-action:pan-y;cursor:grab}
+ #savedPreviewField[data-pro]{touch-action:none;cursor:grab}
+ #proControls{position:absolute;z-index:2;bottom:8px;left:8px;display:flex;gap:5px}
+ #proControls[hidden]{display:none}
+ #proControls button{background:#121c27de;border:1px solid #ffffff50;min-height:33px;padding:4px 10px;font-size:12px;color:white}
+ #proControls button[aria-pressed=true]{color:#ffdc79}
+ #savedViews [data-b=replayPro]{white-space:nowrap}
  #demoChoices{display:flex;gap:6px;margin:6px 0}#demoChoices[hidden]{display:none}
  #demoChoices select{font-size:14px;min-width:0}#demoFoot{width:37%}
  @media(max-width:620px){
@@ -1277,7 +1342,8 @@ export function openBoard(host, db, profile, mark) {
  <div class="row spread demoAccess"><span class="muted" id="motionStatus" role="status">Caricamento dei giocatori…</span>${B('tryMotion','Prova i gesti','active')}</div>
  <div class="work"><div class="card stage">
  <div id="stageTools" class="bar">${B('undo', '↶', 'ico')}${B('redo', '↷', 'ico')}${B('grid', 'Griglia')}${B('lines', 'Linee')}${B('fit', 'Inquadra', 'grow')}${B('figures','3D','active')}${B('stage3dDraft','Replay','active')}</div>
- <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas></div>
+ <div id="workspace"><div class="field"><canvas id="grass"></canvas><canvas id="actors" aria-label="Campo interattivo"></canvas>
+ <div id="proControls" hidden>${B('proCamera','Regia 3D')}${B('proTrace','Traccia')}</div></div>
  <div class="deck"><div id="legend"><span>Passaggio</span><span>Corsa</span><span>Guida palla</span></div><div id="currentStep"></div><div id="caption" class="note"></div>
  <div class="bar"><span class="clock" id="clock"></span><input aria-label="Posizione" type="range" min="0" step="1" id="time" class="grow"></div>
  <div class="bar">${B('play', 'Avvia', 'primary grow')}${B('reset', 'Inizio')}${B('speed', '1×')}${B('loop', 'Ripeti')}${B('cinema', 'Mostra', 'active')}</div></div></div>
@@ -1350,7 +1416,7 @@ export function openBoard(host, db, profile, mark) {
  <p class="muted" id="savedPreviewMeta"></p>
  <p id="savedPreviewPhase" class="note"></p>
  <div id="demoChoices" hidden><select id="demoGesture" aria-label="Dimostrazione"><option value="action">Passaggi e tiro</option><option value="ground">Piatto rasoterra</option><option value="groundLaces">Collo rasoterra</option><option value="volleyInside">Piatto al volo</option><option value="volley">Collo al volo</option><option value="bounce">Controbalzo</option><option value="header">Stacco di testa</option></select><select id="demoFoot" aria-label="Piede della dimostrazione"><option value="right">Destro</option><option value="left">Sinistro</option></select></div>
- <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayAction','Azione')}${B('replaySide','Bordo campo')}${B('replayDetail','Gesto')}${B('replayZone','Come in modifica')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
+ <div class="row replay-view" id="savedViews" aria-label="Inquadratura del campo">${B('replayPro','Regia 3D')}${B('replayAction','Azione')}${B('replaySide','Bordo campo')}${B('replayDetail','Gesto')}${B('replayZone','Come in modifica')}${B('replayFull','Campo')}${B('replayBoard','2D')}</div>
  <canvas width="920" height="640" id="savedPreviewField" aria-label="Anteprima animata del campo"></canvas>
  <p class="muted" id="savedPreviewTechnique"></p>
  <div id="savedPreviewControls"><div class="bar">${B('toggleSavedPreview','Avvia animazione','primary')}${B('savedPrevPhase','Fase prec.')}${B('savedNextPhase','Fase succ.')}
@@ -1372,6 +1438,7 @@ export function openBoard(host, db, profile, mark) {
     archive = $('#archive');
   btn('undo').setAttribute('aria-label', 'Annulla');
   btn('redo').setAttribute('aria-label', 'Ripristina');
+  btn('proTrace').setAttribute('aria-label','Mostra il percorso e il giocatore attivo');
   const g = grass.getContext('2d'),
     c = canvas.getContext('2d');
   function resize() {
@@ -1456,6 +1523,8 @@ export function openBoard(host, db, profile, mark) {
     cancelAnimationFrame(raf);
     running = false;
     preview = false;
+    Object.assign(director,cameraState(),{trace:arrows});
+    $('#proControls').hidden=true;
     time = 0;
   }
   function frame() {
@@ -1469,8 +1538,11 @@ export function openBoard(host, db, profile, mark) {
     return o ? names[o.kind] + ' ' + displayNumber(o, D().items) : '';
   }
   let figures=true;
+  const director=cameraState();
   const controlWord = side => side==='left'?'sinistra':'destra';
+  const overBars=(a,all)=>a.k==='hops'&&(a.overStep||a.stations?.some(id=>all.some(o=>o.id===id&&['hurdle','hurdleHigh','groundPole'].includes(o.kind))));
   function cue(a) {
+    if(overBars(a,D().items))return label(a.who)+' · supera gli ostacoli';
     if(a.controlSide)return [label(a.who)+' controlla verso '+controlWord(a.controlSide),techniqueWords(a)].filter(Boolean).join(' · ');
     if(a.k==='pass'&&!a.duelStop){
       return [label(a.who)+' passa a '+label(a.target),techniqueWords(a)].filter(Boolean).join(' · ');
@@ -1840,7 +1912,7 @@ export function openBoard(host, db, profile, mark) {
               backwardSlalom: 'tocca l’ultima asta verticale della fila.',
               weaveBall: 'tocca l’ultimo cono da superare con la palla.',
               skip: 'tocca la scaletta.',
-              hops: 'tocca l’ultimo cerchio della fila.',
+              hops: 'tocca l’ultimo cerchio o ostacolo della fila.',
               hurdleShuffle: 'tocca l’ultimo over della fila (almeno due allineati).',
             }[tool] ||
               (tool === 'pass' ? 'tocca il compagno che riceve.' : 'tocca la destinazione sul campo.'))
@@ -1975,14 +2047,18 @@ export function openBoard(host, db, profile, mark) {
   async function prepareHuman(){
     if(!('DecompressionStream' in globalThis)){humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';return;}
     try{
-      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=22');
+      const {createHumanEngine}=await import('./training-human-assets/human-engine.js?v=23');
       const engine=await createHumanEngine(humanBase,{gzip:true});
       if(!wrap.isConnected){engine.dispose();return;}
       humanEngine=engine;humanState='ready';$('#motionStatus').textContent='Campo 3D · Pizzica per ingrandire';
-      draw();if(savedPreview.open)drawSavedPreview();
+      draw();controls(true);if(savedPreview.open)drawSavedPreview();
     }catch{humanState='fallback';$('#motionStatus').textContent='Vista 2D · 3D non disponibile';if(savedPreview.open)drawSavedPreview();}
   }
-  const replays=new WeakMap();
+  const replays=new WeakMap(),overviewBoxes=new WeakMap();
+  function overview(source,compiled){
+    if(!overviewBoxes.has(compiled))overviewBoxes.set(compiled,practiceBounds(source,compiled));
+    return overviewBoxes.get(compiled);
+  }
   function replayFor(compiled,all){
     let replay=replays.get(compiled);
     if(!replay){
@@ -2032,7 +2108,7 @@ export function openBoard(host, db, profile, mark) {
     const models=[],source=saved?.source||D();
     const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball');
     if(!saved&&draftSource!==source){draftBox=null;draftSource=source;fullPitch=false;}
-    const box=saved?.box||(draftBox??=practiceBounds(source,plan));
+    const box=saved?.box||(playing&&director.index===4?overview(source,plan):(draftBox??=practiceBounds(source,plan)));
     const displayScale=limit((box.maxX-box.minX)/Math.max(1,canvas.clientWidth||canvas.width)*1.12,1,1.7);
     for(const o of source.items){
       if(!player(o))continue;
@@ -2045,11 +2121,13 @@ export function openBoard(host, db, profile, mark) {
     const play=playing&&frame?animatePractice(replayFor(saved?.compiled||plan,source.items),frame,t,models,balls,pos,'zone'):
       {people:models,balls};
     for(const model of models)if(model.skipMode)model.oppositeArms=$('#skipArms').value!=='same';
+    if(playing&&frame&&!saved)directReplay(play,frame,t,director);
     ctx.save();ctx.setTransform(1,0,0,1,0,0);
     const project=p=>humanEngine.project(p,surface.width,surface.height);
     try{
       ctx.clearRect(0,0,surface.width,surface.height);
       humanEngine.draw({width:surface.width,height:surface.height,box,layout:source.lines,gear,...play},ctx);
+      if(play.lens?.mode==='pro')return play;
       const dpr=surface.width/(surface.clientWidth||surface.width);
       if(grid&&!playing&&!saved){
         ctx.fillStyle='#ffffff6b';
@@ -2300,6 +2378,21 @@ export function openBoard(host, db, profile, mark) {
   function controls(force = false) {
     if (!force && Math.abs(time - lastUpdate) < 65) return;
     lastUpdate = time;
+    const active=preview&&nativeFieldActive();
+    $('#proControls').hidden=!active;
+    if(nativeFieldActive()){
+      const tip=active&&director.index!==4?'Trascina per ruotare · Pizzica per lo zoom':'Campo 3D · Pizzica per ingrandire';
+      if($('#motionStatus').textContent!==tip)$('#motionStatus').textContent=tip;
+    }
+    if(active){
+      const camera=btn('proCamera'),trace=btn('proTrace');
+      if(camera.textContent!==cameraNames[director.index]||!camera.hasAttribute('aria-label')){
+        camera.textContent=cameraNames[director.index];
+        camera.setAttribute('aria-label',camera.textContent+' · Passa a '+cameraNames[(director.index+1)%cameraNames.length]);
+      }
+      if(trace.getAttribute('aria-pressed')!==String(director.trace))trace.setAttribute('aria-pressed',String(director.trace));
+    }
+    $('#legend').hidden=active&&director.index!==4||!arrows;
     const f = preview ? current() : frame();
     const stepName = f ? 'Fase ' + (f.index + 1) + ' / ' + plan.frames.length : '';
     if ($('#currentStep').textContent !== stepName) $('#currentStep').textContent = stepName;
@@ -2334,8 +2427,12 @@ export function openBoard(host, db, profile, mark) {
     draw();
     controls(true);
     let last = performance.now();
+    const waitUntil=last+12000;
     function tick(now) {
       if (!wrap.isConnected || !running) return;
+      if(figures&&humanState==='loading'&&now<waitUntil){
+        last=now;raf=requestAnimationFrame(tick);return;
+      }
       const dt = limit(now - last, 0, 64);
       last = now;
       const stopAt = show.open && stepByStep ? current()?.end : null;
@@ -2476,7 +2573,7 @@ export function openBoard(host, db, profile, mark) {
         .sort((a, b) => dist(p, a) - dist(p, b));
       const last = matches[0];
       if (!last || dist(p, last) > Math.max(45, (last.kind === 'ladder' ? 65 : 32) * (last.scale || 1)))
-        return hint('Tocca un attrezzo: ' + names[stationKind[k]] + '.');
+        return hint(k==='hops'?'Tocca un cerchio o un ostacolo.':'Tocca un attrezzo: ' + names[stationKind[k]] + '.');
       stations = stationTargets(D().items, k, src.get(start), last);
       if(k==='backwardSlalom'&&stations.length<2)
         return hint('Metti almeno due aste in fila. Poi tocca l’ultima.');
@@ -3001,6 +3098,8 @@ export function openBoard(host, db, profile, mark) {
     if(a.k==='pass')return who+(receiver?' → '+receiver:' passa nello spazio');
     if(a.k==='shot')return who+' tira in porta';
     if(a.landingFoot)return who+' · Atterra sul '+(a.landingFoot==='left'?'sinistro':'destro');
+    if(overBars(a,all))return who+' · Salti sugli ostacoli';
+    if(a.k==='hops')return who+' · Salti nei cerchi';
     return who+' · '+(names[a.k]||a.k);
   }
   function isPlayerGesture(frame,a,all){
@@ -3038,6 +3137,9 @@ export function openBoard(host, db, profile, mark) {
   function drawSavedPreview(){
     const state=savedExercisePreview;
     if(!state)return;
+    if(humanState==='fallback'&&state.view!=='board'){
+      state.view='board';updateReplayView();
+    }
     const {source,compiled,time}=state,ctx=savedCanvas.getContext('2d');
     const frame=compiled.frames.find(f=>f.end>time)||compiled.frames.at(-1);
     const sampleFrame=time>0&&frame&&!frame.conflict?sample(frame,limit((time-frame.start)/frame.duration,0,1)):null;
@@ -3065,6 +3167,7 @@ export function openBoard(host, db, profile, mark) {
       const gear=source.items.filter(o=>!player(o)&&o.kind!=='ball'&&(!o.introduced||time>0));
       const live=sampleFrame||sample(frame,t);
       art=animatePractice(replayFor(compiled,source.items),frame,t,models,live.balls,live.pos,view,state.reviewFocus||state.focus,state.orbit||0,sample);
+      if(view==='pro')directReplay(art,frame,t,state.director,state.sideFocus);
       if(view==='side'&&models.length){
         // Keep the same athlete through passes and phase boundaries.
         const subject=models.find(p=>p.id===state.sideFocus)||models.find(p=>p.id===state.autoRunner)
@@ -3127,7 +3230,7 @@ export function openBoard(host, db, profile, mark) {
     }
     const actors=frame?[...new Set(frame.s.actions.filter(a=>isPlayerGesture(frame,a,source.items)).map(a=>a.who))].map(id=>source.items.find(o=>o.id===id)):[];
     const focus=$('#savedPreviewFocus');
-    if(view==='side'){
+    if(view==='side'||view==='pro'){
       if(state.focusFrame!=='side'){
         state.focusFrame='side';
         const squad=source.items.filter(player);
@@ -3153,7 +3256,8 @@ export function openBoard(host, db, profile, mark) {
       const noService=m.mode!=='ready'&&['volley','bounce','header'].includes(m.contact)&&!(frame.startHeights.get(m.ballId)>2);
       note=[actorName(picked.o,source.items),previewTechnique(m),noService?'Manca un servizio adatto nella fase precedente.':''].filter(Boolean).join(' · ');
     }
-    if(view!=='board'&&!humanEngine)note=[humanState==='loading'?'Caricamento dei giocatori…':'Vista 3D non disponibile su questo dispositivo. È attiva la lavagna.',note].filter(Boolean).join(' · ');
+    if(humanState==='fallback'||view!=='board'&&!humanEngine)note=[humanState==='loading'?'Caricamento dei giocatori…':'Vista 3D non disponibile su questo dispositivo. È attiva la lavagna.',note].filter(Boolean).join(' · ');
+    if(view==='pro'&&humanEngine)note='Trascina per ruotare · Pizzica per lo zoom'+(note?' · '+note:'');
     if(view==='side'&&humanEngine)note='Trascina per ruotare · '+(note||'Bordo campo');
     if(noteNode.textContent!==note)noteNode.textContent=note;
     const caption=state.time===0||!frame?'Disposizione di partenza'
@@ -3166,10 +3270,11 @@ export function openBoard(host, db, profile, mark) {
   }
   function updateReplayView(){
     const state=savedExercisePreview;
+    savedCanvas.toggleAttribute('data-pro',state?.view==='pro');
     savedCanvas.toggleAttribute('data-angle',['side','detail'].includes(state?.view));
-    btn('replayDetail').disabled=!state?.hasPlayerGestures;
-    for(const [key,view] of [['replayAction','action'],['replaySide','side'],['replayDetail','detail'],['replayZone','zone'],['replayFull','full'],['replayBoard','board']]){
+    for(const [key,view] of [['replayPro','pro'],['replayAction','action'],['replaySide','side'],['replayDetail','detail'],['replayZone','zone'],['replayFull','full'],['replayBoard','board']]){
       const selected=state?.view===view,b=btn(key);
+      b.disabled=(view==='detail'&&!state?.hasPlayerGestures)||(humanState==='fallback'&&view!=='board');
       b.classList.toggle('active',selected);b.setAttribute('aria-pressed',String(selected));
     }
   }
@@ -3182,12 +3287,16 @@ export function openBoard(host, db, profile, mark) {
     const state=savedExercisePreview;
     if(!state||!state.playable)return;
     if(savedPreviewRaf)return pauseSavedPreview();
+    if(state.view==='board'&&!state.explicitView&&figures&&humanState!=='fallback'){
+      state.view='pro';updateReplayView();drawSavedPreview();
+    }
     if(state.time>=state.compiled.duration)state.time=0;
     savedPreviewClock=performance.now();savedPreviewStart=state.time;
+    const waitUntil=savedPreviewClock+12000;
     btn('toggleSavedPreview').textContent='Pausa';
     function tick(now){
       if(!savedPreview.open||savedExercisePreview!==state){pauseSavedPreview();return;}
-      if(humanState==='loading'&&state.view!=='board'){
+      if(humanState==='loading'&&state.view!=='board'&&now<waitUntil){
         savedPreviewClock=now;savedPreviewRaf=requestAnimationFrame(tick);return;
       }
       const elapsed=Math.max(0,now-savedPreviewClock);
@@ -3248,7 +3357,7 @@ export function openBoard(host, db, profile, mark) {
       });
       const canPlay=!!compiled.duration&&!compiled.frames.some(f=>f.conflict);
       pauseSavedPreview();previewSprites.clear();
-      savedExercisePreview={source:material,compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
+      savedExercisePreview={source:material,director:cameraState(),compiled,steps:descriptions,playable:canPlay,time:0,speed:Number($('#savedPreviewSpeed').value)||1,focus:'',focusFrame:-1,parent,entry,key:uid(),view:canPlay?initialView:'board',hasPlayerGestures:compiled.frames.some(f=>f.s.actions.some(a=>isPlayerGesture(f,a,material.items)))};
       btn('deleteSavedDrill').hidden=!entry?.standalone||catalogAdding;
       btn('copySavedPreview').hidden=editingStandalone||!parent;
       $('#skipArmsLabel').hidden=!compiled.frames.some(f=>[...f.paths.values()].some(line=>line.skipMode||line.shuffleSpans?.length));
@@ -3327,6 +3436,30 @@ export function openBoard(host, db, profile, mark) {
   }
   $('#demoGesture').onchange=demoPractice;
   $('#demoFoot').onchange=demoPractice;
+  // A camera gesture must never reposition an object or overwrite editor zoom.
+  function bindCamera(node,settings,repaint){
+    const touches=new Map();
+    function gap(){const [a,b]=touches.values();return a&&b?Math.hypot(a.x-b.x,a.y-b.y):0;}
+    const end=e=>touches.delete(e.pointerId);
+    for(const name of ['pointerup','pointercancel','lostpointercapture'])node.addEventListener(name,end,true);
+    node.addEventListener('pointerdown',e=>{
+      if(!settings()||e.button!==0)return;
+      e.stopImmediatePropagation();node.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    },true);
+    node.addEventListener('pointermove',e=>{
+      const last=touches.get(e.pointerId),cam=settings();
+      if(!last||!cam)return;
+      e.stopImmediatePropagation();
+      const before=gap();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(touches.size===2)cam.zoom=limit(cam.zoom*before/Math.max(1,gap()),.7,2.4);
+      else cam.orbit+=(e.clientX-last.x)*2*Math.PI/Math.max(1,node.clientWidth);
+      repaint();
+    },true);
+  }
+  bindCamera(canvas,()=>preview&&nativeFieldActive()&&director.index!==4?director:null,()=>{if(!running)later()});
+  bindCamera(savedCanvas,()=>savedExercisePreview?.view==='pro'?savedExercisePreview.director:null,
+    ()=>{if(!savedPreviewRaf)drawSavedPreview()});
   let orbitDrag;
   savedCanvas.onpointerdown=e=>{
     if(!['side','detail'].includes(savedExercisePreview?.view))return;
@@ -3464,7 +3597,7 @@ export function openBoard(host, db, profile, mark) {
       if(error||data?.revision!==entry.revision||!source||!Array.isArray(source.items)||!Array.isArray(source.steps))
         throw new Error('archive changed');
       catalogBusy=false;renderCatalog();
-      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'zone':'board');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
+      if(inspect){openSavedPreview(source,catalog,catalogNotice,entry,autoplay?'pro':'board');if(autoplay&&savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();}
       else copySavedExercise(source,catalogNotice,catalog);
     }catch{
       if(ticket!==catalogTicket||!catalog.open)return;
@@ -3584,7 +3717,7 @@ export function openBoard(host, db, profile, mark) {
     if (id === 'sessionQuery')return renderSessions();
     if (id === 'categoryQuery')return renderCatalog();
     if(savedExercisePreview&&id==='skipArms')return drawSavedPreview();
-    if(savedExercisePreview&&id==='savedPreviewFocus'){savedExercisePreview[savedExercisePreview.view==='side'?'sideFocus':'focus']=value;return drawSavedPreview();}
+    if(savedExercisePreview&&id==='savedPreviewFocus'){savedExercisePreview[['side','pro'].includes(savedExercisePreview.view)?'sideFocus':'focus']=value;return drawSavedPreview();}
     if(savedExercisePreview&&id==='savedPreviewSpeed'){
       const playing=!!savedPreviewRaf;
       if(playing)pauseSavedPreview();
@@ -3651,7 +3784,7 @@ export function openBoard(host, db, profile, mark) {
     if(k==='figures'){
       figures=!figures;btn('figures').classList.toggle('active',figures);
       $('#motionStatus').textContent=figures&&nativeFieldActive()?'Campo 3D · Pizzica per ingrandire':'Lavagna 2D';
-      background();draw();return;
+      background();draw();controls(true);return;
     }
     if(k==='closeTechnique')return techDialog.close();
     if(k==='applyTechnique')return applyTechnique();
@@ -3688,14 +3821,16 @@ export function openBoard(host, db, profile, mark) {
     if(k==='closeSavedPreview'){pauseSavedPreview();return savedPreview.close();}
     if(k==='tryMotion'){$('#demoGesture').value='action';return demoPractice();}
     if(k==='stage3dDraft'){
-      pause();openSavedPreview(D(),null,status,null,'zone');
+      pause();openSavedPreview(D(),null,status,null,'pro');
       if(savedExercisePreview){savedExercisePreview.editorBox=draftBox?{...draftBox}:null;savedExercisePreview.editor2D={zoom,ox,oy};savedExercisePreview.stageView=null;drawSavedPreview();}
       if(savedPreview.open&&savedExercisePreview?.playable)playSavedPreview();
       return;
     }
-    if(['replayAction','replaySide','replayDetail','replayZone','replayFull','replayBoard'].includes(k)&&savedExercisePreview){
+    if(['replayPro','replayAction','replaySide','replayDetail','replayZone','replayFull','replayBoard'].includes(k)&&savedExercisePreview){
       savedExercisePreview.orbit=0;
-      savedExercisePreview.view={replayAction:'action',replaySide:'side',replayDetail:'detail',replayZone:'zone',replayFull:'full',replayBoard:'board'}[k];
+      savedExercisePreview.explicitView=true;
+      savedExercisePreview.director=cameraState();
+      savedExercisePreview.view={replayPro:'pro',replayAction:'action',replaySide:'side',replayDetail:'detail',replayZone:'zone',replayFull:'full',replayBoard:'board'}[k];
       updateReplayView();return drawSavedPreview();
     }
     if(k==='toggleSavedPreview')return playSavedPreview();
@@ -3712,10 +3847,16 @@ export function openBoard(host, db, profile, mark) {
       return k === 'writtenPreview' ? showWritten() : addWritten();
     }
     const o = object(selected);
+    if(k==='proCamera'){nextCamera(director);controls(true);return draw();}
+    if(k==='proTrace'){
+      director.trace=!director.trace;
+      arrows=director.trace;btn('arrows')?.classList.toggle('active',arrows);
+      controls(true);return draw();
+    }
     if (k === 'arrows') {
-      arrows = !arrows;
+      arrows = !arrows;director.trace=arrows;
       btn(k).classList.toggle('active', arrows);
-      $('#legend').hidden = !arrows;
+      controls(true);
       draw();
       return;
     }
